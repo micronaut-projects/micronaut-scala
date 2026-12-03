@@ -522,8 +522,17 @@ private object ScalaModelExtractor:
      * result is the shortened form and must not be remembered as the type.
      */
     val cuts: scala.collection.mutable.ArrayBuffer[String] = scala.collection.mutable.ArrayBuffer()
+    /**
+     * The annotation defaults harvested from this run's trees, for the lookups the engine makes
+     * by name outside any unit's extraction: an annotation a visitor adds, or one a classpath
+     * class carries. Those were modelled with no defaults at all, so a source annotation that
+     * reached the model only that way -- `@MyAnn` added by a visitor, with `MyAnn` declared in
+     * the compilation -- reported none of its declared defaults.
+     */
+    var harvestedDefaults: Map[String, Map[String, Object]] = Map.empty
 
     def clear(): Unit =
+      harvestedDefaults = Map.empty
       classNames.clear()
       annotationTypes.clear()
       topLevelTypes.clear()
@@ -539,6 +548,9 @@ private object ScalaModelExtractor:
   val ExtractionCachesKey: Property.Key[ExtractionCaches] = Property.Key()
 
   private def caches(using Context): Option[ExtractionCaches] = summon[Context].property(ExtractionCachesKey)
+
+  private def harvestedDefaults(using Context): Map[String, Map[String, Object]] =
+    caches.map(_.harvestedDefaults).getOrElse(Map.empty)
 
   /**
    * The context of one extraction: the annotation defaults harvested from this compilation's
@@ -623,6 +635,7 @@ private object ScalaModelExtractor:
       case _ => None
 
   def collect(unit: CompilationUnit, defaults: Map[String, Map[String, Object]])(using Context): List[ScalaClassData] =
+    caches.foreach(_.harvestedDefaults = defaults)
     given AnnotationDefaults = AnnotationDefaults(defaults)
     val classes = ListBuffer.empty[ScalaClassData]
     collectTree(unit.tpdTree, classes, null)
@@ -894,7 +907,7 @@ private object ScalaModelExtractor:
    * see [[ClassFileParameterAnnotations]]. Nothing is loaded for any of it.
    */
   def resolveClasspathClass(name: String)(using Context): ScalaClassData | Null =
-    given AnnotationDefaults = AnnotationDefaults(Map.empty)
+    given AnnotationDefaults = AnnotationDefaults(harvestedDefaults)
     val symbol = classSymbolForName(name)
     if symbol == Symbols.NoSymbol || !symbol.isClass || hasFlag(symbol, Flags.PackageClass) then
       null
@@ -2704,14 +2717,22 @@ private object ScalaModelExtractor:
       // `@throws` is a declaration of thrown types, which `thrownTypes` models, not an
       // annotation on the member -- javac reports a `throws` clause the same way. Its argument
       // is a type reference in one of its spellings, which no annotation value can hold.
-      declaredAnnotations(symbol)
-        .filterNot(annotation => className(annotation.symbol).startsWith(InternalAnnotationPrefix))
-        // This is a compiler optimization hint, not bean metadata. Its arguments are the
-        // Specializable enum values, which are intentionally not annotation constants in
-        // Scala 3 and cannot be represented in Micronaut's annotation model.
-        .filterNot(annotation => className(annotation.symbol) == SpecializedAnnotationName)
-        .filterNot(isThrowsAnnotation)
-        .map(annotationData(_, Set.empty))
+      modelledAnnotations(symbol).map(annotationData(_, Set.empty))
+
+  /**
+   * The annotations of a symbol that belong in the model; see `annotations`. An annotation type's
+   * own meta-annotations go through the same filter: reading them unfiltered put dotty's
+   * `scala.annotation.internal.SourceFile` among the stereotypes of every element carrying an
+   * annotation declared in Scala.
+   */
+  private def modelledAnnotations(symbol: Symbol)(using Context): List[Annotation] =
+    declaredAnnotations(symbol)
+      .filterNot(annotation => className(annotation.symbol).startsWith(InternalAnnotationPrefix))
+      // This is a compiler optimization hint, not bean metadata. Its arguments are the
+      // Specializable enum values, which are intentionally not annotation constants in
+      // Scala 3 and cannot be represented in Micronaut's annotation model.
+      .filterNot(annotation => className(annotation.symbol) == SpecializedAnnotationName)
+      .filterNot(isThrowsAnnotation)
 
   /**
    * A symbol's annotations in the order they were written.
@@ -2744,11 +2765,11 @@ private object ScalaModelExtractor:
    * file. Without this the metadata builder has no mirror for such an annotation and
    * silently resolves none of its meta-annotations.
    *
-   * Member defaults are not available here: they are harvested per compilation unit (A10),
-   * and this type may not be in the compilation at all.
+   * Member defaults are the ones harvested from this run's trees, for an annotation declared in
+   * the compilation, and otherwise the class file's.
    */
   def resolveAnnotationType(name: String)(using Context): ScalaAnnotationTypeData | Null =
-    given AnnotationDefaults = AnnotationDefaults(Map.empty)
+    given AnnotationDefaults = AnnotationDefaults(harvestedDefaults)
     val symbol = classSymbolForName(name)
     if isAnnotationSymbol(symbol) then annotationTypeData(symbol, Set.empty) else null
 
@@ -2773,7 +2794,7 @@ private object ScalaModelExtractor:
         ScalaAnnotationTypeData(name, java.util.List.of(), java.util.Map.of(), null, null, hasFlag(symbol, Flags.JavaDefined), symbol)
       else
         val nextVisited = visitedAnnotationTypes + name
-        val annotations = declaredAnnotations(symbol)
+        val annotations = modelledAnnotations(symbol)
           .filterNot(annotation => className(annotation.symbol) == name)
           .map(annotationData(_, nextVisited))
         val members = annotationMembers(symbol)
@@ -3066,7 +3087,9 @@ private object ScalaModelExtractor:
       }
 
   private def constantTypeValue(tpe: Type)(using Context, AnnotationDefaults): Option[Object] =
-    tpe match
+    // Dealiased: a `final val` declared with an alias of a literal type, `final val X: Lit = "a"`
+    // for `type Lit = "a"`, holds its constant behind the alias.
+    tpe.dealias match
       case constant: ConstantType =>
         annotationConstantValue(constant.value.value)
       case method: MethodType =>
@@ -3088,28 +3111,87 @@ private object ScalaModelExtractor:
       case value: java.lang.Character => Some(value)
       case _ => None
 
+  /**
+   * An array written as an annotation argument: `Array(...)`, `Array.empty[T]`, or the sequence
+   * literal a repeated argument is passed as.
+   *
+   * Only those trees. Descending into every application looked for a sequence literal anywhere
+   * below the argument, so in `@Outer(new Inner(Array("a", "b")))` the array inside `Inner`'s
+   * arguments was taken as `Outer`'s value and the nested annotation was lost. And the elements
+   * are every argument of the factory, not the first sequence found: `Array(1, 2, 3)` resolves to
+   * the primitive overload `Array.apply(x: Int, xs: Int*)`, whose first element is an argument of
+   * its own beside the `SeqLiteral` of the rest, so taking the sequence alone read `[2, 3]`.
+   */
   private def arrayLiteralValues(tree: tpd.Tree)(using Context, AnnotationDefaults): Option[Object] =
     tree match
       case seq: tpd.SeqLiteral =>
-        Some(annotationArray(seq.elems.map(annotationValue).filter(_ != null)))
+        Some(annotationArray(seq.elems.map(annotationValue).filter(_ != null), seq.elemtpt.tpe))
       case typed: tpd.Typed =>
         arrayLiteralValues(typed.expr)
-      case apply: tpd.Apply =>
-        apply.args.iterator.map(arrayLiteralValues).collectFirst { case Some(values) => values }
-          .orElse(arrayLiteralValues(apply.fun))
-      case typeApply: tpd.TypeApply =>
-        arrayLiteralValues(typeApply.fun)
+      case _: tpd.Apply | _: tpd.TypeApply if isArrayFactory(tree.symbol) =>
+        val elements =
+          if tree.symbol.name.toString == "empty" then Nil
+          // The first argument list holds the elements; a second is the `ClassTag` a generic
+          // array is built with.
+          else valueArgumentLists(tree).headOption.getOrElse(Nil).flatMap(arrayElementTrees)
+        Some(annotationArray(elements.map(annotationValue).filter(_ != null), arrayElementType(tree.tpe)))
       case _ =>
         None
 
-  private def annotationArray(values: List[Object])(using Context, AnnotationDefaults): Object =
-    val normalized = values
-    if normalized.forall(_.isInstanceOf[String]) then
-      normalized.map(_.asInstanceOf[String]).toArray[String]
-    else if normalized.forall(_.isInstanceOf[ScalaAnnotationData]) then
-      normalized.map(_.asInstanceOf[ScalaAnnotationData]).toArray[ScalaAnnotationData]
+  private def isArrayFactory(symbol: Symbol)(using Context): Boolean =
+    symbol != Symbols.NoSymbol
+      && symbol.owner == Symbols.defn.ArrayModuleClass
+      && (symbol.name.toString == "apply" || symbol.name.toString == "empty")
+
+  private def valueArgumentLists(tree: tpd.Tree): List[List[tpd.Tree]] =
+    tree match
+      case apply: tpd.Apply => valueArgumentLists(apply.fun) :+ apply.args
+      case typeApply: tpd.TypeApply => valueArgumentLists(typeApply.fun)
+      case _ => Nil
+
+  /** The elements an argument of an array factory stands for: a repeated argument is several. */
+  private def arrayElementTrees(tree: tpd.Tree): List[tpd.Tree] =
+    tree match
+      case typed: tpd.Typed => arrayElementTrees(typed.expr)
+      case seq: tpd.SeqLiteral => seq.elems
+      case other => List(other)
+
+  private def arrayElementType(tpe: Type)(using Context): Type =
+    tpe.widenDealias match
+      case applied: AppliedType if applied.tycon.typeSymbol == Symbols.defn.ArrayClass && applied.args.nonEmpty =>
+        applied.args.head
+      case _ => NoType
+
+  /**
+   * The JVM array for an annotation's array value, typed by its element type where that is known:
+   * an `Array[Int]` member is an `int[]`, as the Java builder reads one, and an empty one is an
+   * empty `int[]` rather than an empty `String[]`.
+   */
+  private def annotationArray(values: List[Object], elementType: Type = NoType)(using Context, AnnotationDefaults): Object =
+    val elementName = if elementType.exists then ScalaPrimitiveNames.get(typeName(elementType.widenDealias)) else None
+    val primitive = elementName.flatMap(primitiveAnnotationArray(values, _))
+    if primitive.isDefined then
+      primitive.get
+    else if values.forall(_.isInstanceOf[String]) then
+      values.map(_.asInstanceOf[String]).toArray[String]
+    else if values.forall(_.isInstanceOf[ScalaAnnotationData]) then
+      values.map(_.asInstanceOf[ScalaAnnotationData]).toArray[ScalaAnnotationData]
     else
-      normalized.toArray
+      values.toArray
+
+  private def primitiveAnnotationArray(values: List[Object], primitiveName: String): Option[Object] =
+    try
+      primitiveName match
+        case "int" => Some(values.map(_.asInstanceOf[java.lang.Integer].intValue).toArray)
+        case "long" => Some(values.map(_.asInstanceOf[java.lang.Long].longValue).toArray)
+        case "short" => Some(values.map(_.asInstanceOf[java.lang.Short].shortValue).toArray)
+        case "byte" => Some(values.map(_.asInstanceOf[java.lang.Byte].byteValue).toArray)
+        case "char" => Some(values.map(_.asInstanceOf[java.lang.Character].charValue).toArray)
+        case "boolean" => Some(values.map(_.asInstanceOf[java.lang.Boolean].booleanValue).toArray)
+        case "float" => Some(values.map(_.asInstanceOf[java.lang.Float].floatValue).toArray)
+        case "double" => Some(values.map(_.asInstanceOf[java.lang.Double].doubleValue).toArray)
+        case _ => None
+    catch case _: ClassCastException => None
 
   private def nestedAnnotationValue(tree: tpd.Tree)(using Context, AnnotationDefaults): Option[ScalaAnnotationData] =
     tree match
@@ -3172,14 +3254,49 @@ private object ScalaModelExtractor:
 
   private def classLiteralValue(tree: tpd.Tree)(using Context, AnnotationDefaults): Option[ScalaClassValueData] =
     classConstantType(tree.tpe)
-      .map(referenced => classValueData(classLiteralTypeName(referenced), referenced.classSymbol))
+      .map(referencedClassValue)
       .orElse(classLiteralValueFromTree(tree))
+
+  /**
+   * The class a class literal names. An array class is named as `Class.getName` names it --
+   * `[Ljava.lang.String;`, `[I` -- which is how the Java builder records `String[].class`; its
+   * class symbol is `scala.Array` whatever the component, so naming it by symbol recorded every
+   * array class literal as the unloadable `scala.Array`.
+   */
+  private def referencedClassValue(referenced: Type)(using Context, AnnotationDefaults): ScalaClassValueData =
+    arrayClassLiteralName(referenced) match
+      case Some(arrayName) => ScalaClassValueData(arrayName, null)
+      case None => classValueData(classLiteralTypeName(referenced), referenced.classSymbol)
+
+  private def arrayClassLiteralName(tpe: Type)(using Context): Option[String] =
+    tpe.widenDealias match
+      case applied: AppliedType if applied.tycon.typeSymbol == Symbols.defn.ArrayClass && applied.args.nonEmpty =>
+        val component = applied.args.head.widenDealias
+        arrayClassLiteralName(component) match
+          case Some(nested) => Some("[" + nested)
+          case None =>
+            val name = typeName(component)
+            ScalaPrimitiveNames.get(name) match
+              case Some(primitive) => Some("[" + primitiveDescriptor(primitive))
+              case None => Some(s"[L${erasedBinaryName(component)};")
+      case _ => None
+
+  private def primitiveDescriptor(primitive: String): String =
+    primitive match
+      case "boolean" => "Z"
+      case "byte" => "B"
+      case "char" => "C"
+      case "double" => "D"
+      case "float" => "F"
+      case "int" => "I"
+      case "long" => "J"
+      case "short" => "S"
+      case _ => "V"
 
   private def classLiteralValueFromTree(tree: tpd.Tree)(using Context, AnnotationDefaults): Option[ScalaClassValueData] =
     tree match
       case typeApply: tpd.TypeApply if isClassOf(typeApply) =>
-        val name = classLiteralTypeName(typeApply.args.head.tpe)
-        Some(classValueData(name, typeApply.args.head.tpe.classSymbol))
+        Some(referencedClassValue(typeApply.args.head.tpe))
       case typed: tpd.Typed =>
         classLiteralValue(typed.expr)
       case apply: tpd.Apply =>
