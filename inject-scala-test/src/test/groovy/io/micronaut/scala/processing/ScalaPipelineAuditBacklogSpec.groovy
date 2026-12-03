@@ -303,6 +303,25 @@ class Child extends Parent:
         element.getEnclosedElements(ElementQuery.of(PropertyElement).onlyDeclared())*.name == ['nickname']
     }
 
+    void 'an inherited getter is not a property the subclass declares'() {
+        when:
+        def element = buildClassElement('getters.Heir', '''
+package getters
+
+class Ancestor:
+  def getNickname(): String = "nick"
+
+class Heir extends Ancestor:
+  var heirName: String = null
+''')
+
+        then: 'the query for every property finds it'
+        element.getEnclosedElements(ElementQuery.of(PropertyElement))*.name as Set == ['heirName', 'nickname'] as Set
+
+        and: 'its getter is declared on the parent, so only the declared ones leave it out'
+        element.getEnclosedElements(ElementQuery.of(PropertyElement).onlyDeclared())*.name == ['heirName']
+    }
+
     void 'an array of Unit is modelled as the array of BoxedUnit it erases to'() {
         given:
         def source = '''

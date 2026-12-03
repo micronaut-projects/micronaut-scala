@@ -901,8 +901,24 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         return List.copyOf(properties.values());
     }
 
+    /**
+     * Whether this class declares a property, judged by its accessors and field. A property
+     * {@code getBeanProperties} derives from an inherited getter reports this class as its
+     * declaring type, since that is the type it was resolved for; the getter itself still
+     * names the parent.
+     *
+     * @param propertyElement The property
+     * @return Whether one of its members is declared by this class
+     */
     private boolean declaredHere(PropertyElement propertyElement) {
-        return propertyElement.getDeclaringType().getName().equals(getName());
+        List<MemberElement> members = new ArrayList<>(3);
+        propertyElement.getReadMethod().ifPresent(members::add);
+        propertyElement.getWriteMethod().ifPresent(members::add);
+        propertyElement.getField().ifPresent(members::add);
+        if (members.isEmpty()) {
+            return propertyElement.getDeclaringType().getName().equals(getName());
+        }
+        return members.stream().anyMatch(member -> member.getDeclaringType().getName().equals(getName()));
     }
 
     private <T extends Element> void addMethodElements(ElementQuery.Result<T> result, List<Element> elements) {
