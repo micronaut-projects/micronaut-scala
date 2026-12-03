@@ -557,7 +557,16 @@ private object ScalaModelExtractor:
    * trees, and the run's caches, looked up once here rather than from the compiler context at
    * every type -- a property lookup walks a list, and this is the hottest path there is.
    */
-  private case class AnnotationDefaults(values: Map[String, Map[String, Object]], runCaches: Option[ExtractionCaches])
+  private case class AnnotationDefaults(
+      values: Map[String, Map[String, Object]],
+      runCaches: Option[ExtractionCaches],
+      // Whether an annotation value the model cannot hold is dropped without an error. Set while
+      // modelling a declaration for the sake of another one -- the members an override
+      // inherits from -- since the declaration's own modelling, if it is compiled here at all,
+      // is where such a value is reported, and a classpath declaration has no source to report
+      // it against.
+      lenient: Boolean = false
+  )
 
   private object AnnotationDefaults:
     def apply(values: Map[String, Map[String, Object]])(using Context): AnnotationDefaults =
@@ -879,7 +888,8 @@ private object ScalaModelExtractor:
     declarations.foreach { declaration =>
       val declarationName = declaration.name.toString
       if isPropertyDeclaration(declaration, declarationName) || isPropertySetterDeclaration(declaration, declarationName) then
-        methodByName.put(declarationName, withParameterAnnotations(methodData(declaration), parameterAnnotations))
+        methodByName.put(declarationName, withParameterAnnotations(
+          methodData(declaration, constructor = false, owner = declaration.owner), parameterAnnotations))
     }
     methodByName
 
@@ -1032,7 +1042,8 @@ private object ScalaModelExtractor:
       symbol: Symbol,
       constructor: Boolean,
       owner: Symbol,
-      classFile: ClassFileAnnotations = ClassFileAnnotations.None
+      classFile: ClassFileAnnotations = ClassFileAnnotations.None,
+      overridden: Boolean = true
   )(using Context, AnnotationDefaults): ScalaMethodData =
     val returnType =
       if constructor then
@@ -1041,11 +1052,12 @@ private object ScalaModelExtractor:
         methodReturnType(symbol.name.toString, symbol.info.finalResultType)
     val declared = annotations(symbol) ++ typeUseNullabilityAnnotations(returnType)
     val methodAnnotations = declared ++ newAnnotations(declared, classFile.returnType)
-    val parameters = symbol.paramSymss.flatten.filter(_.isTerm).map(parameterData)
+    val parameters = symbol.paramSymss.flatten.filter(_.isTerm)
+      .map(parameter => if overridden then parameterData(parameter) else overriddenParameterData(parameter))
       .zipAll(classFile.parameters, null, Nil)
       .collect { case (parameter, fromClassFile) if parameter != null => withAnnotations(parameter, fromClassFile) }
     ScalaMethodData(
-      if constructor then "<init>" else methodName(symbol.name.toString),
+      if constructor then "<init>" else methodName(symbol.name),
       returnType,
       parameters.asJava,
       (if constructor then Nil else methodTypeParameters(symbol)).asJava,
@@ -1054,7 +1066,7 @@ private object ScalaModelExtractor:
       modifiers(symbol).asJava,
       constructor,
       symbol,
-      (if constructor then Nil else overriddenMethods(symbol)).asJava
+      (if constructor || !overridden then Nil else overriddenMethods(symbol)).asJava
     )
 
   /**
@@ -1370,7 +1382,7 @@ private object ScalaModelExtractor:
         methodReturnType(method.name.toString, method.tpt)
     val methodAnnotations = annotations(method.symbol) ++ typeUseNullabilityAnnotations(returnType)
     ScalaMethodData(
-      if constructor then "<init>" else methodName(method.name.toString),
+      if constructor then "<init>" else methodName(method.name),
       returnType,
       method.termParamss.flatten.map(parameterData).asJava,
       (if constructor then Nil else typeParameters(method)).asJava,
@@ -1401,59 +1413,54 @@ private object ScalaModelExtractor:
     if symbol == Symbols.NoSymbol || !symbol.isTerm then
       Nil
     else
-      symbol.allOverriddenSymbols
-        .filter(overridden =>
-          overridden != Symbols.NoSymbol &&
-            overridden.isTerm &&
-            // Only declarations being compiled here. A classpath declaration's annotations reach
-            // an implementation through the loaded-element path instead, and modelling one from
-            // this side means reading annotation values the model has no representation for --
-            // a `@throws[Exception]` on an overridden library method reported four errors and
-            // failed the compilation outright.
-            overridden.owner.denot.symbol.source.exists &&
-            overridden.owner.denot.symbol.source == symbol.owner.denot.symbol.source)
-        .map(methodData)
-        .toList
+      given AnnotationDefaults = summon[AnnotationDefaults].copy(lenient = true)
+      overriddenDeclarations(symbol)
+        .map(overridden => methodData(
+          overridden,
+          constructor = false,
+          owner = overridden.owner,
+          classFile = overriddenClassFileAnnotations(overridden),
+          overridden = false
+        ))
         .reverse
 
-  private def methodData(symbol: Symbol)(using Context, AnnotationDefaults): ScalaMethodData =
-    symbol.info match
-      case methodType: MethodType =>
-        val returnType = methodReturnType(symbol.name.toString, methodType.resultType)
-        val methodAnnotations = annotations(symbol) ++ typeUseNullabilityAnnotations(returnType)
-        ScalaMethodData(
-          methodName(symbol.name.toString),
-          returnType,
-          methodType.paramNames.zip(methodType.paramInfos)
-            .map { case (name, info) => parameterData(name.toString, info, symbol) }
-            .asJava,
-          typeParameters(symbol).asJava,
-          thrownTypes(symbol).asJava,
-          methodAnnotations.asJava,
-          modifiers(symbol).asJava,
-          constructor = false,
-          symbol
-        )
-      case info =>
-        val returnType = methodReturnType(symbol.name.toString, info)
-        val methodAnnotations = annotations(symbol) ++ typeUseNullabilityAnnotations(returnType)
-        ScalaMethodData(
-          methodName(symbol.name.toString),
-          returnType,
-          java.util.List.of(),
-          typeParameters(symbol).asJava,
-          thrownTypes(symbol).asJava,
-          methodAnnotations.asJava,
-          modifiers(symbol).asJava,
-          constructor = false,
-          symbol
-        )
+  /**
+   * The declarations a member overrides, wherever they are declared.
+   *
+   * These were once restricted to declarations in the same source file as the override, which
+   * was how a `@throws[Exception]` on an overridden library method -- an annotation whose
+   * argument no annotation value can hold -- stopped failing the compilation. `@throws` is no
+   * longer read as an annotation at all (see `annotations`), and a value the model cannot hold
+   * is dropped rather than reported while an override's inheritance is being modelled. The
+   * restriction remained, and it removed exactly the shape Scala code is organised in: a trait
+   * in one file and its implementation in another, or a trait in a library. `@Executable` on
+   * `trait Api` reached no `class Impl extends Api` compiled from another file, and neither did a
+   * parameter's `@Named`.
+   */
+  private def overriddenDeclarations(symbol: Symbol)(using Context): List[Symbol] =
+    symbol.allOverriddenSymbols
+      .filter(overridden => overridden != Symbols.NoSymbol && overridden.isTerm)
+      .toList
 
-  private def methodName(name: String): String =
-    if name.endsWith("_=") then
-      name.stripSuffix("_=") + "_$eq"
+  /**
+   * A Java declaration's annotations as its class file has them, for the parameters dotty does
+   * not read; see [[ClassFileParameterAnnotations]].
+   */
+  private def overriddenClassFileAnnotations(overridden: Symbol)(using Context, AnnotationDefaults): ClassFileAnnotations =
+    val owner = overridden.owner
+    if owner.isClass && hasFlag(owner, Flags.JavaDefined) then
+      classFileAnnotations(classFileParameterAnnotations(owner.asClass), overridden)
     else
-      name
+      ClassFileAnnotations.None
+
+  /**
+   * A method's name as the class file spells it. Scala encodes every operator character of a
+   * name -- `x_=` is `x_$eq`, `+` is `$plus`, a backticked `my-name` is `my$minusname` -- and a
+   * generated call has to name the method the JVM has. Encoding only the setter suffix left
+   * `def +(x: Int)` modelled as `+`, and invoking it failed with a NoSuchMethodError.
+   */
+  private def methodName(name: Names.Name): String =
+    name.mangledString
 
   private def methodReturnType(name: String, tpe: Type)(using Context, AnnotationDefaults): ScalaTypeData =
     if name.endsWith("_=") then
@@ -1595,8 +1602,13 @@ private object ScalaModelExtractor:
       companion.moduleClass.info.decls.toList
         .filter(member => member.is(Flags.Method))
         .filter(member => forwardedCreator(member, conflicting))
-        .map(methodData)
-        .map(data => staticMethodData(data))
+        // Modelled like any other method read from its symbol: every parameter list, the type
+        // parameters, and each parameter's own annotations and default. The reduced form this
+        // once went through read only the first parameter list of a `MethodType`, so a creator
+        // with a type parameter -- a `PolyType` -- had no parameters at all and was not taken as
+        // the creator, and every parameter lost its annotations, `@Named` among them.
+        .map(member => methodData(member, constructor = false, owner = member.owner))
+        .map(data => staticMethodData(data, conflicting))
 
   private def forwardedCreator(member: Symbol, conflicting: Set[String])(using Context, AnnotationDefaults): Boolean =
     !member.isType
@@ -1608,11 +1620,36 @@ private object ScalaModelExtractor:
       && member.accessBoundary(Symbols.defn.RootClass) == Symbols.defn.RootClass
       && annotations(member).exists(annotation => annotation.name() == CreatorAnnotationName)
 
-  private def staticMethodData(data: ScalaMethodData): ScalaMethodData =
+  /**
+   * A companion method as the static forwarder the backend emits for it on the class.
+   *
+   * Its defaults are forwarded too: a default getter is an ordinary public method of the
+   * companion, `of$default$1()`, and gets a static forwarder by the same rules as `of` itself.
+   * Reported as an instance accessor -- what it is on the companion -- it was a call core
+   * cannot make, since a static creator has no receiver, and the default was never applied.
+   */
+  private def staticMethodData(data: ScalaMethodData, conflicting: Set[String]): ScalaMethodData =
+    val parameters = data.parameters().asScala.toList.map { parameter =>
+      val accessor = parameter.defaultAccessor()
+      if accessor == null || parameter.defaultAccessorStatic() || conflicting.contains(accessor) then parameter
+      else
+        ScalaParameterData(
+          parameter.name(),
+          parameter.`type`(),
+          parameter.annotations().asScala.toList.map { annotation =>
+            if annotation.name() == DefaultAccessorAnnotationName then defaultAccessorAnnotation(accessor, static = true)
+            else annotation
+          }.asJava,
+          accessor,
+          true,
+          parameter.nativeType(),
+          parameter.overriddenParameters()
+        )
+    }
     ScalaMethodData(
       data.name(),
       data.returnType(),
-      data.parameters(),
+      parameters.asJava,
       data.typeParameters(),
       data.thrownTypes(),
       data.annotations(),
@@ -2041,13 +2078,7 @@ private object ScalaModelExtractor:
     // is not the plugin's isolated one, so an `instanceof` check against this plugin's own
     // element type is false even though the class names match. Metadata is data rather than a
     // type, so it crosses that boundary.
-    val defaultAnnotations = accessor.map { case (name, isStatic) =>
-      ScalaAnnotationData(
-        DefaultAccessorAnnotationName,
-        java.util.Map.of[CharSequence, Object]("accessor", name, "static", java.lang.Boolean.valueOf(isStatic)),
-        null
-      )
-    }
+    val defaultAnnotations = accessor.map { case (name, isStatic) => defaultAccessorAnnotation(name, isStatic) }
     ScalaParameterData(
       symbol.name.toString,
       parameterType,
@@ -2082,21 +2113,16 @@ private object ScalaModelExtractor:
       if index < 0 then
         Nil
       else
-        owner.allOverriddenSymbols
-          .filter(overridden =>
-            overridden != Symbols.NoSymbol &&
-              overridden.isTerm &&
-              // Same scope as the method walk: only declarations being compiled here, since
-              // modelling a classpath one means reading annotation values the model cannot
-              // represent.
-              overridden.owner.denot.symbol.source.exists &&
-              overridden.owner.denot.symbol.source == owner.owner.denot.symbol.source)
+        // Every overridden declaration, wherever it is declared; see `overriddenDeclarations`.
+        given AnnotationDefaults = summon[AnnotationDefaults].copy(lenient = true)
+        overriddenDeclarations(owner)
           .flatMap { overridden =>
             val overriddenParams = overridden.paramSymss.flatten.filter(_.isTerm)
-            if overriddenParams.size > index then Some(overriddenParameterData(overriddenParams(index)))
+            if overriddenParams.size > index then
+              val fromClassFile = overriddenClassFileAnnotations(overridden).parameters.lift(index).getOrElse(Nil)
+              Some(withAnnotations(overriddenParameterData(overriddenParams(index)), fromClassFile))
             else None
           }
-          .toList
           .reverse
 
   /**
@@ -2104,7 +2130,9 @@ private object ScalaModelExtractor:
    * is already transitive, and recursing would rebuild the same declarations once per level.
    */
   private def overriddenParameterData(parameterSymbol: Symbol)(using Context, AnnotationDefaults): ScalaParameterData =
-    val parameterType = byNameTypeData(parameterSymbol.info).getOrElse(typeData(parameterSymbol.info))
+    val parameterType = byNameTypeData(parameterSymbol.info)
+      .orElse(javaVarargsTypeData(parameterSymbol))
+      .getOrElse(typeData(parameterSymbol.info))
     ScalaParameterData(
       parameterSymbol.name.toString,
       parameterType,
@@ -2127,29 +2155,36 @@ private object ScalaModelExtractor:
    * inside another class the accessor is an instance method on the inner companion and is
    * not reachable from a call site, so no default is reported and the parameter stays
    * required -- which is the current behaviour, and better than emitting a call to a method
-   * that does not exist or silently injecting a type default.
+   * that does not exist or silently injecting a type default. `-Xno-forwarders` suppresses the
+   * forwarder for every class, and with it every constructor default.
+   *
+   * Only a parameter with no parameters before its own list has a zero-argument accessor. The
+   * accessor for a later list takes every list before it, so that the default can refer to them --
+   * `class Pair(a: String)(b: String = a)` emits `$lessinit$greater$default$2(String)` -- and
+   * the caller-side call, which passes nothing, failed with a NoSuchMethodError.
    */
   private def defaultAccessor(symbol: Symbol)(using Context): Option[(String, Boolean)] =
     if !hasFlag(symbol, Flags.HasDefault) then
       None
     else
       val owner = symbol.owner
-      val index = owner.info.paramNamess.flatten.indexWhere(_ == symbol.name) + 1
-      if index <= 0 then
+      val clauses = owner.info.paramNamess
+      val index = clauses.flatten.indexWhere(_ == symbol.name) + 1
+      val clause = clauses.indexWhere(_.contains(symbol.name))
+      val precedingParameters = clauses.take(clause).map(_.size).sum
+      if index <= 0 || precedingParameters > 0 then
         None
       else if owner.denot.isConstructor then
         val cls = owner.owner
-        Option.when(cls.isStatic)((s"$$lessinit$$greater$$default$$$index", true))
+        Option.when(cls.isStatic && !summon[Context].settings.XnoForwarders.value)((s"$$lessinit$$greater$$default$$$index", true))
       else
-        Some((s"${methodName(owner.name.toString)}$$default$$$index", false))
+        Some((s"${methodName(owner.name)}$$default$$$index", false))
 
-  private def parameterData(name: String, tpe: Type, nativeType: Object)(using Context, AnnotationDefaults): ScalaParameterData =
-    val parameterType = byNameTypeData(tpe).getOrElse(typeData(tpe))
-    ScalaParameterData(
-      name,
-      parameterType,
-      typeUseNullabilityAnnotations(parameterType).asJava,
-      nativeType
+  private def defaultAccessorAnnotation(accessor: String, static: Boolean): ScalaAnnotationData =
+    ScalaAnnotationData(
+      DefaultAccessorAnnotationName,
+      java.util.Map.of[CharSequence, Object]("accessor", accessor, "static", java.lang.Boolean.valueOf(static)),
+      null
     )
 
   // A Scala by-name parameter `x: => T` carries an `ExprType`, and `widenDealias` reduces that to
@@ -3047,6 +3082,8 @@ private object ScalaModelExtractor:
             null
           case ident: tpd.Ident if isEnumConstant(ident.symbol) =>
             ident.name.toString
+          case _ if summon[AnnotationDefaults].lenient =>
+            null
           case _ =>
             // Previously this stored the compiler's *display string* for the argument, so
             // `@Value(Foo.BAR)` -- where `BAR` is a plain `val`, which in Scala 3 has no
