@@ -99,7 +99,11 @@ configurations.configureEach {
     // compatible with org.scala-sbt:zinc_2.13:1.12.0", then "Could not find
     // org.scala-lang:scala-reflect:3.9.0". Both were seen; neither is this project's
     // toolchain.
-    if (name == "zinc") {
+    //
+    // The smoke-test application is not pinned either: it stands for a consumer's build, which
+    // has no such rule, so its Scala version has to come out of ordinary conflict resolution
+    // between its own scala3-library and what runtime-scala declares.
+    if (name == "zinc" || name.startsWith("smokeTest")) {
         return
     }
     resolutionStrategy.eachDependency {
@@ -234,8 +238,9 @@ tasks.named("compileSmokeTestScala", ScalaCompile) {
     scalaCompilerPlugins = files(pluginJar.flatMap { it.archiveFile })
     def expectedCompiler = variant.scalaVersion.map { "scala3-compiler_3-${it}.jar" }
     doFirst {
-        // Gradle infers the compiler from the scala3-library on the classpath. The pin above
-        // decides that version, and a smoke test run by the wrong compiler proves nothing.
+        // Gradle infers the compiler from the scala3-library on the classpath, exactly as in a
+        // consumer's build. A dependency that drags in a newer scala3-library surfaces here,
+        // and a smoke test run by the wrong compiler proves nothing anyway.
         def compilers = scalaClasspath.files*.name.findAll { it.startsWith("scala3-compiler_3-") }
         if (compilers != [expectedCompiler.get()]) {
             throw new GradleException(

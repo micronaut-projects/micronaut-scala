@@ -49,8 +49,12 @@ managed-groovy = { module = "org.apache.groovy:groovy", version.ref = "managed-g
 
 scala3-compiler = { module = "org.scala-lang:scala3-compiler_3", version.ref = "scala3" }
 scala3-library = { module = "org.scala-lang:scala3-library_3", version.ref = "scala3" }
+# The oldest supported line, for artifacts that are not crossed by Scala version: they declare
+# the lowest scala3-library they work with, and the consumer's own version wins.
+scala3-lts-library = { module = "org.scala-lang:scala3-library_3", version.ref = "scalaLts" }
 micronaut-core = { module = "io.micronaut:micronaut-core", version.ref = "micronaut" }
 micronaut-core-processor = { module = "io.micronaut:micronaut-core-processor", version.ref = "micronaut" }
+micronaut-inject = { module = "io.micronaut:micronaut-inject", version.ref = "micronaut" }
 micronaut-context = { module = "io.micronaut:micronaut-context", version.ref = "micronaut" }
 micronaut-retry = { module = "io.micronaut:micronaut-retry", version.ref = "micronaut" }
 micronaut-http-client = { module = "io.micronaut:micronaut-http-client", version.ref = "micronaut" }
