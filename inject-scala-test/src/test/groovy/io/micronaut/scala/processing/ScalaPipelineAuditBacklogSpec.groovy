@@ -142,6 +142,26 @@ class Bean
         workDirectory.toFile().deleteDir()
     }
 
+    void 'the constructor parameters of a Java enum keep their annotations'() {
+        when:
+        def element = buildClassElement('enums.Uses', '''
+package enums
+
+import io.micronaut.scala.processing.fixtures.ExternalAnnotatedLevel
+
+class Uses:
+  def level: ExternalAnnotatedLevel = null
+''')
+        def level = element.getEnclosedElement(ElementQuery.ALL_METHODS.named('level')).get().returnType
+        def constructors = level.getEnclosedElements(ElementQuery.CONSTRUCTORS)
+
+        then: 'javac writes them against the parameters of the Signature, not of the descriptor'
+        constructors.size() == 1
+        constructors[0].parameters*.name == ['label', 'rank']
+        constructors[0].parameters[0].hasAnnotation('jakarta.annotation.Nullable')
+        constructors[0].parameters[1].intValue(ExternalTagged, 'weight').getAsInt() == 3
+    }
+
     void 'a type variable bounded by an intersection has the metadata of the bound it erases to'() {
         when:
         def element = buildClassElement('bounds.Generic', SOURCE_BOUNDS)

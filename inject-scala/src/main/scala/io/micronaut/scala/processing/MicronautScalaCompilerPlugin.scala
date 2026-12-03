@@ -1174,6 +1174,8 @@ private object ScalaModelExtractor:
       .map(parameter => if overridden then parameterData(parameter) else overriddenParameterData(parameter))
       .zipAll(classFile.parameters, null, Nil)
       .collect { case (parameter, fromClassFile) if parameter != null => withAnnotations(parameter, fromClassFile) }
+      .zipAll(classFile.parameterNames, null, null)
+      .collect { case (parameter, name) if parameter != null => if name == null then parameter else withName(parameter, name) }
     ScalaMethodData(
       if constructor then "<init>" else methodName(symbol.name),
       returnType,
@@ -1809,6 +1811,23 @@ private object ScalaModelExtractor:
   private def fieldConstantValue(field: tpd.ValDef)(using Context): Object | Null =
     if hasFlag(field.symbol, Flags.Mutable) then null else constantValue(field.rhs)
 
+  /**
+   * A parameter with the name its class file gives it, where the compiler could not place that
+   * name; see `ClassFileParameterAnnotations.MethodAnnotations.parameterNames`.
+   */
+  private def withName(parameter: ScalaParameterData, name: String): ScalaParameterData =
+    if parameter.name() == name then parameter
+    else ScalaParameterData(
+      name,
+      parameter.`type`(),
+      parameter.annotations(),
+      parameter.defaultAccessor(),
+      parameter.defaultAccessorStatic(),
+      parameter.nativeType(),
+      parameter.overriddenParameters(),
+      parameter.genericType()
+    )
+
   private def withAnnotations(parameter: ScalaParameterData, added: List[ScalaAnnotationData]): ScalaParameterData =
     val fresh = newAnnotations(parameter.annotations().asScala.toList, added)
     if fresh.isEmpty then parameter
@@ -1847,7 +1866,11 @@ private object ScalaModelExtractor:
         parsed
 
   /** A method's annotations read from its class file, in the model's terms. */
-  private final case class ClassFileAnnotations(returnType: List[ScalaAnnotationData], parameters: List[List[ScalaAnnotationData]])
+  private final case class ClassFileAnnotations(
+      returnType: List[ScalaAnnotationData],
+      parameters: List[List[ScalaAnnotationData]],
+      parameterNames: List[String] = Nil
+  )
 
   private object ClassFileAnnotations:
     val None: ClassFileAnnotations = ClassFileAnnotations(Nil, Nil)
@@ -1864,7 +1887,8 @@ private object ScalaModelExtractor:
         val read = reader.forMethod(name, parameters.map(parameter => erasedBinaryName(parameter.info)).asJava)
         ClassFileAnnotations(
           read.returnType.asScala.toList.flatMap(annotation => Option(classFileAnnotationData(annotation))),
-          read.parameters.asScala.toList.map(_.asScala.toList.flatMap(annotation => Option(classFileAnnotationData(annotation))))
+          read.parameters.asScala.toList.map(_.asScala.toList.flatMap(annotation => Option(classFileAnnotationData(annotation)))),
+          read.parameterNames.asScala.toList
         )
 
   private def classFileFieldAnnotations(
