@@ -284,6 +284,25 @@ class Holder:
         methods.nums.genericReturnType.hasAnnotation(nullable)
     }
 
+    void 'a getter declared beside inherited Scala properties is still a property'() {
+        when:
+        def element = buildClassElement('getters.Child', '''
+package getters
+
+class Parent:
+  var parentName: String = null
+
+class Child extends Parent:
+  def getNickname(): String = "nick"
+''')
+
+        then: '''the getter is a property by the JavaBean convention, as getBeanProperties finds it;
+                 inheriting a Scala property must not hide it from a property query'''
+        element.beanProperties*.name as Set == ['nickname', 'parentName'] as Set
+        element.getEnclosedElements(ElementQuery.of(PropertyElement))*.name as Set == ['nickname', 'parentName'] as Set
+        element.getEnclosedElements(ElementQuery.of(PropertyElement).onlyDeclared())*.name == ['nickname']
+    }
+
     void "a compilation leaves no annotation type of its processing class loader in core's registry"() {
         given: '''no HTTP annotation registered yet: a context an earlier feature started in this JVM
                   registers its own copies, and the compilation then has no need to add its own'''

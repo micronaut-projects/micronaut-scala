@@ -872,9 +872,10 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     /**
      * The properties a query for {@code PropertyElement} answers with.
      *
-     * <p>A Scala class declares its properties, and those are the answer. A Java class has
-     * none in that sense -- what it has are getters and setters -- and for it the answer is
-     * what Java's conventions make of its members, which is what core's own model answers.</p>
+     * <p>A Scala class declares its properties, and those come first. What Java's conventions
+     * make of the members -- getters and setters, which is all a Java class has -- is merged
+     * in after them, as core's own model answers. Only the declared ones of each when only
+     * the declared ones are asked for.</p>
      *
      * @param result The query
      * @return The properties
@@ -890,10 +891,18 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             // were already listed by a method or field query; its properties were not.
             collectInheritedProperties(propertyElement -> true, properties, new HashSet<>(), this, Map.of());
         }
-        if (properties.isEmpty()) {
-            return getBeanProperties();
+        // And what Java's conventions make of the members, merged rather than used only when
+        // there is nothing else: a `getNickname()` beside an inherited `var` is a property too.
+        for (PropertyElement beanProperty : getBeanProperties()) {
+            if (!result.isOnlyDeclared() || declaredHere(beanProperty)) {
+                properties.putIfAbsent(beanProperty.getName(), beanProperty);
+            }
         }
         return List.copyOf(properties.values());
+    }
+
+    private boolean declaredHere(PropertyElement propertyElement) {
+        return propertyElement.getDeclaringType().getName().equals(getName());
     }
 
     private <T extends Element> void addMethodElements(ElementQuery.Result<T> result, List<Element> elements) {
