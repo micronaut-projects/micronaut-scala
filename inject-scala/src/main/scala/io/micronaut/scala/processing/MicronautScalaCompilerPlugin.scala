@@ -2515,7 +2515,26 @@ private object ScalaModelExtractor:
     // the element as a value, not as a result type), never the `void[]` the JVM has no class for.
     val elementType =
       if componentType.primitive() && componentType.arrayDimensions == 0 && componentType.name() == "void" then
-        typeData(Symbols.defn.BoxedUnitClass.typeRef, visitedTypes, visitedTypeParameters, None, Nil)
+        // Boxed, but still the element that was written: `Array[Unit @Tag]` keeps its `@Tag`.
+        val boxed = typeData(Symbols.defn.BoxedUnitClass.typeRef, visitedTypes, visitedTypeParameters, None, Nil)
+        ScalaTypeData(
+          boxed.name(),
+          boxed.primitive(),
+          boxed.arrayDimensions(),
+          boxed.interfaceType(),
+          boxed.typeArguments(),
+          boxed.superType(),
+          boxed.interfaces(),
+          componentType.annotations(),
+          componentType.annotatedTypeUse(),
+          boxed.nativeType(),
+          boxed.genericPlaceholder(),
+          boxed.variableName(),
+          boxed.bounds(),
+          boxed.wildcard(),
+          boxed.upperBounds(),
+          boxed.lowerBounds()
+        )
       else componentType
     val array = elementType.withArrayDimensions(elementType.arrayDimensions + 1)
     if typeAnnotations.isEmpty && !explicitNullable then

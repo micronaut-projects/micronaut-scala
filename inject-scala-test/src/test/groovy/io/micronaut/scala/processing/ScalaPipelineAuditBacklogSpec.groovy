@@ -351,6 +351,31 @@ class Target:
         take.parameters[0].type.name == 'scala.runtime.BoxedUnit'
     }
 
+    void 'an array of Unit keeps the type-use annotations written on its element'() {
+        when:
+        def element = buildClassElement('units.Tagged', '''
+package units
+
+import io.micronaut.scala.processing.fixtures.ExternalTagged
+
+class Tagged:
+  def strings(values: Array[String @ExternalTagged(weight = 2)]): Unit = ()
+  def units(values: Array[Unit @ExternalTagged(weight = 2)]): Unit = ()
+''')
+        def methods = element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared()).collectEntries { [(it.name): it] }
+        ClassElement strings = methods.strings.parameters[0].type
+        ClassElement units = methods.units.parameters[0].type
+
+        then: 'an annotated String element carries it'
+        strings.hasAnnotation(ExternalTagged)
+
+        and: 'boxing a Unit element does not drop it'
+        units.name == 'scala.runtime.BoxedUnit'
+        units.isArray()
+        units.hasAnnotation(ExternalTagged)
+        units.intValue(ExternalTagged, 'weight').getAsInt() == 2
+    }
+
     void "a compilation leaves no annotation type of its processing class loader in core's registry"() {
         given: '''no HTTP annotation registered yet: a context an earlier feature started in this JVM
                   registers its own copies, and the compilation then has no need to add its own'''
