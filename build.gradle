@@ -233,10 +233,17 @@ tasks.register("verifyGuideSnippets") {
     group = "verification"
 
     def guideDir = layout.projectDirectory.dir("src/main/docs/guide")
-    def examplesDir = layout.projectDirectory.dir("test-suite-scala/src/main/scala")
     def repositoryRoot = layout.projectDirectory.asFile
     inputs.dir(guideDir).withPropertyName("guide")
-    inputs.dir(examplesDir).withPropertyName("examples")
+    // Every example project, not only test-suite-scala: `project=` sends snippets into
+    // test-suite-scala-data and -serde too, and with only the first as an input a broken tag
+    // in the others left this task up-to-date and green.
+    def exampleSources = repositoryRoot.listFiles()
+        .findAll { it.directory && it.name.startsWith("test-suite") && new File(it, "src").directory }
+        .collect { new File(it, "src") }
+    inputs.files(exampleSources)
+        .withPropertyName("examples")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.upToDateWhen { true }
 
     doLast {
