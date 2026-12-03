@@ -109,7 +109,9 @@ tasks.withType<Test>().configureEach {
 
 // The functional test drives a real Gradle build, so it needs the Gradle runner and the
 // jars the generated consumer project compiles against. It is a separate task because it
-// is an order of magnitude slower than the compiler tests and should not run with them.
+// is an order of magnitude slower than the compiler tests and should not run with them, but
+// it is part of `check` (below): nothing else ran it, so its packaging conclusions were
+// never re-tested.
 val functionalTest = tasks.register<Test>("functionalTest") {
     description = "Runs the Scala compiler plugin through a real Gradle consumer build"
     group = "verification"
@@ -174,6 +176,10 @@ tasks.withType<Test>().configureEach {
     if (name != "compilerBenchmark") {
         filter { excludeTestsMatching("*CompilerBenchmark") }
     }
+}
+
+tasks.named("check") {
+    dependsOn(functionalTest)
 }
 
 tasks.named<Jar>("jar") {
