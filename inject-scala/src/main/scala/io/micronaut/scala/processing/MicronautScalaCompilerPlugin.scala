@@ -1571,16 +1571,29 @@ private object ScalaModelExtractor:
     if symbol == Symbols.NoSymbol || !symbol.isTerm then
       Nil
     else
-      given AnnotationDefaults = summon[AnnotationDefaults].copy(lenient = true)
-      overriddenDeclarations(symbol)
-        .map(overridden => methodData(
-          overridden,
-          constructor = false,
-          owner = overridden.owner,
-          classFile = overriddenClassFileAnnotations(overridden),
-          overridden = false
-        ))
-        .reverse
+      leniently {
+        overriddenDeclarations(symbol)
+          .map(overridden => methodData(
+            overridden,
+            constructor = false,
+            owner = overridden.owner,
+            classFile = overriddenClassFileAnnotations(overridden),
+            overridden = false
+          ))
+          .reverse
+      }
+
+  /**
+   * Runs `body` with annotation defaults that drop a value the model cannot hold rather than
+   * report it; see `overriddenDeclarations`.
+   *
+   * A helper rather than a local `given AnnotationDefaults = summon[AnnotationDefaults].copy(...)`:
+   * Scala 3.3 resolves the `summon` in such a given to the given itself, and the LTS plugin
+   * overflowed the stack on the first override it modelled. Later compilers skip the given being
+   * defined, which is why only the LTS variant failed.
+   */
+  private def leniently[T](body: AnnotationDefaults ?=> T)(using defaults: AnnotationDefaults): T =
+    body(using defaults.copy(lenient = true))
 
   /**
    * The declarations a member overrides, wherever they are declared.
@@ -2298,16 +2311,17 @@ private object ScalaModelExtractor:
         Nil
       else
         // Every overridden declaration, wherever it is declared; see `overriddenDeclarations`.
-        given AnnotationDefaults = summon[AnnotationDefaults].copy(lenient = true)
-        overriddenDeclarations(owner)
-          .flatMap { overridden =>
-            val overriddenParams = overridden.paramSymss.flatten.filter(_.isTerm)
-            if overriddenParams.size > index then
-              val fromClassFile = overriddenClassFileAnnotations(overridden).parameters.lift(index).getOrElse(Nil)
-              Some(withAnnotations(overriddenParameterData(overriddenParams(index)), fromClassFile))
-            else None
-          }
-          .reverse
+        leniently {
+          overriddenDeclarations(owner)
+            .flatMap { overridden =>
+              val overriddenParams = overridden.paramSymss.flatten.filter(_.isTerm)
+              if overriddenParams.size > index then
+                val fromClassFile = overriddenClassFileAnnotations(overridden).parameters.lift(index).getOrElse(Nil)
+                Some(withAnnotations(overriddenParameterData(overriddenParams(index)), fromClassFile))
+              else None
+            }
+            .reverse
+        }
 
   /**
    * An overridden parameter, without the parameters it in turn overrides: `allOverriddenSymbols`
