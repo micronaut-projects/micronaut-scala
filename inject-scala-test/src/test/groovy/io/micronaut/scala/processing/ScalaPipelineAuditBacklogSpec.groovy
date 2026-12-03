@@ -303,6 +303,35 @@ class Child extends Parent:
         element.getEnclosedElements(ElementQuery.of(PropertyElement).onlyDeclared())*.name == ['nickname']
     }
 
+    void 'an array of Unit is modelled as the array of BoxedUnit it erases to'() {
+        given:
+        def source = '''
+package units
+
+import scala.annotation.StaticAnnotation
+
+class Types(val value: Array[Class[?]]) extends StaticAnnotation
+
+@Types(Array(classOf[Array[Unit]], classOf[Array[Array[Unit]]]))
+class Target:
+  def take(values: Array[Unit]): Unit = ()
+'''
+
+        when:
+        def element = buildClassElement('units.Target', source)
+        def take = element.getEnclosedElement(ElementQuery.ALL_METHODS.named('take')).get()
+        def jvmType = buildClassLoader('units.Target', source).loadClass('units.Target').methods.find { it.name == 'take' }.parameterTypes[0]
+
+        then: 'dotty erases a Unit array element to BoxedUnit; `[V` is not a class name at all'
+        jvmType.name == '[Lscala.runtime.BoxedUnit;'
+        element.getAnnotation('units.Types').getValues().get('value')*.name == ['[Lscala.runtime.BoxedUnit;', '[[Lscala.runtime.BoxedUnit;']
+
+        and: "the parameter is the class file's BoxedUnit[], not a void[]"
+        take.parameters[0].type.isArray()
+        !take.parameters[0].type.isPrimitive()
+        take.parameters[0].type.name == 'scala.runtime.BoxedUnit'
+    }
+
     void "a compilation leaves no annotation type of its processing class loader in core's registry"() {
         given: '''no HTTP annotation registered yet: a context an earlier feature started in this JVM
                   registers its own copies, and the compilation then has no need to add its own'''

@@ -555,6 +555,7 @@ private object ScalaModelExtractor:
     "void" -> classOf[java.lang.Void].getName
   )
 
+  private val BoxedUnitName = "scala.runtime.BoxedUnit"
   private val VoidTypeData = ScalaTypeData("void", primitive = true, arrayDimensions = 0, interfaceType = false, java.util.Map.of())
 
   private case class AnnotationMemberType(
@@ -2496,7 +2497,13 @@ private object ScalaModelExtractor:
         typeData(baseTree.tpe, visitedTypes, visitedTypeParameters, Some(baseTree), treeAnnotations)
       case Some(tree) => typeData(tree.tpe, visitedTypes, visitedTypeParameters, None, Nil)
       case None => typeData(component, visitedTypes, visitedTypeParameters, None, Nil)
-    val array = componentType.withArrayDimensions(componentType.arrayDimensions + 1)
+    // An array of Unit is an array of BoxedUnit in the class file (TypeErasure.eraseArray erases
+    // the element as a value, not as a result type), never the `void[]` the JVM has no class for.
+    val elementType =
+      if componentType.primitive() && componentType.arrayDimensions == 0 && componentType.name() == "void" then
+        typeData(Symbols.defn.BoxedUnitClass.typeRef, visitedTypes, visitedTypeParameters, None, Nil)
+      else componentType
+    val array = elementType.withArrayDimensions(elementType.arrayDimensions + 1)
     if typeAnnotations.isEmpty && !explicitNullable then
       array
     else
@@ -3570,6 +3577,9 @@ private object ScalaModelExtractor:
           case None =>
             val name = typeName(component)
             ScalaPrimitiveNames.get(name) match
+              // Dotty erases an array's Unit element to BoxedUnit, not to `void`: there is no
+              // `[V`, and Class.forName fails on it.
+              case Some("void") => Some(s"[L${BoxedUnitName};")
               case Some(primitive) => Some("[" + primitiveDescriptor(primitive))
               case None => Some(s"[L${erasedBinaryName(component)};")
       case _ => None
@@ -3584,7 +3594,7 @@ private object ScalaModelExtractor:
       case "int" => "I"
       case "long" => "J"
       case "short" => "S"
-      case _ => "V"
+      case other => throw IllegalArgumentException(s"No array descriptor for the primitive $other")
 
   private def classLiteralValueFromTree(tree: tpd.Tree)(using Context, AnnotationDefaults): Option[ScalaClassValueData] =
     tree match
