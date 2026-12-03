@@ -16,345 +16,444 @@
 package io.micronaut.scala.convert;
 
 import io.micronaut.core.annotation.Internal;
-import io.micronaut.core.annotation.Nullable;
+import io.micronaut.core.convert.ArgumentConversionContext;
 import io.micronaut.core.convert.ConversionContext;
-import io.micronaut.core.convert.exceptions.ConversionErrorException;
-import io.micronaut.core.type.Argument;
 import io.micronaut.core.convert.MutableConversionService;
+import io.micronaut.core.convert.TypeConverter;
 import io.micronaut.core.convert.TypeConverterRegistrar;
-import scala.collection.IterableOnce;
+import io.micronaut.core.convert.exceptions.ConversionErrorException;
+import io.micronaut.core.reflect.ReflectionUtils;
+import io.micronaut.core.type.Argument;
+import io.micronaut.core.util.CollectionUtils;
+import org.jspecify.annotations.Nullable;
+import scala.Tuple2;
+import scala.collection.mutable.Builder;
 import scala.jdk.javaapi.CollectionConverters;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.NavigableMap;
+import java.util.NavigableSet;
 import java.util.Optional;
+import java.util.SequencedCollection;
+import java.util.SequencedMap;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
- * Converters for Scala collection types.
+ * Converters for Scala collection types and {@code Option}.
  *
  * <p>Every converter into a Scala collection produces an independent copy rather than a view over
  * the Java collection it was given. Micronaut hands these converters a container-owned collection,
  * and a view over it would let a later mutation change the value already injected into a bean. The
  * mutable targets copy into a mutable Scala collection, so the bean still owns something it can
- * modify; the mutation simply does not travel back. The two Scala-to-Java converters are the
- * deliberate exception: there the caller owns the source, and wrapping is the cheaper, expected
- * behaviour of {@code CollectionConverters.asJavaCollection}.</p>
+ * modify; the mutation simply does not travel back. The Scala-to-Java converters wrap instead when
+ * nothing has to be converted and the view is an instance of the requested type: there the caller
+ * owns the source, and wrapping is the cheaper, expected behaviour of
+ * {@code CollectionConverters}.</p>
+ *
+ * <p>Core finds a converter by walking the requested target type's supertypes, so a converter
+ * registered for {@code scala.collection.Iterable} is also asked for {@code ArrayBuffer},
+ * {@code TreeSet} or any other collection below it. Each converter here therefore builds exactly
+ * the requested type -- through the type's companion, see {@link ScalaCollectionFactory} -- or
+ * declines; it never answers with a value of some other type, which Core would hand back as the
+ * requested one.</p>
  */
 @Internal
 public final class ScalaCollectionConverterRegistrar implements TypeConverterRegistrar {
 
-    /** Set by {@link #register}; the converters below are only reachable after that. */
-    private @Nullable MutableConversionService conversionService;
-
     @Override
-    @SuppressWarnings({"rawtypes", "unchecked"})
     public void register(MutableConversionService conversionService) {
-        this.conversionService = conversionService;
-        conversionService.addConverter(Collection.class, scala.collection.Iterable.class, this::toScalaIterable);
-        conversionService.addConverter(Collection.class, scala.collection.Seq.class, this::toScalaSeq);
-        conversionService.addConverter(Collection.class, scala.collection.Set.class, this::toScalaSet);
-        conversionService.addConverter(Collection.class, scala.collection.IndexedSeq.class, this::toScalaIndexedSeq);
-        conversionService.addConverter(Collection.class, scala.collection.mutable.Iterable.class, this::toMutableIterable);
-        conversionService.addConverter(Collection.class, scala.collection.mutable.Seq.class, this::toMutableSeq);
-        conversionService.addConverter(Collection.class, scala.collection.mutable.Set.class, this::toMutableSet);
-        conversionService.addConverter(Collection.class, scala.collection.mutable.Buffer.class, this::toMutableBuffer);
-        conversionService.addConverter(Collection.class, scala.collection.mutable.IndexedSeq.class, this::toMutableIndexedSeq);
-        conversionService.addConverter(Collection.class, scala.collection.immutable.Iterable.class, this::toImmutableIterable);
-        conversionService.addConverter(Collection.class, scala.collection.immutable.Seq.class, this::toImmutableSeq);
-        conversionService.addConverter(Collection.class, scala.collection.immutable.Set.class, this::toImmutableSet);
-        conversionService.addConverter(Collection.class, scala.collection.immutable.IndexedSeq.class, this::toImmutableIndexedSeq);
-        conversionService.addConverter(Collection.class, scala.collection.immutable.List.class, this::toImmutableList);
-        conversionService.addConverter(Collection.class, scala.collection.immutable.Vector.class, this::toImmutableVector);
-
-        conversionService.addConverter(scala.collection.Iterable.class, Iterable.class, this::toJavaIterable);
-        conversionService.addConverter(scala.collection.Iterable.class, Collection.class, this::toJavaCollection);
-        conversionService.addConverter(scala.collection.Map.class, Map.class, this::toJavaMap);
-
-        conversionService.addConverter(Map.class, scala.collection.Map.class, this::toScalaMap);
-        conversionService.addConverter(Map.class, scala.collection.mutable.Map.class, this::toMutableMap);
-        conversionService.addConverter(Map.class, scala.collection.immutable.Map.class, this::toImmutableMap);
-        conversionService.addConverter(Optional.class, scala.Option.class, this::toScalaOption);
-        conversionService.addConverter(Object.class, scala.Option.class, this::toScalaOptionOf);
-    }
-
-    private Optional<scala.collection.Iterable> toScalaIterable(Collection<?> collection,
-                                                                       Class<scala.collection.Iterable> targetType,
-                                                                       ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.Iterable.from(elements));
-    }
-
-    private Optional<scala.collection.Seq> toScalaSeq(Collection<?> collection,
-                                                             Class<scala.collection.Seq> targetType,
-                                                             ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.Seq.from(elements));
-    }
-
-    private Optional<scala.collection.Set> toScalaSet(Collection<?> collection,
-                                                             Class<scala.collection.Set> targetType,
-                                                             ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.Set.from(elements));
-    }
-
-    private Optional<scala.collection.IndexedSeq> toScalaIndexedSeq(Collection<?> collection,
-                                                                           Class<scala.collection.IndexedSeq> targetType,
-                                                                           ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.Vector.from(elements));
-    }
-
-    private Optional<scala.collection.immutable.Iterable> toImmutableIterable(Collection<?> collection,
-                                                                                    Class<scala.collection.immutable.Iterable> targetType,
-                                                                                    ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.Iterable.from(elements));
-    }
-
-    private Optional<scala.collection.immutable.Seq> toImmutableSeq(Collection<?> collection,
-                                                                           Class<scala.collection.immutable.Seq> targetType,
-                                                                           ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.Seq.from(elements));
-    }
-
-    private Optional<scala.collection.immutable.Set> toImmutableSet(Collection<?> collection,
-                                                                           Class<scala.collection.immutable.Set> targetType,
-                                                                           ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.Set.from(elements));
-    }
-
-    private Optional<scala.collection.immutable.IndexedSeq> toImmutableIndexedSeq(Collection<?> collection,
-                                                                                         Class<scala.collection.immutable.IndexedSeq> targetType,
-                                                                                         ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.Vector.from(elements));
-    }
-
-    private Optional<scala.collection.mutable.Iterable> toMutableIterable(Collection<?> collection,
-                                                                                 Class<scala.collection.mutable.Iterable> targetType,
-                                                                                 ConversionContext context) {
-        return asMutableBuffer(collection, context).map(buffer -> buffer);
-    }
-
-    private Optional<scala.collection.mutable.Seq> toMutableSeq(Collection<?> collection,
-                                                                       Class<scala.collection.mutable.Seq> targetType,
-                                                                       ConversionContext context) {
-        return asMutableBuffer(collection, context).map(buffer -> buffer);
-    }
-
-    @SuppressWarnings("unchecked")
-    private Optional<scala.collection.mutable.Set> toMutableSet(Collection<?> collection,
-                                                                       Class<scala.collection.mutable.Set> targetType,
-                                                                       ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> (scala.collection.mutable.Set) scala.collection.mutable.Set.from(elements));
-    }
-
-    private Optional<scala.collection.mutable.Buffer> toMutableBuffer(Collection<?> collection,
-                                                                             Class<scala.collection.mutable.Buffer> targetType,
-                                                                             ConversionContext context) {
-        return asMutableBuffer(collection, context).map(buffer -> buffer);
+        new Converters(conversionService).register();
+        new ScalaValueConverters(conversionService).register();
     }
 
     /**
-     * {@code mutable.IndexedSeq} had no converter of its own, so a member declared as one was
-     * converted by the nearest registered ancestor -- {@code mutable.Seq}, which produces a
-     * {@code Buffer}, or {@code collection.IndexedSeq}, which produces an immutable
-     * {@code Vector} -- and neither is assignable to it, so the generated constructor's cast
-     * failed. An {@code ArrayBuffer} is both a buffer and an indexed sequence.
+     * The converters, holding the conversion service they convert elements with. Captured at
+     * registration rather than kept in a mutable field of the registrar.
      */
-    private Optional<scala.collection.mutable.IndexedSeq> toMutableIndexedSeq(Collection<?> collection,
-                                                                                    Class<scala.collection.mutable.IndexedSeq> targetType,
-                                                                                    ConversionContext context) {
-        return convertElements(collection, context)
-            .map(elements -> scala.collection.mutable.ArrayBuffer.from(CollectionConverters.asScala(elements)));
-    }
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static final class Converters {
 
-    private Optional<scala.collection.immutable.List> toImmutableList(Collection<?> collection,
-                                                                             Class<scala.collection.immutable.List> targetType,
-                                                                             ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.List.from(elements));
-    }
+        /**
+         * The Scala collection targets registered for each source explicitly. Every other
+         * collection type reaches the same converter through Core's supertype walk; naming these
+         * keeps the common lookups from depending on it.
+         */
+        private static final List<Class<?>> SCALA_TARGETS = List.of(
+            scala.collection.Iterable.class,
+            scala.collection.Seq.class,
+            scala.collection.Set.class,
+            scala.collection.IndexedSeq.class,
+            scala.collection.mutable.Iterable.class,
+            scala.collection.mutable.Seq.class,
+            scala.collection.mutable.Set.class,
+            scala.collection.mutable.Buffer.class,
+            scala.collection.mutable.IndexedSeq.class,
+            scala.collection.immutable.Iterable.class,
+            scala.collection.immutable.Seq.class,
+            scala.collection.immutable.Set.class,
+            scala.collection.immutable.IndexedSeq.class,
+            scala.collection.immutable.List.class,
+            scala.collection.immutable.Vector.class
+        );
 
-    private Optional<scala.collection.immutable.Vector> toImmutableVector(Collection<?> collection,
-                                                                                 Class<scala.collection.immutable.Vector> targetType,
-                                                                                 ConversionContext context) {
-        return toScalaIterableOnce(collection, context).map(elements -> scala.collection.immutable.Vector.from(elements));
-    }
+        private static final List<Class<?>> SCALA_MAP_TARGETS = List.of(
+            scala.collection.Map.class,
+            scala.collection.mutable.Map.class,
+            scala.collection.immutable.Map.class
+        );
 
-    private Optional<Iterable> toJavaIterable(scala.collection.Iterable<?> collection,
-                                                     Class<Iterable> targetType,
-                                                     ConversionContext context) {
-        return Optional.of(CollectionConverters.asJavaCollection(collection));
-    }
+        private final MutableConversionService conversionService;
 
-    private Optional<Collection> toJavaCollection(scala.collection.Iterable<?> collection,
-                                                         Class<Collection> targetType,
-                                                         ConversionContext context) {
-        return Optional.of(CollectionConverters.asJavaCollection(collection));
-    }
-
-    /**
-     * A Scala map as a Java map.
-     *
-     * <p>A {@code scala.collection.Map} is a {@code scala.collection.Iterable} of tuples, so
-     * without this the only candidate converter was the one to {@code Collection} -- which
-     * does not produce a {@code Map}, so the conversion simply failed and anything asking a
-     * Scala bean for a {@code Map} (the metadata a {@code @ConfigurationProperties} writer
-     * reads, an HTTP body serialized from a returned map) got nothing back.</p>
-     *
-     * <p>Wrapping is the documented behaviour in this direction, so the view is returned
-     * whenever the target states no key or value type. When it does state one, the entries
-     * have to be converted, which needs a copy.</p>
-     */
-    @SuppressWarnings("unchecked")
-    private Optional<Map> toJavaMap(scala.collection.Map<?, ?> map,
-                                           Class<Map> targetType,
-                                           ConversionContext context) {
-        Map<Object, Object> asJava = CollectionConverters.asJava((scala.collection.Map<Object, Object>) map);
-        if (!statesEntryTypes(context)) {
-            return Optional.of(asJava);
+        Converters(MutableConversionService conversionService) {
+            this.conversionService = conversionService;
         }
-        return convertEntries(asJava, context).map(Map.class::cast);
-    }
 
-    private static boolean statesEntryTypes(ConversionContext context) {
-        for (Argument<?> typeParameter : context.getTypeParameters()) {
-            if (typeParameter.getType() != Object.class) {
-                return true;
+        void register() {
+            TypeConverter<Collection, Object> fromCollection =
+                (collection, targetType, context) -> (Optional) toScalaCollection(collection, targetType, context);
+            for (Class<?> target : SCALA_TARGETS) {
+                conversionService.addConverter(Collection.class, (Class<Object>) target, fromCollection);
+            }
+            TypeConverter<Map, Object> fromMap =
+                (map, targetType, context) -> (Optional) toScalaMap(map, targetType, context);
+            for (Class<?> target : SCALA_MAP_TARGETS) {
+                conversionService.addConverter(Map.class, (Class<Object>) target, fromMap);
+            }
+            // One Scala collection to another: List to Set, or Seq[String] to Seq[Int]. A Scala
+            // map is also a Scala Iterable, of pairs, so this covers map-to-map as well.
+            conversionService.addConverter(scala.collection.Iterable.class, scala.collection.Iterable.class,
+                (iterable, targetType, context) -> toScalaCollection(CollectionConverters.asJavaCollection(iterable), targetType, context));
+            conversionService.addConverter(Object[].class, scala.collection.Iterable.class,
+                (array, targetType, context) -> toScalaCollection(Arrays.asList(array), targetType, context));
+            // A comma-separated value, which Core splits for a java.util.List target.
+            conversionService.addConverter(CharSequence.class, scala.collection.Iterable.class,
+                (text, targetType, context) -> toScalaCollection(Arrays.asList(text.toString().split(",", -1)), targetType, context));
+            // There is deliberately no Object -> Scala collection converter, as Core has for
+            // java.util.List: a Scala Map is a scala.collection.Iterable, and the property
+            // resolver gathers a map from its flattened sub-properties only when no converter
+            // from Object reaches the target -- with one, app.limits.small=10 no longer bound
+            // to a Map member.
+
+            conversionService.addConverter(scala.collection.Iterable.class, Iterable.class,
+                (iterable, targetType, context) -> toJavaCollection(iterable, (Class) targetType, context));
+            conversionService.addConverter(scala.collection.Iterable.class, Collection.class,
+                (iterable, targetType, context) -> toJavaCollection(iterable, (Class) targetType, context));
+            conversionService.addConverter(scala.collection.Map.class, Map.class,
+                (map, targetType, context) -> toJavaMap(map, targetType, context));
+
+            conversionService.addConverter(Optional.class, scala.Option.class,
+                (optional, targetType, context) -> optional.isPresent()
+                    ? some(optional.get(), context)
+                    : Optional.of(scala.Option.empty()));
+            conversionService.addConverter(Object.class, scala.Option.class, (value, targetType, context) -> option(value, context));
+            // Core's own Iterable -> Object is found before Object -> Option, because Core walks
+            // the source type's supertypes first. It takes a list as a single value, so an
+            // Option[List[Int]] bound from a list got its first element, or nothing.
+            conversionService.addConverter(Iterable.class, scala.Option.class, (value, targetType, context) -> option(value, context));
+            // Without this an Option reached Core's Object -> Optional, which wrapped the Option
+            // itself: None became Optional.of(None).
+            conversionService.addConverter(scala.Option.class, Optional.class, this::toOptional);
+        }
+
+        /**
+         * An {@code Option} as a {@code java.util.Optional}: the converter's result is itself an
+         * optional, which is empty only when the content cannot be converted.
+         */
+        private Optional<Optional> toOptional(scala.Option<?> option, Class<Optional> targetType, ConversionContext context) {
+            Object value = option.isEmpty() ? null : option.get();
+            Optional<Optional<Object>> converted = convertValue(value, context.getFirstTypeVariable().orElse(null), context);
+            if (converted.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(converted.get());
+        }
+
+        private Optional<scala.Option> option(@Nullable Object value, ConversionContext context) {
+            if (value == null || isEmptyDefault(value)) {
+                return Optional.of(scala.Option.empty());
+            }
+            return some(value, context);
+        }
+
+        private Optional<scala.Option> some(Object value, ConversionContext context) {
+            Argument<?> valueType = context.getFirstTypeVariable().orElse(null);
+            if (valueType == null || valueType.getType() == Object.class) {
+                return Optional.of(scala.Option.apply(value));
+            }
+            return convertValue(value, valueType, context).map(converted -> scala.Option.apply(converted.orElse(null)));
+        }
+
+        /**
+         * Whether a source value is Micronaut's "no value" marker.
+         *
+         * <p>An empty string is how an absent value is written in annotation members --
+         * {@code @Bindable(defaultValue = "")}, {@code @Value("${x:}")} -- and core converts that
+         * marker to the target type rather than special-casing it. Converting it to
+         * {@code Some("")} would make an unset property indistinguishable from one explicitly set
+         * to the empty string, and would make an {@code Option} constructor parameter with no
+         * value present arrive as {@code Some("")} rather than {@code None}. A
+         * {@code java.util.Optional} that is present has already said there is a value, so this
+         * applies only to a raw value.</p>
+         */
+        private static boolean isEmptyDefault(Object value) {
+            return value instanceof CharSequence text && text.isEmpty();
+        }
+
+        private Optional<scala.collection.Iterable> toScalaCollection(Collection<?> source,
+                                                                      Class<?> targetType,
+                                                                      ConversionContext context) {
+            ScalaCollectionFactory factory = ScalaCollectionFactory.forType(targetType);
+            if (factory == null) {
+                return Optional.empty();
+            }
+            Builder<Object, Object> builder = factory.newBuilder();
+            builder.sizeHint(source.size());
+            try {
+                if (factory.isMap()) {
+                    Argument<?>[] typeParameters = context.getTypeParameters();
+                    Argument<?> keyType = typeParameters.length > 0 ? typeParameters[0] : null;
+                    Argument<?> valueType = typeParameters.length > 1 ? typeParameters[1] : null;
+                    for (Object element : source) {
+                        if (!(element instanceof Tuple2<?, ?> entry)) {
+                            return Optional.empty();
+                        }
+                        if (!addEntry(builder, entry._1(), entry._2(), keyType, valueType, context)) {
+                            return Optional.empty();
+                        }
+                    }
+                } else {
+                    Argument<?> elementType = context.getFirstTypeVariable().orElse(null);
+                    for (Object element : source) {
+                        Optional<Optional<Object>> converted = convertValue(element, elementType, context);
+                        if (converted.isEmpty()) {
+                            return Optional.empty();
+                        }
+                        builder.addOne(converted.get().orElse(null));
+                    }
+                }
+                return checked(builder.result(), targetType);
+            } catch (ClassCastException e) {
+                // A sorted target was given elements with no natural ordering.
+                context.reject(source, e);
+                return Optional.empty();
             }
         }
-        return false;
-    }
 
-    private Optional<scala.collection.Map> toScalaMap(Map<?, ?> map,
-                                                             Class<scala.collection.Map> targetType,
-                                                             ConversionContext context) {
-        return convertEntries(map, context).map(entries -> scala.collection.immutable.Map.from(CollectionConverters.asScala(entries)));
-    }
+        private Optional<scala.collection.Iterable> toScalaMap(Map<?, ?> map, Class<?> targetType, ConversionContext context) {
+            ScalaCollectionFactory factory = ScalaCollectionFactory.forType(targetType);
+            if (factory == null || !factory.isMap()) {
+                return Optional.empty();
+            }
+            Argument<?>[] typeParameters = context.getTypeParameters();
+            Argument<?> keyType = typeParameters.length > 0 ? typeParameters[0] : null;
+            Argument<?> valueType = typeParameters.length > 1 ? typeParameters[1] : null;
+            Builder<Object, Object> builder = factory.newBuilder();
+            builder.sizeHint(map.size());
+            try {
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    if (!addEntry(builder, entry.getKey(), entry.getValue(), keyType, valueType, context)) {
+                        return Optional.empty();
+                    }
+                }
+                return checked(builder.result(), targetType);
+            } catch (ClassCastException e) {
+                context.reject(map, e);
+                return Optional.empty();
+            }
+        }
 
-    @SuppressWarnings("unchecked")
-    private Optional<scala.collection.mutable.Map> toMutableMap(Map<?, ?> map,
-                                                                       Class<scala.collection.mutable.Map> targetType,
-                                                                       ConversionContext context) {
-        return convertEntries(map, context).map(entries -> (scala.collection.mutable.Map) scala.collection.mutable.Map.from(CollectionConverters.asScala(entries)));
-    }
+        private boolean addEntry(Builder<Object, Object> builder,
+                                 @Nullable Object key,
+                                 @Nullable Object value,
+                                 @Nullable Argument<?> keyType,
+                                 @Nullable Argument<?> valueType,
+                                 ConversionContext context) {
+            Optional<Optional<Object>> convertedKey = convertValue(key, keyType, context);
+            if (convertedKey.isEmpty()) {
+                return false;
+            }
+            Optional<Optional<Object>> convertedValue = convertValue(value, valueType, context);
+            if (convertedValue.isEmpty()) {
+                return false;
+            }
+            builder.addOne(new Tuple2<>(convertedKey.get().orElse(null), convertedValue.get().orElse(null)));
+            return true;
+        }
 
-    private Optional<scala.collection.immutable.Map> toImmutableMap(Map<?, ?> map,
-                                                                           Class<scala.collection.immutable.Map> targetType,
-                                                                           ConversionContext context) {
-        return convertEntries(map, context).map(entries -> scala.collection.immutable.Map.from(CollectionConverters.asScala(entries)));
-    }
+        private static Optional<scala.collection.Iterable> checked(Object result, Class<?> targetType) {
+            return targetType.isInstance(result) ? Optional.of((scala.collection.Iterable) result) : Optional.empty();
+        }
 
-    private Optional<scala.Option> toScalaOption(Optional<?> optional,
-                                                        Class<scala.Option> targetType,
+        private Optional<Collection> toJavaCollection(scala.collection.Iterable<?> iterable,
+                                                      Class<? extends Iterable> targetType,
+                                                      ConversionContext context) {
+            Argument<?> elementType = context.getFirstTypeVariable().orElse(null);
+            boolean convertsElements = elementType != null && elementType.getType() != Object.class;
+            if (!convertsElements) {
+                Collection<?> view = view(iterable, targetType);
+                if (targetType.isInstance(view)) {
+                    return Optional.of(view);
+                }
+            }
+            List<Object> converted = new ArrayList<>(iterable.knownSize() > 0 ? iterable.knownSize() : 10);
+            scala.collection.Iterator<?> elements = iterable.iterator();
+            while (elements.hasNext()) {
+                Object element = elements.next();
+                Optional<Optional<Object>> convertedElement = convertValue(element, elementType, context);
+                if (convertedElement.isEmpty()) {
+                    return Optional.empty();
+                }
+                converted.add(convertedElement.get().orElse(null));
+            }
+            if (targetType == Iterable.class || targetType == Collection.class) {
+                return Optional.of(converted);
+            }
+            if (targetType == Set.class) {
+                // A Set rather than Core's HashSet, so a Scala collection's order survives.
+                return Optional.of(new LinkedHashSet<>(converted));
+            }
+            try {
+                if (targetType == SortedSet.class || targetType == NavigableSet.class) {
+                    return Optional.of(new TreeSet<>(converted));
+                }
+            } catch (ClassCastException | NullPointerException e) {
+                // Elements with no natural ordering, or a null one.
+                context.reject(iterable, e);
+                return Optional.empty();
+            }
+            return CollectionUtils.convertCollection((Class) targetType, converted)
+                .filter(targetType::isInstance)
+                .map(Collection.class::cast);
+        }
+
+        private static Collection<?> view(scala.collection.Iterable<?> iterable, Class<?> targetType) {
+            if (iterable instanceof scala.collection.Seq<?> seq && (targetType == List.class || targetType == SequencedCollection.class)) {
+                return CollectionConverters.asJava(seq);
+            }
+            if (iterable instanceof scala.collection.Set<?> set && targetType == Set.class) {
+                return CollectionConverters.asJava(set);
+            }
+            return CollectionConverters.asJavaCollection(iterable);
+        }
+
+        /**
+         * A Scala map as a Java map.
+         *
+         * <p>A {@code scala.collection.Map} is a {@code scala.collection.Iterable} of tuples, so
+         * without this the only candidate converter was the one to {@code Collection} -- which
+         * does not produce a {@code Map}, so the conversion simply failed and anything asking a
+         * Scala bean for a {@code Map} (the metadata a {@code @ConfigurationProperties} writer
+         * reads, an HTTP body serialized from a returned map) got nothing back.</p>
+         *
+         * <p>Wrapping is the documented behaviour in this direction, so the view is returned
+         * whenever the target is {@code java.util.Map} and states no key or value type. Otherwise
+         * the entries are converted into a map of the requested type.</p>
+         */
+        private Optional<Map> toJavaMap(scala.collection.Map<?, ?> map, Class<Map> targetType, ConversionContext context) {
+            Argument<?>[] typeParameters = context.getTypeParameters();
+            Argument<?> keyType = typeParameters.length > 0 ? typeParameters[0] : null;
+            Argument<?> valueType = typeParameters.length > 1 ? typeParameters[1] : null;
+            boolean convertsEntries = (keyType != null && keyType.getType() != Object.class)
+                || (valueType != null && valueType.getType() != Object.class);
+            if (!convertsEntries && targetType == Map.class) {
+                return Optional.of(CollectionConverters.asJava((scala.collection.Map<Object, Object>) map));
+            }
+            Map<Object, Object> converted = newJavaMap(targetType, map.knownSize());
+            if (converted == null) {
+                return Optional.empty();
+            }
+            scala.collection.Iterator<? extends Tuple2<?, ?>> entries = map.iterator();
+            while (entries.hasNext()) {
+                Tuple2<?, ?> entry = entries.next();
+                Optional<Optional<Object>> key = convertValue(entry._1(), keyType, context);
+                if (key.isEmpty()) {
+                    return Optional.empty();
+                }
+                Optional<Optional<Object>> value = convertValue(entry._2(), valueType, context);
+                if (value.isEmpty()) {
+                    return Optional.empty();
+                }
+                try {
+                    converted.put(key.get().orElse(null), value.get().orElse(null));
+                } catch (NullPointerException | ClassCastException e) {
+                    // A null key or value in a map that does not take one, or a key with no
+                    // natural ordering in a sorted one.
+                    context.reject(map, e);
+                    return Optional.empty();
+                }
+            }
+            return Optional.of(converted);
+        }
+
+        private static @Nullable Map<Object, Object> newJavaMap(Class<?> targetType, int size) {
+            if (targetType == Map.class || targetType == SequencedMap.class || targetType == LinkedHashMap.class) {
+                return size > 0 ? CollectionUtils.newLinkedHashMap(size) : new LinkedHashMap<>();
+            }
+            if (targetType == SortedMap.class || targetType == NavigableMap.class || targetType == TreeMap.class) {
+                return new TreeMap<>();
+            }
+            if (targetType == ConcurrentMap.class || targetType == ConcurrentHashMap.class) {
+                return new ConcurrentHashMap<>();
+            }
+            if (targetType.isInterface() || java.lang.reflect.Modifier.isAbstract(targetType.getModifiers())) {
+                return null;
+            }
+            try {
+                Object instance = targetType.getConstructor().newInstance();
+                return instance instanceof Map ? (Map<Object, Object>) instance : null;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return null;
+            }
+        }
+
+        /**
+         * One element, key or value converted to its declared type, with the caller's context.
+         *
+         * <p>The context is derived from the caller's rather than created afresh, so the
+         * locale, charset and formatting annotations of the conversion reach each element, and
+         * an element that cannot be converted is reported against the caller's context.</p>
+         *
+         * @return empty when the value cannot be converted; otherwise the converted value, which
+         *         is empty for a {@code null} element -- a Scala collection may hold one
+         */
+        @SuppressWarnings("ReferenceEquality") // whether the element's converter recorded an error of its own
+        private Optional<Optional<Object>> convertValue(@Nullable Object value,
+                                                        @Nullable Argument<?> type,
                                                         ConversionContext context) {
-        return someOf(optional.orElse(null), context);
-    }
-
-    /**
-     * A {@code scala.Option} around any value, not only around a {@code java.util.Optional}.
-     *
-     * <p>Only the {@code Optional} source was registered, so nothing could produce an
-     * {@code Option} from an ordinary value. A property binder resolving
-     * {@code timeout: Option[Int]} asks the conversion service for an {@code Option} from
-     * the raw property value, gets nothing, and reports the property as missing -- so
-     * {@code Option} in a {@code @ConfigurationProperties} was unusable, and the diagnostic
-     * pointed at the configuration rather than at the missing converter.</p>
-     */
-    private Optional<scala.Option> toScalaOptionOf(Object value,
-                                                          Class<scala.Option> targetType,
-                                                          ConversionContext context) {
-        return someOf(value, context);
-    }
-
-    private Optional<scala.Option> someOf(@Nullable Object value, ConversionContext context) {
-        if (value == null || isEmptyDefault(value)) {
-            return Optional.of(scala.Option.empty());
-        }
-        return convertEntryPart(value, context.getFirstTypeVariable().orElse(null), context)
-            .map(converted -> scala.Option.apply(converted));
-    }
-
-    /**
-     * Whether a source value is Micronaut's "no value" marker.
-     *
-     * <p>An empty string is how an absent value is written in annotation members --
-     * {@code @Bindable(defaultValue = "")}, {@code @Value("${x:}")} -- and core converts that
-     * marker to the target type rather than special-casing it. Converting it to
-     * {@code Some("")} would make an unset property indistinguishable from one explicitly set
-     * to the empty string, and would make an {@code Option} constructor parameter with no
-     * value present arrive as {@code Some("")} rather than {@code None}.</p>
-     */
-    private static boolean isEmptyDefault(Object value) {
-        return value instanceof CharSequence text && text.isEmpty();
-    }
-
-    /**
-     * The source elements converted to the target's element type.
-     *
-     * <p>These converters previously ignored the {@link ConversionContext} entirely, so a
-     * {@code List[Int]} bound from configuration held {@code String}s and reported itself as
-     * a {@code List[Int]}. The mismatch surfaced as a {@code ClassCastException} the first
-     * time an element was used, rather than as a conversion error at binding time.
-     *
-     * @return empty when an element cannot be converted, so the whole conversion fails
-     */
-    private Optional<IterableOnce<?>> toScalaIterableOnce(Collection<?> collection, ConversionContext context) {
-        return convertElements(collection, context).map(elements -> CollectionConverters.asScala((Collection<Object>) elements));
-    }
-
-    private MutableConversionService conversionService() {
-        return Objects.requireNonNull(conversionService, "register(MutableConversionService) has not been called");
-    }
-
-    private Optional<List<Object>> convertElements(Collection<?> collection, ConversionContext context) {
-        Argument<?> elementType = context.getFirstTypeVariable().orElse(null);
-        if (elementType == null || elementType.getType() == Object.class) {
-            return Optional.of(new ArrayList<>(collection));
-        }
-        List<Object> converted = new ArrayList<>(collection.size());
-        for (Object element : collection) {
-            Optional<?> convertedElement = conversionService().convert(element, elementType);
-            if (convertedElement.isEmpty()) {
-                context.reject(element, new ConversionErrorException(elementType,
-                    new IllegalArgumentException("Cannot convert element [" + element + "] to " + elementType.getType().getName())));
+            if (value == null) {
+                return Optional.of(Optional.empty());
+            }
+            if (type == null || type.getType() == Object.class) {
+                return Optional.of(Optional.of(value));
+            }
+            if (type.getTypeParameters().length == 0 && ReflectionUtils.getWrapperType(type.getType()).isInstance(value)) {
+                return Optional.of(Optional.of(value));
+            }
+            ArgumentConversionContext<?> elementContext = context.with(type);
+            Object lastError = context.getLastError().orElse(null);
+            Optional<?> converted = conversionService.convert(value, elementContext);
+            if (converted.isEmpty()) {
+                // The element's own converter may already have said why; only say something
+                // when it did not.
+                if (context.getLastError().orElse(null) == lastError) {
+                    context.reject(value, new ConversionErrorException(type,
+                        new IllegalArgumentException("Cannot convert [" + value + "] to " + type.getType().getName())));
+                }
                 return Optional.empty();
             }
-            converted.add(convertedElement.get());
+            return Optional.of(Optional.of(converted.get()));
         }
-        return Optional.of(converted);
-    }
-
-    private Optional<Map<Object, Object>> convertEntries(Map<?, ?> map, ConversionContext context) {
-        Argument<?>[] typeParameters = context.getTypeParameters();
-        Argument<?> keyType = typeParameters.length > 0 ? typeParameters[0] : null;
-        Argument<?> valueType = typeParameters.length > 1 ? typeParameters[1] : null;
-        Map<Object, Object> converted = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> entry : map.entrySet()) {
-            Optional<?> key = convertEntryPart(entry.getKey(), keyType, context);
-            Optional<?> value = convertEntryPart(entry.getValue(), valueType, context);
-            if (key.isEmpty() || value.isEmpty()) {
-                return Optional.empty();
-            }
-            converted.put(key.get(), value.get());
-        }
-        return Optional.of(converted);
-    }
-
-    private Optional<?> convertEntryPart(Object value, @Nullable Argument<?> type, ConversionContext context) {
-        if (type == null || type.getType() == Object.class || value == null) {
-            return Optional.ofNullable(value);
-        }
-        Optional<?> converted = conversionService().convert(value, type);
-        if (converted.isEmpty()) {
-            context.reject(value, new ConversionErrorException(type,
-                new IllegalArgumentException("Cannot convert [" + value + "] to " + type.getType().getName())));
-        }
-        return converted;
-    }
-
-    @SuppressWarnings("unchecked")
-    private Optional<scala.collection.mutable.Buffer<?>> asMutableBuffer(Collection<?> collection, ConversionContext context) {
-        return convertElements(collection, context)
-            .map(elements -> (scala.collection.mutable.Buffer<?>) CollectionConverters.asScala(new ArrayList<>(elements)));
     }
 }

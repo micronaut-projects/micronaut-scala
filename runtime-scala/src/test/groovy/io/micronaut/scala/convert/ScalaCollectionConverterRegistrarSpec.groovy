@@ -1,0 +1,422 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.scala.convert
+
+import io.micronaut.context.ApplicationContext
+import io.micronaut.core.annotation.AnnotationMetadata
+import io.micronaut.core.convert.ConversionContext
+import io.micronaut.core.convert.ConversionService
+import io.micronaut.core.convert.DefaultMutableConversionService
+import io.micronaut.core.convert.format.Format
+import io.micronaut.core.type.Argument
+import io.micronaut.inject.annotation.MutableAnnotationMetadata
+import scala.jdk.javaapi.CollectionConverters
+import spock.lang.Shared
+import spock.lang.Specification
+import spock.lang.Unroll
+
+/**
+ * The converters registered by {@link ScalaCollectionConverterRegistrar}, driven through the
+ * conversion service Core builds from the {@code TypeConverterRegistrar} service file -- the
+ * same lookup an application gets, so a converter that loses to one of Core's own for some
+ * source or target is caught here rather than in a bean that fails to bind.
+ *
+ * <p>Core resolves a converter by walking the source type's hierarchy and, for each, the target
+ * type's. A converter registered for a supertype of the requested target is therefore asked to
+ * produce a subtype it never heard of; most of what is pinned here is that each converter
+ * either produces exactly the requested type or declines.</p>
+ */
+class ScalaCollectionConverterRegistrarSpec extends Specification {
+
+    @Shared
+    ConversionService conversionService = new DefaultMutableConversionService()
+
+    static scala.collection.immutable.List<Object> scalaList(Object... values) {
+        CollectionConverters.asScala(Arrays.asList(values)).toList()
+    }
+
+    static scala.collection.immutable.Set<Object> scalaSet(Object... values) {
+        CollectionConverters.asScala(Arrays.asList(values)).toSet()
+    }
+
+    // ---- Scala -> Java -------------------------------------------------------------------
+
+    @Unroll
+    void "a Scala collection converts to java #target.simpleName"() {
+        when: '''the only converters into Java were to Iterable and Collection, which return a
+                 view that is neither a List nor a Set -- and Core reaches them for every
+                 Collection subtype, so a List target got a value that is not a List'''
+        def converted = conversionService.convert(source, target)
+
+        then:
+        converted.isPresent()
+        target.isInstance(converted.get())
+        converted.get().toList() as Set == expected as Set
+
+        where:
+        source                  | target          | expected
+        scalaList('a', 'b')     | List            | ['a', 'b']
+        scalaList('a', 'b')     | ArrayList       | ['a', 'b']
+        scalaList('a', 'b')     | LinkedList      | ['a', 'b']
+        scalaList('a', 'b')     | Set             | ['a', 'b']
+        scalaSet('a', 'b')      | Set             | ['a', 'b']
+        scalaSet('a', 'b')      | HashSet         | ['a', 'b']
+        scalaSet('a', 'b')      | SortedSet       | ['a', 'b']
+        scalaSet('a', 'b')      | TreeSet         | ['a', 'b']
+        scalaList('a', 'b')     | Collection      | ['a', 'b']
+        scalaList('a', 'b')     | Iterable        | ['a', 'b']
+    }
+
+    void "a Scala collection's elements are converted to the declared Java element type"() {
+        when: 'the Scala-to-Java converters ignored the element type entirely'
+        def converted = conversionService.convert(scalaList('1', '2'), Argument.listOf(Integer))
+
+        then:
+        converted.get() == [1, 2]
+        converted.get().every { it instanceof Integer }
+    }
+
+    @Unroll
+    void "a Scala map converts to java #target.simpleName"() {
+        given:
+        def map = scala.collection.immutable.Map$.MODULE$.empty().updated('b', '2').updated('a', '1')
+
+        when:
+        def converted = conversionService.convert(map, target)
+
+        then:
+        converted.isPresent()
+        target.isInstance(converted.get())
+        converted.get() == [a: '1', b: '2']
+
+        where:
+        target << [Map, HashMap, LinkedHashMap, TreeMap, SortedMap]
+    }
+
+    // ---- Java -> Scala -------------------------------------------------------------------
+
+    @Unroll
+    void "a Java collection converts to #target.name"() {
+        when: '''a target with no converter of its own was handed to the converter for the
+                 nearest registered supertype, whose result is not an instance of the target'''
+        def converted = conversionService.convert(['b', 'a', 'b'], target)
+
+        then:
+        converted.isPresent()
+        target.isInstance(converted.get())
+
+        and: 'and holds the elements, in order where the target keeps one'
+        CollectionConverters.asJava(converted.get().toList()) as Set == ['a', 'b'] as Set
+
+        where:
+        target << [
+            scala.collection.Iterable,
+            scala.collection.Seq,
+            scala.collection.IndexedSeq,
+            scala.collection.Set,
+            scala.collection.SortedSet,
+            scala.collection.immutable.Iterable,
+            scala.collection.immutable.Seq,
+            scala.collection.immutable.IndexedSeq,
+            scala.collection.immutable.LinearSeq,
+            scala.collection.immutable.List,
+            scala.collection.immutable.Vector,
+            scala.collection.immutable.Set,
+            scala.collection.immutable.HashSet,
+            scala.collection.immutable.ListSet,
+            scala.collection.immutable.SortedSet,
+            scala.collection.immutable.TreeSet,
+            scala.collection.immutable.Queue,
+            scala.collection.immutable.LazyList,
+            scala.collection.mutable.Iterable,
+            scala.collection.mutable.Seq,
+            scala.collection.mutable.IndexedSeq,
+            scala.collection.mutable.Buffer,
+            scala.collection.mutable.ArrayBuffer,
+            scala.collection.mutable.ListBuffer,
+            scala.collection.mutable.ArrayDeque,
+            scala.collection.mutable.Queue,
+            scala.collection.mutable.Set,
+            scala.collection.mutable.HashSet,
+            scala.collection.mutable.LinkedHashSet,
+            scala.collection.mutable.SortedSet,
+            scala.collection.mutable.TreeSet,
+        ]
+    }
+
+    void "the sorted Scala collections order their elements naturally"() {
+        when:
+        def converted = conversionService.convert(['c', 'a', 'b'], scala.collection.immutable.TreeSet)
+
+        then:
+        CollectionConverters.asJava(converted.get().toList()) == ['a', 'b', 'c']
+    }
+
+    @Unroll
+    void "a Java map converts to #target.name"() {
+        when:
+        def converted = conversionService.convert([b: '2', a: '1'], target)
+
+        then:
+        converted.isPresent()
+        target.isInstance(converted.get())
+        CollectionConverters.asJava(converted.get()) == [a: '1', b: '2']
+
+        where:
+        target << [
+            scala.collection.Map,
+            scala.collection.SortedMap,
+            scala.collection.immutable.Map,
+            scala.collection.immutable.HashMap,
+            scala.collection.immutable.ListMap,
+            scala.collection.immutable.VectorMap,
+            scala.collection.immutable.SortedMap,
+            scala.collection.immutable.TreeMap,
+            scala.collection.mutable.Map,
+            scala.collection.mutable.HashMap,
+            scala.collection.mutable.LinkedHashMap,
+            scala.collection.mutable.SortedMap,
+            scala.collection.mutable.TreeMap,
+        ]
+    }
+
+    void "the element type is honoured for a concrete Scala target as well as an interface"() {
+        when:
+        def converted = conversionService.convert(['1', '2'],
+            Argument.of(scala.collection.mutable.ArrayBuffer, Argument.of(Integer)))
+
+        then:
+        converted.get() instanceof scala.collection.mutable.ArrayBuffer
+        converted.get().apply(0) == 1
+        converted.get().apply(0) instanceof Integer
+    }
+
+    void "a target that is not a Scala collection type is declined rather than mis-produced"() {
+        expect: 'a Scala collection class with no companion factory cannot be produced'
+        !conversionService.convert(['a'], scala.collection.immutable.AbstractSeq).isPresent()
+    }
+
+    void "a Scala collection converts to another kind of Scala collection"() {
+        when: 'nothing converted a List to a Set, or a Seq of strings to a Seq of ints'
+        def asSet = conversionService.convert(scalaList('a', 'a', 'b'), scala.collection.immutable.Set)
+        def asInts = conversionService.convert(scalaList('1', '2'),
+            Argument.of(scala.collection.immutable.Vector, Argument.of(Integer)))
+
+        then:
+        asSet.get() instanceof scala.collection.immutable.Set
+        asSet.get().size() == 2
+        asInts.get() instanceof scala.collection.immutable.Vector
+        asInts.get().apply(0) == 1
+    }
+
+    void "a comma-separated string converts to a Scala collection, as it does to a Java one"() {
+        when: 'Core splits a string on commas for a java.util.List; a Scala List had nothing'
+        def converted = conversionService.convert('1,2,3',
+            Argument.of(scala.collection.immutable.List, Argument.of(Integer)))
+
+        then:
+        converted.get() == scalaList(1, 2, 3)
+    }
+
+    @Unroll
+    void "a #target.name property is gathered from its flattened sub-properties"() {
+        given: '''the property resolver builds a map from app.limits.* only when nothing converts
+                  an Object to the target, so no converter from Object may reach a Scala map'''
+        def context = ApplicationContext.run(['app.limits.small': '10', 'app.limits.large': '200'])
+
+        when:
+        def limits = context.getProperty('app.limits',
+            Argument.of(target, Argument.of(String), Argument.of(Integer))).get()
+
+        then:
+        target.isInstance(limits)
+        limits.apply('small') == 10
+        limits.apply('large') == 200
+
+        cleanup:
+        context.close()
+
+        where:
+        target << [scala.collection.Map, scala.collection.immutable.Map, scala.collection.mutable.Map]
+    }
+
+    void "an array converts to a Scala collection"() {
+        expect:
+        conversionService.convert(['a', 'b'] as String[], scala.collection.immutable.Seq).get() == scalaList('a', 'b')
+    }
+
+    // ---- nulls ---------------------------------------------------------------------------
+
+    void "a null element is kept rather than failing the conversion"() {
+        when: 'converting each element treated the empty result for null as a failure'
+        def converted = conversionService.convert(['1', null],
+            Argument.of(scala.collection.immutable.List, Argument.of(Integer)))
+
+        then:
+        converted.isPresent()
+        converted.get() == scalaList(1, null)
+    }
+
+    void "a null map value is kept rather than failing the conversion"() {
+        when:
+        def converted = conversionService.convert([a: null, b: '2'],
+            Argument.of(scala.collection.immutable.Map, Argument.of(String), Argument.of(Integer)))
+
+        then:
+        converted.isPresent()
+        converted.get().size() == 2
+        converted.get().apply('a') == null
+        converted.get().apply('b') == 2
+    }
+
+    void "an element that cannot be converted fails the whole conversion and says which"() {
+        given:
+        def context = ConversionContext.of(Argument.of(scala.collection.immutable.List, Argument.of(Integer)))
+
+        when:
+        def converted = conversionService.convert(['1', 'x'], context)
+
+        then:
+        !converted.isPresent()
+        context.lastError.isPresent()
+        context.lastError.get().originalValue.orElse(null) == 'x'
+    }
+
+    // ---- ConversionContext --------------------------------------------------------------
+
+    void "the locale of the conversion reaches each element"() {
+        given: '''the elements were converted with a context of their own, so the caller's
+                  locale, charset and formatting annotation were dropped'''
+        def metadata = new MutableAnnotationMetadata()
+        metadata.addAnnotation(Format.name, [value: 'dd MMMM yyyy'])
+        def element = Argument.of(Date, 'E', metadata)
+        def target = Argument.of(scala.collection.immutable.List, element)
+        def context = ConversionContext.of(target, Locale.GERMAN)
+
+        when:
+        def converted = conversionService.convert(['02 Januar 2024'], context)
+
+        then:
+        converted.isPresent()
+        converted.get().head() instanceof Date
+    }
+
+    // ---- Option --------------------------------------------------------------------------
+
+    void "a Java list converts to an Option of a Scala collection"() {
+        when: '''Core's Iterable -> Object converter is found before Object -> Option, so a list
+                 was taken as a single value: one element became the Option's content, more
+                 than one was rejected'''
+        def target = Argument.of(scala.Option,
+            Argument.of(scala.collection.immutable.List, Argument.of(Integer)))
+        def converted = conversionService.convert(['1', '2'], target)
+
+        then:
+        converted.isPresent()
+        converted.get().isDefined()
+        converted.get().get() == scalaList(1, 2)
+    }
+
+    void "a single-element Java list still converts to an Option of the element"() {
+        expect: 'which is what a query parameter arrives as'
+        conversionService.convert(['30'], Argument.of(scala.Option, Argument.of(Integer))).get().get() == 30
+    }
+
+    void "a present Optional converts to Some even when the value is an empty string"() {
+        when: '''the empty-string marker is how an annotation member says "no value"; an Optional
+                 that is present has already said there is one'''
+        def converted = conversionService.convert(Optional.of(''), Argument.of(scala.Option, Argument.of(String)))
+
+        then:
+        converted.get() == scala.Option.apply('')
+    }
+
+    void "an empty Optional converts to None"() {
+        expect:
+        conversionService.convert(Optional.empty(), scala.Option).get() == scala.Option.empty()
+    }
+
+    void "a raw empty string still converts to None"() {
+        expect:
+        conversionService.convert('', Argument.of(scala.Option, Argument.of(String))).get() == scala.Option.empty()
+    }
+
+    void "an Option converts to a java.util.Optional"() {
+        when: '''with no converter of its own, an Option reached Core's Object -> Optional, which
+                 wraps the Option object itself: None became Optional.of(None)'''
+        def none = conversionService.convert(scala.Option.empty(), Optional)
+        def some = conversionService.convert(scala.Option.apply('1'), Argument.of(Optional, Argument.of(Integer)))
+
+        then:
+        none.get() == Optional.empty()
+        some.get() == Optional.of(1)
+    }
+
+    // ---- Scala types ---------------------------------------------------------------------
+
+    void "a string converts to scala.math.BigDecimal and BigInt"() {
+        expect:
+        conversionService.convert('1.50', scala.math.BigDecimal).get() == scala.math.BigDecimal$.MODULE$.apply('1.50')
+        conversionService.convert('12345678901234567890', scala.math.BigInt).get() ==
+            scala.math.BigInt$.MODULE$.apply('12345678901234567890')
+        conversionService.convert(3, scala.math.BigInt).get() == scala.math.BigInt$.MODULE$.apply(3)
+    }
+
+    void "a Scala number converts to a Java one"() {
+        expect:
+        conversionService.convert(scala.math.BigDecimal$.MODULE$.apply('1.50'), BigDecimal).get() == new BigDecimal('1.50')
+        conversionService.convert(scala.math.BigInt$.MODULE$.apply(7), BigInteger).get() == BigInteger.valueOf(7)
+        conversionService.convert(scala.math.BigInt$.MODULE$.apply(7), Integer).get() == 7
+
+        and: '''Core's Number -> BigInteger goes through longValue(), which truncates a BigInt
+                that does not fit in a long'''
+        conversionService.convert(scala.math.BigInt$.MODULE$.apply('12345678901234567890'), BigInteger).get() ==
+            new BigInteger('12345678901234567890')
+    }
+
+    void "a duration string converts to a Scala Duration"() {
+        when:
+        def finite = conversionService.convert('10s', scala.concurrent.duration.FiniteDuration)
+        def general = conversionService.convert('PT1M', scala.concurrent.duration.Duration)
+
+        then:
+        finite.get() == scala.concurrent.duration.FiniteDuration.apply(10, 'seconds')
+        general.get() == scala.concurrent.duration.FiniteDuration.apply(1, 'minutes')
+
+        and: 'and a java.time.Duration converts both ways'
+        conversionService.convert(java.time.Duration.ofMillis(5), scala.concurrent.duration.FiniteDuration).get() ==
+            scala.concurrent.duration.FiniteDuration.apply(5, 'milliseconds')
+        conversionService.convert(scala.concurrent.duration.FiniteDuration.apply(5, 'seconds'), java.time.Duration).get() ==
+            java.time.Duration.ofSeconds(5)
+    }
+
+    void "a scala.concurrent.Future converts to a CompletionStage and back"() {
+        given:
+        def future = scala.concurrent.Future$.MODULE$.successful('done')
+
+        when:
+        def stage = conversionService.convert(future, java.util.concurrent.CompletionStage)
+
+        then:
+        stage.get().toCompletableFuture().get() == 'done'
+
+        when:
+        def back = conversionService.convert(java.util.concurrent.CompletableFuture.completedFuture('x'), scala.concurrent.Future)
+
+        then:
+        back.get().value().get().get() == 'x'
+    }
+}

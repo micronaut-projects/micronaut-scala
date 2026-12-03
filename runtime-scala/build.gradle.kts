@@ -30,4 +30,9 @@ dependencies {
     compileOnly(platform(libs.test.boms.micronaut.serde))
     compileOnly(libs.micronaut.serde.api)
     annotationProcessor(libs.micronaut.inject.java)
+
+    // The converter tests run against a full conversion service: micronaut-context registers
+    // the java.time converters the Scala duration converters build on.
+    testImplementation(libs.micronaut.context)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
