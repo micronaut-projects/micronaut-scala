@@ -42,6 +42,7 @@ import dotty.tools.dotc.core.Types.NoType
 import dotty.tools.dotc.core.Types.OrType
 import dotty.tools.dotc.core.Types.Type
 import dotty.tools.dotc.core.Types.TypeBounds
+import dotty.tools.dotc.core.Types.TypeProxy
 import dotty.tools.dotc.core.Types.TypeRef
 import dotty.tools.dotc.plugins.PluginPhase
 import dotty.tools.dotc.plugins.StandardPlugin
@@ -1369,7 +1370,7 @@ private object ScalaModelExtractor:
         if writeMethod != null
           && !writeMethod.modifiers().contains(ElementModifier.PRIVATE)
           && writeMethod.parameters().size == 1
-          && writeMethod.parameters().get(0).`type`().name() == readMethod.returnType().name() then
+          && sameType(writeMethod.parameters().get(0).`type`(), readMethod.returnType()) then
           properties += ScalaPropertyData(
             name,
             readMethod.returnType(),
@@ -1383,6 +1384,17 @@ private object ScalaModelExtractor:
           added.add(name)
     }
     properties.toList
+
+  /**
+   * Whether two modelled types are the same type: the same class, the same array dimensions and
+   * the same type arguments. Comparing the name alone paired `def xs: Array[Int]` with
+   * `def xs_=(v: Int)`, whose types share the component name `int` and nothing else.
+   */
+  private def sameType(left: ScalaTypeData, right: ScalaTypeData): Boolean =
+    left.name() == right.name()
+      && left.arrayDimensions() == right.arrayDimensions()
+      && left.typeArguments().keySet() == right.typeArguments().keySet()
+      && left.typeArguments().asScala.forall { (key, argument) => sameType(argument, right.typeArguments().get(key)) }
 
   private def isPropertyDeclaration(symbol: Symbol, name: String)(using Context): Boolean =
     name.nonEmpty &&
@@ -1592,8 +1604,12 @@ private object ScalaModelExtractor:
   // here rather than in `ScalaFieldElement` because it is a fact about how the compiler
   // emits *these* declarations, not about fields in general -- a synthetic field the
   // extractor builds itself keeps the modifiers it was given.
+  //
+  // A `val`'s field is final as well -- `val name: String` compiles to `private final String
+  // name` -- and only a `var`'s is not.
   private def backingFieldModifiers(symbol: Symbol)(using Context): Set[ElementModifier] =
-    modifiers(symbol) - ElementModifier.PUBLIC - ElementModifier.PROTECTED + ElementModifier.PRIVATE
+    val fieldModifiers = modifiers(symbol) - ElementModifier.PUBLIC - ElementModifier.PROTECTED + ElementModifier.PRIVATE
+    if hasFlag(symbol, Flags.Mutable) then fieldModifiers else fieldModifiers + ElementModifier.FINAL
 
   private def fieldData(field: tpd.ValDef)(using Context, AnnotationDefaults): ScalaFieldData =
     val fieldType = typeData(field.tpt)
@@ -2316,12 +2332,12 @@ private object ScalaModelExtractor:
         typeParameterData(widenedSymbol, allTypeAnnotations, explicitNullable, visitedTypeParameters)
       else widened match
         case applied: AppliedType if typeName(applied.tycon) == "scala.Array" && applied.args.nonEmpty =>
-          // An array component is a nested position: `Array[UserId]` really is `UserId[]`.
-          given TypePosition = TypePosition.Nested
-          val componentType = typeTree.flatMap(appliedTypeArguments).flatMap(_.headOption) match
-            case Some(componentTree) => typeData(componentTree, visitedTypes)
-            case None => typeData(applied.args.head, visitedTypes)
-          componentType.withArrayDimensions(componentType.arrayDimensions + 1).asInstanceOf[ScalaTypeData]
+          arrayTypeData(applied.args.head, typeTree.flatMap(appliedTypeArguments).flatMap(_.headOption),
+            visitedTypes, visitedTypeParameters, allTypeAnnotations, explicitNullable)
+        // The erasure of an array union or intersection -- `Array[String] & Serializable` -- is
+        // the JVM's own array type rather than an application of `scala.Array`.
+        case JavaArrayType(component) =>
+          arrayTypeData(component, None, visitedTypes, visitedTypeParameters, allTypeAnnotations, explicitNullable)
         case applied: AppliedType =>
           val rawName = typeName(applied.tycon)
           val primitiveName = ScalaPrimitiveNames.get(rawName)
@@ -2338,6 +2354,56 @@ private object ScalaModelExtractor:
           val interfaceType = isInterfaceSymbol(symbol)
           val hierarchy = typeHierarchy(widened, symbol, name, primitiveName.isDefined, visitedTypes, visitedTypeParameters)
           ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, java.util.Map.of(), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol)
+
+  /**
+   * An array, from its component. An array component is a nested position: `Array[UserId]`
+   * really is `UserId[]`.
+   *
+   * What is written on the array itself stays on it: `Array[String] | Null` and
+   * `Array[String] @Nullable` are nullable arrays. The component's model was returned with one
+   * more dimension and nothing else, so both lost their nullability, and a method returning one
+   * did not report `@Nullable`. The component is built with the visited type parameters carried
+   * in, as everywhere else a type is reached from inside another.
+   */
+  private def arrayTypeData(
+      component: Type,
+      componentTree: Option[tpd.Tree],
+      visitedTypes: Set[String],
+      visitedTypeParameters: Map[String, Int],
+      typeAnnotations: List[Annotation],
+      explicitNullable: Boolean
+  )(using Context, AnnotationDefaults): ScalaTypeData =
+    given TypePosition = TypePosition.Nested
+    val componentType = componentTree match
+      case Some(tree) if containsAnnotatedType(tree) =>
+        val (baseTree, treeAnnotations) = annotatedTree(tree)
+        typeData(baseTree.tpe, visitedTypes, visitedTypeParameters, Some(baseTree), treeAnnotations)
+      case Some(tree) => typeData(tree.tpe, visitedTypes, visitedTypeParameters, None, Nil)
+      case None => typeData(component, visitedTypes, visitedTypeParameters, None, Nil)
+    val array = componentType.withArrayDimensions(componentType.arrayDimensions + 1)
+    if typeAnnotations.isEmpty && !explicitNullable then
+      array
+    else
+      val written = typeAnnotationsFor(Symbols.NoSymbol, typeAnnotations, explicitNullable)
+      val writtenNames = written.map(_.name()).toSet
+      ScalaTypeData(
+        array.name(),
+        array.primitive(),
+        array.arrayDimensions(),
+        array.interfaceType(),
+        array.typeArguments(),
+        array.superType(),
+        array.interfaces(),
+        (written ++ array.annotations().asScala.filterNot(annotation => writtenNames.contains(annotation.name()))).asJava,
+        true,
+        array.nativeType(),
+        array.genericPlaceholder(),
+        array.variableName(),
+        array.bounds(),
+        array.wildcard(),
+        array.upperBounds(),
+        array.lowerBounds()
+      )
 
   private def containsAnnotatedType(tree: tpd.Tree)(using Context): Boolean =
     tree match
@@ -2413,6 +2479,12 @@ private object ScalaModelExtractor:
       // stop being modelled as a wildcard at all.
       case _: TypeBounds => tpe
       case _: OrType | _: AndType => TypeErasure.erasure(tpe)
+      // An opaque type is its alias in every signature it appears in: `opaque type Id = String`
+      // compiles `def f(id: Id)` to `f(java.lang.String)`. Outside its scope the compiler sees
+      // only the opaque type's bounds, and the class of an unbounded one is `Any`, so the model
+      // reported `scala.Any` -- not a class at all.
+      case proxy: TypeProxy if proxy.typeSymbol.isOpaqueAlias && !(proxy.translucentSuperType.widenDealias eq tpe) =>
+        jvmModelledType(proxy.translucentSuperType.widenDealias)
       case _ =>
         val symbol = tpe.typeSymbol
         if symbol == Symbols.defn.AnyClass
@@ -2704,15 +2776,14 @@ private object ScalaModelExtractor:
     else
       upperBoundTypes.map(typeData(_, Set.empty, visitedTypeParameters, None, Nil))
 
+  /**
+   * The bounds of an upper bound, one per conjunct: `T <: Number & Comparable[T]` is bounded by
+   * `Number` and by `Comparable[T]`, as `<T extends Number & Comparable<T>>` is in the Java
+   * model. The first is the primary bound, the one the parameter erases to. Keeping only that
+   * one, as this once did, lost every other bound of the parameter.
+   */
   private def upperBoundTypesFor(tpe: Type)(using Context): List[Type] =
-    val bounds = intersectionTypes(tpe)
-    if tpe.widenDealias.isInstanceOf[AndType] then
-      // Micronaut's generic metadata needs a JVM type, not a Scala intersection
-      // display name such as Number & Comparable[T]. The first bound is the
-      // primary bound Scala emits for Java-style bounded wildcards.
-      bounds.take(1)
-    else
-      bounds
+    intersectionTypes(tpe)
 
   private def intersectionTypes(tpe: Type)(using Context): List[Type] =
     tpe.widenDealias match
@@ -3469,7 +3540,10 @@ private object ScalaModelExtractor:
     // Reporting them as protected made Micronaut refuse to inject or introspect members it
     // could legally call. A Java-defined member really is JVM-protected.
     if hasFlag(symbol, Flags.Protected) && hasFlag(symbol, Flags.JavaDefined) then modifiers.add(ElementModifier.PROTECTED)
-    if hasFlag(symbol, Flags.Deferred) || hasFlag(symbol, Flags.Abstract) then modifiers.add(ElementModifier.ABSTRACT)
+    // A trait is abstract as a Java interface is, which javac reports as `abstract` too. The
+    // compiler marks it `Trait` without `Abstract`, so a trait reported none.
+    if hasFlag(symbol, Flags.Deferred) || hasFlag(symbol, Flags.Abstract) || (symbol.isClass && hasFlag(symbol, Flags.Trait)) then
+      modifiers.add(ElementModifier.ABSTRACT)
     if hasFlag(symbol, Flags.Final) then modifiers.add(ElementModifier.FINAL)
     if symbol.isClass && hasFlag(symbol, Flags.Sealed) then modifiers.add(ElementModifier.SEALED)
     if hasFlag(symbol, Flags.JavaStatic) || isStaticNestedClass(symbol) then modifiers.add(ElementModifier.STATIC)
@@ -3596,8 +3670,18 @@ private object ScalaModelExtractor:
       hasFlag(symbol, Flags.Synthetic) ||
       hasFlag(symbol, Flags.Artifact)
 
+  /**
+   * Whether a `val`-shaped declaration has no field of its own. A nested `object` is a module
+   * val in the tree and a class of its own in the class file; an abstract `val` is an abstract
+   * accessor and nothing else; and a `lazy val` is stored in a field the compiler names for
+   * itself, `name$lzy1`, behind the accessor that initialises it. Modelling any of them as a field
+   * named for the declaration described a member the class does not have.
+   */
   private def skipField(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
     symbol == Symbols.NoSymbol ||
+      hasFlag(symbol, Flags.Module) ||
+      hasFlag(symbol, Flags.Deferred) ||
+      hasFlag(symbol, Flags.Lazy) ||
       ((hasFlag(symbol, Flags.Synthetic) || hasFlag(symbol, Flags.Artifact)) && annotations(symbol).isEmpty)
 
   private def hasFlag(symbol: Symbol, flag: Flags.FlagSet)(using Context): Boolean =
