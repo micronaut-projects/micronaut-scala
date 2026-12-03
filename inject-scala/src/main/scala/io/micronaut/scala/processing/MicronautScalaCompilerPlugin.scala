@@ -801,6 +801,7 @@ private object ScalaModelExtractor:
   private val FactoryAnnotationName = "io.micronaut.context.annotation.Factory"
   private val BeanAnnotationName = "io.micronaut.context.annotation.Bean"
   private val ModuleInstanceFieldName = "MODULE$"
+  private val ExecutableAnnotationName = "io.micronaut.context.annotation.Executable"
 
   /**
    * The native identity of an object's synthetic instance field; see `moduleClassData`.
@@ -834,10 +835,12 @@ private object ScalaModelExtractor:
    */
   private def moduleClassData(data: ScalaClassData, symbol: Symbol)(using Context, AnnotationDefaults): ScalaClassData =
     val instanceType = ScalaTypeData(data.name(), primitive = false, arrayDimensions = 0, interfaceType = false, java.util.Map.of())
+    val instanceAnnotations = data.annotations().asScala.toList :+ syntheticAnnotation(BeanAnnotationName)
     val instanceField = ScalaFieldData(
       ModuleInstanceFieldName,
       instanceType,
-      (data.annotations().asScala.toList :+ syntheticAnnotation(BeanAnnotationName)).asJava,
+      (if hasExecutableMethods(data) then instanceAnnotations :+ syntheticAnnotation(ExecutableAnnotationName)
+       else instanceAnnotations).asJava,
       java.util.Set.of(ElementModifier.PUBLIC, ElementModifier.STATIC, ElementModifier.FINAL),
       false,
       null,
@@ -864,6 +867,29 @@ private object ScalaModelExtractor:
       data.enclosingTypeName(),
       data.nativeType()
     )
+
+  /**
+   * Whether an object that is not itself a factory declares methods that are executable -- a
+   * `@Controller object`'s `@Get` methods, an `@EventListener`, a `@Scheduled` job.
+   *
+   * The object is a bean produced from its `MODULE$` field, and core gives a produced bean
+   * executable methods only when the producing element is itself `@Executable`: the methods'
+   * own stereotypes are read for a declared bean, never for a produced one. So a controller
+   * object had no routes -- every request was a 404 -- and nothing said why. Marking the
+   * instance field `@Executable` is what a Java factory field has to say for the same bean,
+   * and it is said only where there is an executable method to serve.
+   */
+  private def hasExecutableMethods(data: ScalaClassData): Boolean =
+    !data.annotations().asScala.exists(_.name() == FactoryAnnotationName)
+      && data.methods().asScala.exists(method =>
+        !method.constructor() && method.annotations().asScala.exists(hasStereotype(_, ExecutableAnnotationName, Set.empty)))
+
+  /** Whether an annotation is the named one or carries it as a stereotype. */
+  private def hasStereotype(annotation: ScalaAnnotationData, name: String, visited: Set[String]): Boolean =
+    annotation.name() == name
+      || (!visited.contains(annotation.name())
+        && annotation.annotationType() != null
+        && annotation.annotationType().annotations().asScala.exists(hasStereotype(_, name, visited + annotation.name())))
 
   private val RequiresAnnotationName = "io.micronaut.context.annotation.Requires"
   private val RequirementsAnnotationName = "io.micronaut.context.annotation.Requirements"

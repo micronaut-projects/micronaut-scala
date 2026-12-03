@@ -208,6 +208,49 @@ class Holder:
         methods.nums.genericReturnType.hasAnnotation(nullable)
     }
 
+    void 'a controller object serves its routes'() {
+        given: 'an application context that loads the compiled beans the way an application does'
+        def output = ScalaCompiler.compileToDirectory([ScalaCompiler.SourceFile.scala('objectroutes.ObjectController', '''
+package objectroutes
+
+import io.micronaut.http.annotation.{Controller, Get}
+
+@Controller("/object")
+object ObjectController:
+  @Get("/hello")
+  def hello(): String = "hello from the object"
+
+  def helper(): String = "not a route"
+
+@Controller("/class")
+class ClassController:
+  @Get("/hello")
+  def hello(): String = "hello from the class"
+''')], [])
+        forgetCompilerAnnotationTypes()
+        def loader = new URLClassLoader([output.toUri().toURL()] as URL[], getClass().classLoader)
+        def context = ApplicationContext.builder().classLoader(loader).environments('test').properties(['micronaut.server.port': -1]).start()
+        def server = context.getBean(EmbeddedServer).start()
+        def client = context.createBean(HttpClient, server.URL)
+
+        when:
+        def classBody = client.toBlocking().retrieve(HttpRequest.GET('/class/hello'), String)
+        def objectBody = client.toBlocking().retrieve(HttpRequest.GET('/object/hello'), String)
+
+        then: 'an object is routed as a class is'
+        classBody == 'hello from the class'
+        objectBody == 'hello from the object'
+
+        and: 'and the bean serving it is the object itself'
+        def objectClass = loader.loadClass('objectroutes.ObjectController$')
+        context.getBean(objectClass).is(objectClass.getField('MODULE$').get(null))
+
+        cleanup:
+        client?.close()
+        server?.close()
+        context?.close()
+    }
+
     /**
      * The compilation ran in this JVM, and core's static registry of annotation types kept the
      * copies the compiler's processing class loader defined. The router looks the annotation of
