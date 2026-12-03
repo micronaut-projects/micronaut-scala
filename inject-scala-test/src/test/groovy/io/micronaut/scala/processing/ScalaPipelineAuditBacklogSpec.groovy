@@ -142,6 +142,28 @@ class Bean
         workDirectory.toFile().deleteDir()
     }
 
+    void 'no Scala method can be declared with the name of a package-private method of another package'(String modifier, String error) {
+        when: '''so ScalaMethodElement.overrides never meets the case javac\'s Elements.overrides
+                 answers no to: a package-private Java method seen from another package. A Scala
+                 private[pkg] member is public in the class file, and overridden as one'''
+        def result = ScalaCompiler.buildAndGetDiagnostics('elsewhere.Child', """
+package elsewhere
+
+import io.micronaut.scala.processing.fixtures.ExternalBase
+
+class Child extends ExternalBase:
+  ${modifier}def basePackagePrivate(): String = "child"
+""")
+
+        then: 'dotty rejects it written either way'
+        result.errors().any { it.contains(error) }
+
+        where:
+        modifier    | error
+        ''          | 'needs `override` modifier'
+        'override ' | 'overrides nothing'
+    }
+
     void 'the constructor parameters of a Java enum keep their annotations'() {
         when:
         def element = buildClassElement('enums.Uses', '''
