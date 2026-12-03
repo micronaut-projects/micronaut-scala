@@ -33,6 +33,8 @@ import io.micronaut.scala.processing.test.ScalaCompiler
 import io.micronaut.scala.processing.test.ScalaPipelineProbeVisitor
 
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The audit items left open after the first pass, each held against what inject-java or
@@ -101,6 +103,58 @@ class Probe(val name: String)
 
         and: '''as BeanDefinitionWriter.finish leaves it after a successful one: javac runs the
                 final round, and the clean-up in it, whether or not the round before failed'''
+        annotationDefaults().isEmpty()
+    }
+
+    void 'the clean-up after a failed compilation waits for the processing lock'() {
+        given: 'a compilation that fails in its type visitors, run on a thread of its own'
+        AbstractAnnotationMetadataBuilder.clearCaches()
+        def visited = new CountDownLatch(1)
+        def diagnostics = null
+        def compilation = new Thread({
+            ScalaPipelineProbeVisitor.probing({ element, context ->
+                if (element.name == 'locked.Probe') {
+                    context.fail('probe failure', element)
+                    visited.countDown()
+                }
+            }, {
+                diagnostics = ScalaCompiler.buildAndGetDiagnostics('locked.Probe', '''
+package locked
+
+@io.micronaut.core.annotation.Introspected
+class Probe(val name: String)
+''')
+            })
+        } as Runnable)
+
+        when: '''another compilation takes the lock as soon as the failing one's visitors release
+                 it, and holds it while that one finishes'''
+        compilation.start()
+        assert visited.await(5, TimeUnit.MINUTES)
+        Thread.State state = null
+        int sizeWhileHeld = -1
+        synchronized (PROCESSING_LOCK.intern()) {
+            long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(5)
+            while (System.nanoTime() < deadline) {
+                state = compilation.state
+                if (state == Thread.State.TERMINATED || (state == Thread.State.BLOCKED && compilation.stackTrace.any {
+                    it.className == 'io.micronaut.scala.processing.visitor.ScalaProcessingEngine' && it.methodName == 'close'
+                })) {
+                    break
+                }
+                Thread.sleep(10)
+            }
+            sizeWhileHeld = annotationDefaults().size()
+        }
+        compilation.join(TimeUnit.MINUTES.toMillis(5))
+
+        then: '''the failing compilation waited for the lock to clear core's static state: clearing
+                 it under the other one would empty the caches that compilation is writing with'''
+        state == Thread.State.BLOCKED
+        sizeWhileHeld > 0
+
+        and: 'and cleared it once it had the lock'
+        diagnostics.errors().any { it.contains('probe failure') }
         annotationDefaults().isEmpty()
     }
 
@@ -230,6 +284,41 @@ class Holder:
         methods.nums.genericReturnType.hasAnnotation(nullable)
     }
 
+    void "a compilation leaves no annotation type of its processing class loader in core's registry"() {
+        given: '''no HTTP annotation registered yet: a context an earlier feature started in this JVM
+                  registers its own copies, and the compilation then has no need to add its own'''
+        forgetCompilerAnnotationTypes()
+        annotationSupportMap('ANNOTATION_TYPES').keySet().removeIf { it.toString().startsWith('io.micronaut.http.annotation.') }
+        int registeredDuringCompilation = 0
+
+        when:
+        ScalaPipelineProbeVisitor.probing({ element, context ->
+            if (element.name == 'registry.Routes') {
+                registeredDuringCompilation = compilerAnnotationTypes().size()
+            }
+        }, {
+            buildClassElement('registry.Routes', '''
+package registry
+
+import io.micronaut.http.annotation.{Controller, Get}
+
+@Controller("/registry")
+class Routes:
+  @Get("/hello")
+  def hello(): String = "hello"
+''')
+        })
+
+        then: 'processing registered the annotations of the compilation classpath, as it has to'
+        registeredDuringCompilation > 0
+
+        and: '''and none survives it: they pin the compilation's class loader in a long-lived
+                compiler daemon, and are found ahead of the application's own copies by a
+                context started in the same JVM'''
+        compilerAnnotationTypes().isEmpty()
+        compilerAnnotationProxies().isEmpty()
+    }
+
     void 'a controller object serves its routes'() {
         given: 'an application context that loads the compiled beans the way an application does'
         def output = ScalaCompiler.compileToDirectory([ScalaCompiler.SourceFile.scala('objectroutes.ObjectController', '''
@@ -249,7 +338,6 @@ class ClassController:
   @Get("/hello")
   def hello(): String = "hello from the class"
 ''')], [])
-        forgetCompilerAnnotationTypes()
         def loader = new URLClassLoader([output.toUri().toURL()] as URL[], getClass().classLoader)
         def context = ApplicationContext.builder().classLoader(loader).environments('test').properties(['micronaut.server.port': -1]).start()
         def server = context.getBean(EmbeddedServer).start()
@@ -273,19 +361,39 @@ class ClassController:
         context?.close()
     }
 
+    private static final String PROCESSING_LOCK = 'micronaut.scala.processing.lock'
+    private static final String PROCESSING_LOADER = 'io.micronaut.scala.processing.visitor.ScalaProcessingClassLoader'
+
     /**
-     * The compilation ran in this JVM, and core's static registry of annotation types kept the
-     * copies the compiler's processing class loader defined. The router looks the annotation of
-     * a route up there, gets the compiler's {@code Get} rather than its own, and registers no
-     * route for any controller, class or object. An application never compiles in the JVM it
-     * runs in, so the registry is cleared of them before the server starts.
+     * Removes what an earlier compilation in this JVM may have left in core's registry of
+     * annotation types, so that a feature sees only what its own compilation leaves.
      */
     private static void forgetCompilerAnnotationTypes() {
-        def support = Class.forName('io.micronaut.inject.annotation.AnnotationMetadataSupport')
-        def field = support.getDeclaredField('ANNOTATION_TYPES')
+        annotationSupportMap('ANNOTATION_TYPES').entrySet().removeIf { loadedByProcessingLoader(it.value) }
+        annotationSupportMap('ANNOTATION_PROXY_CACHE').entrySet().removeIf { loadedByProcessingLoader(it.key) }
+    }
+
+    private static List<Class<?>> compilerAnnotationTypes() {
+        annotationSupportMap('ANNOTATION_TYPES').values().findAll { loadedByProcessingLoader(it) } as List<Class<?>>
+    }
+
+    private static List<Class<?>> compilerAnnotationProxies() {
+        annotationSupportMap('ANNOTATION_PROXY_CACHE').keySet().findAll { loadedByProcessingLoader(it) } as List<Class<?>>
+    }
+
+    private static boolean loadedByProcessingLoader(Object type) {
+        for (ClassLoader loader = (type as Class<?>).classLoader; loader != null; loader = loader.parent) {
+            if (loader.getClass().name == PROCESSING_LOADER) {
+                return true
+            }
+        }
+        false
+    }
+
+    private static Map<?, ?> annotationSupportMap(String name) {
+        def field = Class.forName('io.micronaut.inject.annotation.AnnotationMetadataSupport').getDeclaredField(name)
         field.accessible = true
-        Map<String, Class<?>> types = (Map<String, Class<?>>) field.get(null)
-        types.entrySet().removeIf { it.value.classLoader?.getClass()?.name == 'io.micronaut.scala.processing.visitor.ScalaProcessingClassLoader' }
+        (Map<?, ?>) field.get(null)
     }
 
     private static Map<?, ?> annotationDefaults() {

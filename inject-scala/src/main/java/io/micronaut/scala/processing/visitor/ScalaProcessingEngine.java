@@ -375,16 +375,23 @@ public final class ScalaProcessingEngine {
             return;
         }
         closed = true;
-        if (!beanDefinitionsProcessed) {
-            // Core's caches are static, so they outlive the compilation unless something clears
-            // them: generating the bean definitions does, and a run whose errors stopped it
-            // before that left the annotation defaults of every type it had read in place for
-            // the next compilation in the same JVM -- a daemon, an IDE, a test suite. javac's
-            // BeanDefinitionInjectProcessor clears them in its final round, which runs whether
-            // or not an earlier round reported errors.
-            BeanDefinitionWriter.finish();
-        }
         ScalaVisitorContext context = visitorContext;
+        // Under the lock, as processing is: the state cleared here is JVM-global, and another
+        // compilation that took the lock when this one's visitors released it is using it.
+        synchronized (processingLock()) {
+            if (!beanDefinitionsProcessed) {
+                // Core's caches are static, so they outlive the compilation unless something clears
+                // them: generating the bean definitions does, and a run whose errors stopped it
+                // before that left the annotation defaults of every type it had read in place for
+                // the next compilation in the same JVM -- a daemon, an IDE, a test suite. javac's
+                // BeanDefinitionInjectProcessor clears them in its final round, which runs whether
+                // or not an earlier round reported errors.
+                BeanDefinitionWriter.finish();
+            }
+            if (context != null) {
+                CoreAnnotationTypeRegistry.forgetTypesLoadedBy(context.getProcessingClassLoader());
+            }
+        }
         if (context != null) {
             context.close();
         }
