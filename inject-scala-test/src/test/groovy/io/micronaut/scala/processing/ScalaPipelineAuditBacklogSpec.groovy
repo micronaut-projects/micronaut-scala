@@ -142,6 +142,29 @@ class Bean
         workDirectory.toFile().deleteDir()
     }
 
+    void 'a type variable bounded by an intersection has the metadata of the bound it erases to'() {
+        when:
+        def element = buildClassElement('bounds.Generic', SOURCE_BOUNDS)
+        def methods = element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared()).collectEntries { [(it.name): it] }
+        ClassElement classFirst = methods.classFirst.parameters[0].genericType
+        ClassElement traitFirst = methods.traitFirst.parameters[0].genericType
+
+        def generic = buildClassLoader('bounds.Generic', SOURCE_BOUNDS).loadClass('bounds.Generic')
+        def jvmType = { String name -> generic.methods.find { it.name == name }.parameterTypes[0].name }
+
+        then: 'the JVM type of the parameter is the class, whichever way round the bound is written'
+        jvmType('classFirst') == 'bounds.Plain'
+        jvmType('traitFirst') == 'bounds.Plain'
+        classFirst.name == 'bounds.Plain'
+        classFirst.name == 'bounds.Plain'
+        traitFirst.name == 'bounds.Plain'
+
+        and: '''JavaGenericPlaceholderElement takes its metadata from the type it represents, and
+                javac requires that type -- the class -- to come first'''
+        classFirst.hasAnnotation(Introspected)
+        traitFirst.hasAnnotation(Introspected)
+    }
+
     void 'a nullable primitive array return type carries its nullability'() {
         when:
         def element = buildClassElement('arrays.Holder', '''

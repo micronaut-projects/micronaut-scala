@@ -2836,11 +2836,29 @@ private object ScalaModelExtractor:
 
   private def upperBounds(bounds: TypeBounds, visitedTypeParameters: Map[String, Int])(using Context, AnnotationDefaults): List[ScalaTypeData] =
     val upperBound = bounds.hi.widenDealias
-    val upperBoundTypes = upperBoundTypesFor(upperBound)
+    val upperBoundTypes = erasedBoundFirst(upperBound, upperBoundTypesFor(upperBound))
     if upperBoundTypes.isEmpty then
       List(objectTypeData)
     else
       upperBoundTypes.map(typeData(_, Set.empty, visitedTypeParameters, None, Nil))
+
+  /**
+   * The conjuncts of an upper bound with the one the parameter erases to first, since the first
+   * bound is the one a placeholder is named and annotated after.
+   *
+   * Java's syntax makes the class bound come first, and javac erases to the first bound. Scala
+   * writes an intersection in any order and erases it to its class: `T <: Marker & Plain` is a
+   * `Plain` on the JVM. Taking the first conjunct as written reported the parameter as a
+   * `Marker`, with `Marker`'s annotations rather than `Plain`'s, and a definition written from
+   * that model named a method descriptor the class does not have.
+   */
+  private def erasedBoundFirst(upperBound: Type, conjuncts: List[Type])(using Context): List[Type] =
+    if conjuncts.sizeIs < 2 then conjuncts
+    else
+      val erased = TypeErasure.erasure(upperBound).classSymbol
+      conjuncts.indexWhere(_.classSymbol == erased) match
+        case index if index > 0 => conjuncts(index) :: conjuncts.patch(index, Nil, 1)
+        case _ => conjuncts
 
   /**
    * The bounds of an upper bound, one per conjunct: `T <: Number & Comparable[T]` is bounded by
