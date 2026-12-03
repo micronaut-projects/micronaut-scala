@@ -22,6 +22,7 @@ import scala.collection.IterableFactory;
 import scala.collection.MapFactory;
 import scala.collection.SortedIterableFactory;
 import scala.collection.SortedMapFactory;
+import scala.collection.SpecificIterableFactory;
 import scala.collection.mutable.Builder;
 import scala.math.Ordering;
 import scala.reflect.ClassTag$;
@@ -50,6 +51,14 @@ import java.util.function.Supplier;
  * found through its {@code MODULE$} field. A sorted collection is built with the elements'
  * natural ordering, which is what an author who declares one without saying otherwise gets
  * from Scala too.</p>
+ *
+ * <p>Every standard companion shape is covered: {@code IterableFactory} (with its
+ * {@code SeqFactory} and strict-optimized refinements), {@code SortedIterableFactory},
+ * {@code EvidenceIterableFactory} (the {@code ClassTag} ones behind {@code ArraySeq}),
+ * {@code SpecificIterableFactory} (the {@code BitSet}s, {@code WrappedString}),
+ * {@code MapFactory} and {@code SortedMapFactory}. A type whose companion is none of these --
+ * {@code IntMap}, {@code LongMap}, a {@code Range}, a view -- or whose companion builds some
+ * other type has no factory here.</p>
  */
 @Internal
 public final class ScalaCollectionFactory {
@@ -66,11 +75,28 @@ public final class ScalaCollectionFactory {
     };
 
     private final boolean map;
+    private final @Nullable Class<?> elementType;
     private final Supplier<Builder<Object, Object>> builders;
 
     private ScalaCollectionFactory(boolean map, Supplier<Builder<Object, Object>> builders) {
+        this(map, null, builders);
+    }
+
+    private ScalaCollectionFactory(boolean map, @Nullable Class<?> elementType,
+                                   Supplier<Builder<Object, Object>> builders) {
         this.map = map;
+        this.elementType = elementType;
         this.builders = builders;
+    }
+
+    /**
+     * The element type the collection fixes, for one whose companion builds a single element
+     * type -- a {@code BitSet} holds {@code Int}s -- and so has no type argument that says it.
+     *
+     * @return The element type, or {@code null} when the declared type arguments say it
+     */
+    public @Nullable Class<?> getFixedElementType() {
+        return elementType;
     }
 
     /**
@@ -116,11 +142,24 @@ public final class ScalaCollectionFactory {
         if (companion == null) {
             companion = companionOf(type);
         }
-        return companion == null ? null : of(companion);
+        ScalaCollectionFactory factory = companion == null ? null : of(companion, fixedElementType(type));
+        if (factory == null) {
+            return null;
+        }
+        // A companion may build something other than its own type -- a view's builds the
+        // collection it views -- and that would reach the caller as the declared type.
+        try {
+            return type.isInstance(factory.newBuilder().result()) ? factory : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static @Nullable ScalaCollectionFactory of(Object companion) {
+    private static @Nullable ScalaCollectionFactory of(Object companion, @Nullable Class<?> elementType) {
+        if (companion instanceof SpecificIterableFactory factory) {
+            return new ScalaCollectionFactory(false, elementType, () -> factory.newBuilder());
+        }
         if (companion instanceof IterableFactory factory) {
             return new ScalaCollectionFactory(false, () -> factory.newBuilder());
         }
@@ -135,6 +174,20 @@ public final class ScalaCollectionFactory {
         }
         if (companion instanceof SortedMapFactory factory) {
             return new ScalaCollectionFactory(true, () -> factory.newBuilder(NATURAL_ORDERING));
+        }
+        return null;
+    }
+
+    /**
+     * The element type a collection fixes rather than declares: what a {@code BitSet} or a
+     * {@code WrappedString} holds, which no type argument says.
+     */
+    private static @Nullable Class<?> fixedElementType(Class<?> type) {
+        if (scala.collection.BitSet.class.isAssignableFrom(type)) {
+            return Integer.class;
+        }
+        if (scala.collection.immutable.WrappedString.class.isAssignableFrom(type)) {
+            return Character.class;
         }
         return null;
     }

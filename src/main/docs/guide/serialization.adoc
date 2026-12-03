@@ -78,7 +78,7 @@ sorted collections use the elements' natural ordering.
 
 Deserialization builds the value with the declared type's companion object, so
 a collection type whose companion is not a standard Scala collection factory
-cannot be read.
+(`IntMap`, `LongMap`, ranges, views, `StringBuilder`) cannot be read.
 
 `null` elements and map values are written and read as JSON `null`. Empty
 collections and maps count as empty for `@JsonInclude(NON_EMPTY)`.

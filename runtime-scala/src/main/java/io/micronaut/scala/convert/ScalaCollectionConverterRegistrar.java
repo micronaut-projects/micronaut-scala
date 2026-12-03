@@ -153,15 +153,22 @@ public final class ScalaCollectionConverterRegistrar implements TypeConverterReg
             conversionService.addConverter(scala.collection.Map.class, Map.class,
                 (map, targetType, context) -> toJavaMap(map, targetType, context));
 
+            // Each Option converter is also asked for Some and None, its subtypes, and checks
+            // that what it made is one: None is not a Some.
             conversionService.addConverter(Optional.class, scala.Option.class,
-                (optional, targetType, context) -> optional.isPresent()
-                    ? some(optional.get(), context)
-                    : Optional.of(scala.Option.empty()));
-            conversionService.addConverter(Object.class, scala.Option.class, (value, targetType, context) -> option(value, context));
+                (optional, targetType, context) -> {
+                    Optional<scala.Option> option = optional.isPresent()
+                        ? some(optional.get(), context)
+                        : Optional.of(scala.Option.empty());
+                    return option.filter(targetType::isInstance);
+                });
+            conversionService.addConverter(Object.class, scala.Option.class,
+                (value, targetType, context) -> option(value, context).filter(targetType::isInstance));
             // Core's own Iterable -> Object is found before Object -> Option, because Core walks
             // the source type's supertypes first. It takes a list as a single value, so an
             // Option[List[Int]] bound from a list got its first element, or nothing.
-            conversionService.addConverter(Iterable.class, scala.Option.class, (value, targetType, context) -> option(value, context));
+            conversionService.addConverter(Iterable.class, scala.Option.class,
+                (value, targetType, context) -> option(value, context).filter(targetType::isInstance));
             // Without this an Option reached Core's Object -> Optional, which wrapped the Option
             // itself: None became Optional.of(None).
             conversionService.addConverter(scala.Option.class, Optional.class, this::toOptional);
@@ -234,7 +241,9 @@ public final class ScalaCollectionConverterRegistrar implements TypeConverterReg
                         }
                     }
                 } else {
-                    Argument<?> elementType = context.getFirstTypeVariable().orElse(null);
+                    Class<?> fixedElementType = factory.getFixedElementType();
+                    Argument<?> elementType = context.getFirstTypeVariable()
+                        .orElse(fixedElementType == null ? null : Argument.of(fixedElementType));
                     for (Object element : source) {
                         Optional<Optional<Object>> converted = convertValue(element, elementType, context);
                         if (converted.isEmpty()) {

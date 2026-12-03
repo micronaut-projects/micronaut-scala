@@ -68,7 +68,14 @@ case class Concrete(
     nested: List[List[Int]]
 )
 
+/** Collections whose element type is fixed by the collection rather than declared. */
+@Serdeable
+case class Flags(immutableBits: scala.collection.immutable.BitSet, mutableBits: mutable.BitSet)
+
 object EdgeFixtures:
+
+  def flags: Flags = Flags(scala.collection.immutable.BitSet(3, 1), mutable.BitSet(2))
+
 
   def logging: Logging = Logging(Level.Info)
 

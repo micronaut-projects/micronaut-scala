@@ -204,6 +204,67 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
         converted.get().apply(0) instanceof Integer
     }
 
+    @Unroll
+    void "#target.name, whose companion builds one element type only, converts with that element type"() {
+        when: '''a BitSet or WrappedString companion is a SpecificIterableFactory: it declares no
+                 type parameter to convert the elements to, because its element type is fixed'''
+        def converted = conversionService.convert(source, target)
+
+        then:
+        converted.isPresent()
+        target.isInstance(converted.get())
+        converted.get() == expected
+
+        where:
+        target                                    | source     | expected
+        scala.collection.BitSet                   | ['3', '1'] | scala.collection.immutable.BitSet$.MODULE$.fromSpecific(CollectionConverters.asScala([1, 3]))
+        scala.collection.immutable.BitSet         | ['3', '1'] | scala.collection.immutable.BitSet$.MODULE$.fromSpecific(CollectionConverters.asScala([1, 3]))
+        scala.collection.mutable.BitSet           | ['3', '1'] | scala.collection.mutable.BitSet$.MODULE$.fromSpecific(CollectionConverters.asScala([1, 3]))
+        scala.collection.immutable.WrappedString  | ['h', 'i'] | new scala.collection.immutable.WrappedString('hi')
+    }
+
+    void "every collection with a standard companion factory can be built, and the rest are known"() {
+        given: '''every class in the Scala library that is a collection and has a companion object.
+                  Those listed here have no standard factory to build them from elements: the
+                  integer-keyed maps fix their key type outside the type parameters, a range is
+                  defined by its bounds rather than by its elements, a view is a lazy window on
+                  another collection, and a StringBuilder is a string being built'''
+        def declined = [
+            'scala.collection.IndexedSeqView',
+            'scala.collection.SeqView',
+            'scala.collection.StringView',
+            'scala.collection.mutable.CheckedIndexedSeqView',
+            'scala.collection.mutable.StringBuilder',
+            'scala.collection.immutable.IntMap',
+            'scala.collection.immutable.LongMap',
+            'scala.collection.immutable.NumericRange',
+            'scala.collection.immutable.Range',
+            'scala.collection.mutable.AnyRefMap',
+            'scala.collection.mutable.LongMap',
+        ] as Set
+        def location = new File(scala.collection.Iterable.protectionDomain.codeSource.location.toURI())
+        def collections = new java.util.jar.JarFile(location).withCloseable { jar ->
+            jar.entries().collect { it.name }
+                .findAll { it.startsWith('scala/collection/') && it.endsWith('$.class') }
+                .collect { it.substring(0, it.length() - '$.class'.length()).replace('/', '.') }
+                .findAll { !it.contains('$') }
+                .collect { name -> try { Class.forName(name) } catch (ClassNotFoundException ignored) { null } }
+                .findAll { it != null && java.lang.reflect.Modifier.isPublic(it.modifiers) && scala.collection.Iterable.isAssignableFrom(it) }
+        }
+
+        when:
+        def unbuildable = collections.findAll { type ->
+            def factory = ScalaCollectionFactory.forType(type)
+            factory == null || !type.isInstance(factory.newBuilder().result())
+        }*.name as Set
+
+        then: 'the scan found the collections, not an empty jar'
+        collections.size() > 60
+
+        and:
+        unbuildable == declined
+    }
+
     void "a target that is not a Scala collection type is declined rather than mis-produced"() {
         expect: 'a Scala collection class with no companion factory cannot be produced'
         !conversionService.convert(['a'], scala.collection.immutable.AbstractSeq).isPresent()
@@ -418,5 +479,60 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
 
         then:
         back.get().value().get().get() == 'x'
+    }
+
+    // ---- subtypes of a registered target ---------------------------------------------------
+
+    static abstract class CustomStage<T> implements java.util.concurrent.CompletionStage<T> {
+    }
+
+    static abstract class CustomFuture<T> implements scala.concurrent.Future<T> {
+    }
+
+    static class CustomDecimal extends BigDecimal {
+        CustomDecimal() { super(0) }
+    }
+
+    static class CustomInteger extends BigInteger {
+        CustomInteger() { super('0') }
+    }
+
+    @Unroll
+    void "a converter registered for #registered.simpleName declines a #target.simpleName it cannot produce"() {
+        when: '''Core hands a converter registered for a type the conversions to its subtypes too,
+                 and takes whatever comes back as an instance of the subtype'''
+        def converted = conversionService.convert(source, target)
+
+        then: 'a result that is not one is declined, rather than failing where it is used'
+        !converted.isPresent() || target.isInstance(converted.get())
+
+        where:
+        source                                                           | registered                          | target
+        scala.concurrent.Future$.MODULE$.successful('done')              | java.util.concurrent.CompletionStage | CustomStage
+        java.util.concurrent.CompletableFuture.completedFuture('x')      | scala.concurrent.Future             | CustomFuture
+        scala.math.BigDecimal$.MODULE$.apply(new BigDecimal('1.5'))      | BigDecimal                          | CustomDecimal
+        scala.math.BigInt$.MODULE$.apply(new BigInteger('7'))            | BigInteger                          | CustomInteger
+        java.time.Duration.ofSeconds(1)                                  | scala.concurrent.duration.Duration  | scala.concurrent.duration.Duration.Infinite
+        '10s'                                                            | scala.concurrent.duration.Duration  | scala.concurrent.duration.Duration.Infinite
+        Optional.empty()                                                 | scala.Option                        | scala.Some
+        Optional.of('x')                                                 | scala.Option                        | scala.None$
+        'x'                                                              | scala.Option                        | scala.None$
+        ''                                                               | scala.Option                        | scala.Some
+        ['x']                                                            | scala.Option                        | scala.None$
+    }
+
+    @Unroll
+    void "a #target.simpleName that can be produced still is"() {
+        expect: 'the guard declines only what is not an instance'
+        target.isInstance(conversionService.convert(source, target).get())
+
+        where:
+        source                                                      | target
+        Optional.of('x')                                            | scala.Some
+        Optional.empty()                                            | scala.None$
+        'Inf'                                                       | scala.concurrent.duration.Duration.Infinite
+        '10s'                                                       | scala.concurrent.duration.FiniteDuration
+        java.time.Duration.ofSeconds(1)                             | scala.concurrent.duration.FiniteDuration
+        scala.concurrent.Future$.MODULE$.successful('done')         | java.util.concurrent.CompletableFuture
     }
 }

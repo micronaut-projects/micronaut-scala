@@ -150,6 +150,18 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
         read.ordered() instanceof scala.collection.mutable.LinkedHashMap
     }
 
+    void "a BitSet, whose element type is fixed rather than declared, is read back"() {
+        when: '''a BitSet's companion is a SpecificIterableFactory, which the deserializer did not
+                 recognise, and it declares no type argument to read the elements as'''
+        def json = mapper.writeValueAsString(EdgeFixtures.flags())
+        def read = mapper.readValue(json, Flags)
+
+        then:
+        json == '{"immutableBits":[1,3],"mutableBits":[2]}'
+        read == EdgeFixtures.flags()
+        read.mutableBits() instanceof scala.collection.mutable.BitSet
+    }
+
     void "an element that cannot be read says where it was"() {
         when:
         mapper.readValue('{"buffer":[1,"x"],"listBuffer":[],"sorted":[],"ordered":{},"nested":[]}', Concrete)

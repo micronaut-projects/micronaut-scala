@@ -18,6 +18,7 @@ package io.micronaut.scala.convert;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.convert.MutableConversionService;
+import io.micronaut.core.convert.TypeConverter;
 import io.micronaut.core.convert.exceptions.ConversionErrorException;
 import io.micronaut.core.type.Argument;
 import org.jspecify.annotations.Nullable;
@@ -56,33 +57,51 @@ final class ScalaValueConverters {
         // CharSequence -> Enum, so it could not be bound from configuration, a query value or a
         // map key. One that does extend java.lang.Enum still reaches Core's converter first:
         // the target's superclasses are walked before its interfaces.
-        conversionService.addConverter(CharSequence.class, scala.reflect.Enum.class, this::toScalaEnum);
+        add(CharSequence.class, scala.reflect.Enum.class, this::toScalaEnum);
 
-        conversionService.addConverter(CharSequence.class, scala.math.BigDecimal.class,
+        add(CharSequence.class, scala.math.BigDecimal.class,
             (value, targetType, context) -> convert(value, BigDecimal.class, context).map(decimal -> scala.math.BigDecimal$.MODULE$.apply(decimal)));
-        conversionService.addConverter(Number.class, scala.math.BigDecimal.class,
+        add(Number.class, scala.math.BigDecimal.class,
             (value, targetType, context) -> convert(value, BigDecimal.class, context).map(decimal -> scala.math.BigDecimal$.MODULE$.apply(decimal)));
-        conversionService.addConverter(CharSequence.class, scala.math.BigInt.class,
+        add(CharSequence.class, scala.math.BigInt.class,
             (value, targetType, context) -> convert(value, BigInteger.class, context).map(integer -> scala.math.BigInt$.MODULE$.apply(integer)));
-        conversionService.addConverter(Number.class, scala.math.BigInt.class,
+        add(Number.class, scala.math.BigInt.class,
             (value, targetType, context) -> convert(value, BigInteger.class, context).map(integer -> scala.math.BigInt$.MODULE$.apply(integer)));
-        conversionService.addConverter(scala.math.BigDecimal.class, BigDecimal.class, value -> value.bigDecimal());
-        conversionService.addConverter(scala.math.BigInt.class, BigInteger.class, value -> value.bigInteger());
+        add(scala.math.BigDecimal.class, BigDecimal.class,
+            (value, targetType, context) -> Optional.of(value.bigDecimal()));
+        add(scala.math.BigInt.class, BigInteger.class,
+            (value, targetType, context) -> Optional.of(value.bigInteger()));
 
-        conversionService.addConverter(CharSequence.class, Duration.class, this::toScalaDuration);
-        conversionService.addConverter(java.time.Duration.class, Duration.class,
+        add(CharSequence.class, Duration.class, this::toScalaDuration);
+        add(java.time.Duration.class, Duration.class,
             (value, targetType, context) -> Optional.of(DurationConverters.toScala(value)));
-        conversionService.addConverter(FiniteDuration.class, java.time.Duration.class, DurationConverters::toJava);
+        add(FiniteDuration.class, java.time.Duration.class,
+            (value, targetType, context) -> Optional.of(DurationConverters.toJava(value)));
 
-        conversionService.addConverter(scala.concurrent.Future.class, CompletionStage.class,
+        add(scala.concurrent.Future.class, CompletionStage.class,
             (future, targetType, context) -> {
                 CompletionStage<?> stage = FutureConverters.asJava(future);
                 return Optional.of(targetType.isInstance(stage) ? stage : stage.toCompletableFuture());
             });
-        conversionService.addConverter(CompletionStage.class, scala.concurrent.Future.class,
+        add(CompletionStage.class, scala.concurrent.Future.class,
             (stage, targetType, context) -> Optional.of(FutureConverters.asScala(stage)));
-        conversionService.addConverter(CompletableFuture.class, scala.concurrent.Future.class,
+        add(CompletableFuture.class, scala.concurrent.Future.class,
             (stage, targetType, context) -> Optional.of(FutureConverters.asScala(stage)));
+    }
+
+    /**
+     * Registers a converter whose result is checked against the type asked for.
+     *
+     * <p>Core asks a converter registered for a type to produce that type's subtypes as well,
+     * and takes what comes back as an instance of the subtype: a {@code Duration.Infinite}
+     * asked of the {@code java.time.Duration} converter, or a particular
+     * {@code CompletionStage} asked of the {@code Future} one. A result that is not an instance
+     * is declined here instead of failing with a {@code ClassCastException} where it is
+     * used.</p>
+     */
+    private <S, T> void add(Class<S> source, Class<T> target, TypeConverter<S, T> converter) {
+        conversionService.addConverter(source, target, (S value, Class<T> targetType, ConversionContext context) ->
+            converter.convert(value, targetType, context).filter(targetType::isInstance));
     }
 
     private <T> Optional<T> convert(Object value, Class<T> type, ConversionContext context) {

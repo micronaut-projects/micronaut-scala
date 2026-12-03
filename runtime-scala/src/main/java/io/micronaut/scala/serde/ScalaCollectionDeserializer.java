@@ -81,7 +81,11 @@ public final class ScalaCollectionDeserializer<C extends Iterable<?>> implements
         // A Scala Map is an Iterable of pairs, so it arrives here too -- but a map is a JSON
         // object, not a list of two-element arrays, for the same reason java.util.Map is.
         boolean map = factory.isMap();
-        Argument<Object> componentType = componentType(type, map ? 1 : 0);
+        Class<?> fixedElementType = factory.getFixedElementType();
+        @SuppressWarnings("unchecked")
+        Argument<Object> componentType = fixedElementType != null && type.getTypeParameters().length == 0
+            ? (Argument<Object>) Argument.of(fixedElementType)
+            : componentType(type, map ? 1 : 0);
         Argument<Object> keyType = map ? componentType(type, 0) : Argument.OBJECT_ARGUMENT;
         @SuppressWarnings("unchecked")
         Deserializer<Object> componentDeserializer = (Deserializer<Object>) context.findDeserializer(componentType)
