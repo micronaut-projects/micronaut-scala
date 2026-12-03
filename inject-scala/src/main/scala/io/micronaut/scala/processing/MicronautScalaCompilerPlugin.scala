@@ -803,7 +803,7 @@ private object ScalaModelExtractor:
             .filterNot((method, _) => skipMethod(method.symbol))
             .map((_, data) => data)
           val enumMethods =
-            if hasFlag(symbol, Flags.Enum) then List(enumValueOfMethodData(symbol))
+            if isEnumType(symbol) && !hasFlag(symbol, Flags.JavaDefined) then List(enumValueOfMethodData(symbol))
             else Nil
           val companionCreators = companionStaticCreators(symbol)
           val fields = template.body.collect {
@@ -835,7 +835,7 @@ private object ScalaModelExtractor:
             modifiers(symbol).asJava,
             isAnnotationSymbol(symbol),
             isInterfaceSymbol(symbol),
-            hasFlag(symbol, Flags.Enum),
+            isEnumType(symbol),
             typeParameters(symbol).asJava,
             superType,
             interfaces.asJava,
@@ -963,7 +963,7 @@ private object ScalaModelExtractor:
     // A Java enum has real `values` and `valueOf` statics, and a Java class's statics are
     // already its own; the two companion-object devices are Scala's.
     val enumMethods =
-      if hasFlag(symbol, Flags.Enum) && !java then List(enumValueOfMethodData(symbol))
+      if isEnumType(symbol) && !java then List(enumValueOfMethodData(symbol))
       else Nil
     val companionCreators = if java then Nil else companionStaticCreators(symbol)
     // The compiler enters a Java class's nested classes with a module val each, for their
@@ -1004,7 +1004,7 @@ private object ScalaModelExtractor:
       modifiers(symbol).asJava,
       isAnnotationSymbol(symbol),
       isInterfaceSymbol(symbol),
-      hasFlag(symbol, Flags.Enum),
+      isEnumType(symbol),
       typeParameters(symbol).asJava,
       superType,
       interfaces.asJava,
@@ -2024,7 +2024,7 @@ private object ScalaModelExtractor:
       case _ => null
 
   private def enumConstantSymbols(symbol: Symbol)(using Context): List[Symbol] =
-    val symbols = if hasFlag(symbol, Flags.Enum) then
+    val symbols = if isEnumType(symbol) then
       val companion = symbol.companionModule
       if companion == Symbols.NoSymbol then symbol.info.decls.toList else companion.info.decls.toList
     else
@@ -2933,7 +2933,7 @@ private object ScalaModelExtractor:
           name,
           array,
           name == classOf[Class[?]].getName,
-          symbol != Symbols.NoSymbol && hasFlag(symbol, Flags.Enum),
+          symbol != Symbols.NoSymbol && isEnumType(symbol),
           isAnnotationSymbol(symbol)
         )
 
@@ -3436,6 +3436,31 @@ private object ScalaModelExtractor:
     if !modifiers.contains(ElementModifier.PRIVATE) && !modifiers.contains(ElementModifier.PROTECTED) && !packagePrivate then
       modifiers.add(ElementModifier.PUBLIC)
     modifiers.asScala.toSet
+
+  /**
+   * Whether a class is an enumeration: a Java enum, or a Scala `enum` whose cases are all
+   * singletons -- the only kind whose companion the compiler gives `values` and `valueOf`.
+   *
+   * The `Enum` flag alone says much less. The compiler puts it on every class an `enum`
+   * declares, so a parameterised case, `case Add(a: Int, b: Int)` -- a case class, flagged
+   * `Case | Enum` -- was modelled as an enum with a static `valueOf(String)` it does not have,
+   * and so was the parent of an ADT-style `enum` whose class cases rule that method out.
+   */
+  private def isEnumType(symbol: Symbol)(using Context): Boolean =
+    symbol != Symbols.NoSymbol
+      && symbol.isClass
+      && hasFlag(symbol, Flags.Enum)
+      && !hasFlag(symbol, Flags.Case)
+      && (hasFlag(symbol, Flags.JavaDefined) || hasEnumValueOf(symbol))
+
+  private def hasEnumValueOf(symbol: Symbol)(using Context): Boolean =
+    val companion = symbol.companionModule
+    companion != Symbols.NoSymbol
+      && companion.moduleClass.info.decls.lookupAll(Names.termName("valueOf")).exists { member =>
+        member.paramSymss.flatten.filter(_.isTerm) match
+          case parameter :: Nil => parameter.info.widenDealias.typeSymbol == Symbols.defn.StringClass
+          case _ => false
+      }
 
   private def isAnnotationSymbol(symbol: Symbol)(using Context): Boolean =
     symbol != Symbols.NoSymbol &&
