@@ -113,12 +113,15 @@ tasks.register("verifyCompilerArtifacts") {
                 "${bundledArtifact} is bundled into ${pluginArtifactId} and must not also be a POM dependency"
         }
 
-        // slf4j-api is the one deliberate exception, and it is both bundled and declared.
-        // The convention plugin adds it, and the functional test shows the plugin does not
-        // load without it inside the jar -- the compiler's own classloader does not supply
-        // it. An API-only artifact every application already has is a benign duplicate in a
-        // way that Micronaut and ASM are not.
-        assert pluginPom.contains("<artifactId>slf4j-api</artifactId>")
+        // slf4j-api is bundled too: it arrives with micronaut-core-processor, and the plugin
+        // does not load without it inside the jar, because the compiler's classloader does not
+        // supply it. It used to be declared as well, only because the shared convention added
+        // `api slf4j-api` to every project -- a second copy, at a different version from the
+        // bundled one.
+        assert !pluginPom.contains("<artifactId>slf4j-api</artifactId>"):
+            "slf4j-api is bundled into ${pluginArtifactId} and must not also be a POM dependency"
+        assert !zipTree(pluginJar).matching { include("org/slf4j/Logger.class") }.files.empty:
+            "slf4j-api is no longer bundled into ${pluginJar.name}"
 
         // scala3-compiler is `compileOnly`: the host compiler supplies it. Leaking it
         // into the POM would drag a second compiler onto the user's compile classpath.
