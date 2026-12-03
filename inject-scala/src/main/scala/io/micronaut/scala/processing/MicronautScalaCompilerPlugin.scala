@@ -274,7 +274,12 @@ private final class ProcessingState(options: JMap[String, String]):
   private var outputReported = false
   private var outputUsable = true
 
+  // Every entry point that would build the engine asks first: building it creates the output
+  // directory, so asking only once the visitors were about to run -- after the first unit's
+  // classes had already been added -- created a directory from a path that is not one.
   def addClasses(classes: List[ScalaClassData])(using ctx: Context): Unit =
+    if !usableOutput then
+      return
     try
       engineInstance.addClasses(classes.asJava)
     catch
@@ -282,7 +287,7 @@ private final class ProcessingState(options: JMap[String, String]):
         reportProcessingException(exception)
 
   def addDocumentation(comments: JMap[Object, String])(using ctx: Context): Unit =
-    if !comments.isEmpty then
+    if !comments.isEmpty && usableOutput then
       try
         engineInstance.addDocumentation(comments)
       catch
@@ -319,12 +324,22 @@ private final class ProcessingState(options: JMap[String, String]):
       // like it says: for `-d out.jar` the setting is a `JarArchive` whose `path` is "/" and
       // whose `isDirectory` is true. The plugin was therefore not writing "into a directory
       // beside the jar" as this was first described -- it was writing to the filesystem root.
-      outputUsable = !value.isInstanceOf[JarArchive]
-      if !outputUsable then
-        report.error(
-          "micronaut-scala cannot write to an archive output. " +
-            "Compile to a directory with -d and package it afterwards."
-        )
+      //
+      // An output with no file behind it -- the `VirtualDirectory` the REPL, worksheets and other
+      // embedded drivers compile to -- is not one either. Its `path` is only its name, so the
+      // generated classes went to a directory of that name under the working directory, which
+      // nothing loads, and the compilation reported success without a single bean.
+      val problem =
+        if value.isInstanceOf[JarArchive] then
+          Some("micronaut-scala cannot write to an archive output. Compile to a directory with -d and package it afterwards.")
+        else if value.file == null then
+          Some(
+            s"micronaut-scala cannot write to an in-memory output ('${value.path}'): generated classes are " +
+              "written as files. Compile to a directory with -d."
+          )
+        else None
+      outputUsable = problem.isEmpty
+      problem.foreach(message => report.error(message))
       outputUsable
 
   def processBeanDefinitions()(using ctx: Context): Unit =

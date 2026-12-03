@@ -74,6 +74,74 @@ class Child extends Parent:
         element.beanProperties*.name as Set == ['childName', 'parentName'] as Set
     }
 
+    void 'the annotation defaults cache does not outlive a compilation that failed in the visitors'() {
+        given:
+        AbstractAnnotationMetadataBuilder.clearCaches()
+        Integer sizeDuringCompilation = null
+
+        when:
+        def diagnostics = null
+        ScalaPipelineProbeVisitor.probing({ element, context ->
+            if (element.name == 'defaults.Probe') {
+                sizeDuringCompilation = annotationDefaults().size()
+                context.fail('probe failure', element)
+            }
+        }, {
+            diagnostics = ScalaCompiler.buildAndGetDiagnostics('defaults.Probe', '''
+package defaults
+
+@io.micronaut.core.annotation.Introspected
+class Probe(val name: String)
+''')
+        })
+
+        then: 'the compilation used the cache and failed in the type visitors'
+        sizeDuringCompilation > 0
+        diagnostics.errors().any { it.contains('probe failure') }
+
+        and: '''as BeanDefinitionWriter.finish leaves it after a successful one: javac runs the
+                final round, and the clean-up in it, whether or not the round before failed'''
+        annotationDefaults().isEmpty()
+    }
+
+    void 'an in-memory output is reported rather than written to the working directory'() {
+        given:
+        String name = 'virtual-output-' + UUID.randomUUID()
+        def workDirectory = Files.createTempDirectory('virtual-output')
+        def source = workDirectory.resolve('Bean.scala')
+        Files.writeString(source, '''
+package virtualout
+
+@jakarta.inject.Singleton
+class Bean
+''')
+        def rootContext = new Contexts.ContextBase().initialCtx().fresh()
+        rootContext.setSetting(rootContext.settings().outputDir(), new VirtualDirectory(name, scala.Option.empty()))
+        def arguments = [
+            '-classpath', System.getProperty('micronaut.scala.test.classpath'),
+            '-Xplugin:' + System.getProperty('micronaut.scala.plugin.jar'),
+            source.toString()
+        ] as String[]
+
+        when: 'the REPL, worksheets and other embedded drivers compile to a VirtualDirectory'
+        def reporter = Main.process(arguments, rootContext)
+        List<String> errors = []
+        def diagnostics = reporter.allErrors().iterator()
+        while (diagnostics.hasNext()) {
+            errors << diagnostics.next().message()
+        }
+
+        then: '''its path is a name, not a directory: generated classes went to a directory of that
+                 name under the working directory, where nothing would ever load them'''
+        !new File(name).exists()
+        errors.size() == 1
+        errors[0].contains('in-memory output')
+
+        cleanup:
+        new File(name).deleteDir()
+        workDirectory.toFile().deleteDir()
+    }
+
     void 'a nullable primitive array return type carries its nullability'() {
         when:
         def element = buildClassElement('arrays.Holder', '''

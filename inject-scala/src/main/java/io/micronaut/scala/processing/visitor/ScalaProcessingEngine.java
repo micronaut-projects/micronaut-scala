@@ -375,6 +375,15 @@ public final class ScalaProcessingEngine {
             return;
         }
         closed = true;
+        if (!beanDefinitionsProcessed) {
+            // Core's caches are static, so they outlive the compilation unless something clears
+            // them: generating the bean definitions does, and a run whose errors stopped it
+            // before that left the annotation defaults of every type it had read in place for
+            // the next compilation in the same JVM -- a daemon, an IDE, a test suite. javac's
+            // BeanDefinitionInjectProcessor clears them in its final round, which runs whether
+            // or not an earlier round reported errors.
+            BeanDefinitionWriter.finish();
+        }
         ScalaVisitorContext context = visitorContext;
         if (context != null) {
             context.close();
