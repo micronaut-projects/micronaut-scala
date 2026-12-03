@@ -18,6 +18,7 @@ package io.micronaut.scala.processing.visitor;
 import io.micronaut.core.convert.ArgumentConversionContext;
 import io.micronaut.core.convert.value.MutableConvertibleValues;
 import io.micronaut.core.convert.value.MutableConvertibleValuesMap;
+import io.micronaut.core.naming.NameUtils;
 import io.micronaut.expressions.context.DefaultExpressionCompilationContextFactory;
 import io.micronaut.expressions.context.ExpressionCompilationContextFactory;
 import io.micronaut.inject.annotation.AbstractAnnotationMetadataBuilder;
@@ -42,11 +43,13 @@ import java.io.OutputStream;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,6 +57,8 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 /**
  * Visitor context for Scala compiler plugin processing.
@@ -84,6 +89,10 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * the next class in it -- and from a second call on the same class.
      */
     private final Map<String, ScalaPackageElement> packageElements = new LinkedHashMap<>();
+    /** The compilation classpath, for listing a package; see {@link #getClassElements}. */
+    private final List<File> classpath;
+    /** The classpath's top-level class names by package, listed once per package. */
+    private final Map<String, List<String>> classpathPackages = new HashMap<>();
     private final IdentityHashMap<Object, MutableAnnotationMetadata> elementAnnotationMetadata = new IdentityHashMap<>();
     /**
      * The metadata of inherited members as read through each owning type, by owner name and
@@ -130,6 +139,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         this.infoReporter = infoReporter;
         this.warningReporter = warningReporter;
         this.errorReporter = errorReporter;
+        this.classpath = List.copyOf(classpath);
         this.classLoader = createClassLoader(classpath);
         this.annotationServices = new ScalaAnnotationServices(classLoader);
         this.annotationMetadataBuilder = new ScalaAnnotationMetadataBuilder(this);
@@ -385,6 +395,22 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         return classLoader;
     }
 
+    /**
+     * Releases the classloader processing ran in, and with it every jar of the compilation
+     * classpath it opened. Left to the garbage collector those stayed open for as long as
+     * anything reachable -- a cached annotation type, a visitor instance -- still pointed into
+     * the loader, which in a long-lived compiler daemon is indefinitely.
+     */
+    void close() {
+        if (classLoader instanceof ScalaProcessingClassLoader processingClassLoader) {
+            try {
+                processingClassLoader.close();
+            } catch (IOException e) {
+                warningReporter.accept("micronaut-scala could not release the processing classloader: " + e.getMessage(), null);
+            }
+        }
+    }
+
     ScalaAnnotationServices annotationServices() {
         return annotationServices;
     }
@@ -478,13 +504,94 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         return getClassElement(name);
     }
 
+    /**
+     * The classes of a package: the ones compiled here, then the ones the compilation classpath
+     * has, as {@code JavaVisitorContext} lists both through {@code Elements.getPackageElement}.
+     *
+     * <p>{@code "*"} is every class, which is what {@code VisitorUtils.collectImportedElements}
+     * and {@code VisitorContext.getClassElements(PackageElement)} ask for; matched as a
+     * stereotype it matched nothing, so {@code @ClassImport(packages = ...)} imported nothing.
+     * No stereotype at all is every class too, as in the Kotlin module.</p>
+     *
+     * @param aPackage The package name
+     * @param stereotypes The stereotypes to filter by, or {@code "*"} for every class
+     * @return The classes
+     */
     @Override
     public ClassElement[] getClassElements(String aPackage, String... stereotypes) {
-        return sourceClasses.values().stream()
-            .filter(classData -> io.micronaut.core.naming.NameUtils.getPackageName(classData.name()).equals(aPackage))
-            .map(classData -> sourceClassElement(classData.name()).orElseThrow())
-            .filter(classElement -> stereotypes.length == 0 || java.util.Arrays.stream(stereotypes).anyMatch(classElement::hasStereotype))
+        boolean includeAll = stereotypes.length == 0 || Arrays.equals(stereotypes, new String[] {"*"});
+        Map<String, ClassElement> classElements = new LinkedHashMap<>();
+        for (ScalaClassData classData : sourceClasses.values()) {
+            if (NameUtils.getPackageName(classData.name()).equals(aPackage)) {
+                sourceClassElement(classData.name()).ifPresent(element -> classElements.put(element.getName(), element));
+            }
+        }
+        for (String className : classpathClassNames(aPackage)) {
+            if (classElements.containsKey(className)) {
+                continue;
+            }
+            try {
+                getClassElement(className).ifPresent(element -> classElements.put(className, element));
+            } catch (RuntimeException | LinkageError e) {
+                // A class file the compiler cannot read is not a class of the package as far as
+                // the compilation can tell; javac skips what it cannot complete the same way.
+            }
+        }
+        return classElements.values().stream()
+            .filter(classElement -> includeAll || Arrays.stream(stereotypes).anyMatch(classElement::hasStereotype))
             .toArray(ClassElement[]::new);
+    }
+
+    /**
+     * The top-level classes the compilation classpath has in a package, read from the
+     * directory and jar listings rather than by loading anything.
+     *
+     * <p>Only top-level names: a name with a {@code $} is a nested, anonymous or synthetic
+     * class, or the module class of an {@code object}, none of which a package listing in
+     * javac's model shows at the top level.</p>
+     *
+     * @param aPackage The package name
+     * @return The binary class names
+     */
+    private List<String> classpathClassNames(String aPackage) {
+        return classpathPackages.computeIfAbsent(aPackage, packageName -> {
+            String directory = packageName.isEmpty() ? "" : packageName.replace('.', '/') + "/";
+            Set<String> names = new LinkedHashSet<>();
+            for (File entry : classpath) {
+                if (entry.isDirectory()) {
+                    File[] files = new File(entry, directory).listFiles();
+                    if (files != null) {
+                        Arrays.sort(files);
+                        for (File file : files) {
+                            addTopLevelClassName(packageName, file.getName(), names);
+                        }
+                    }
+                } else if (entry.isFile()) {
+                    try (JarFile jar = new JarFile(entry)) {
+                        jar.stream()
+                            .map(JarEntry::getName)
+                            .filter(name -> name.startsWith(directory) && name.indexOf('/', directory.length()) < 0)
+                            .sorted()
+                            .forEach(name -> addTopLevelClassName(packageName, name.substring(directory.length()), names));
+                    } catch (IOException e) {
+                        // Not an archive; the compiler would not have read it either.
+                    }
+                }
+            }
+            return List.copyOf(names);
+        });
+    }
+
+    private static void addTopLevelClassName(String packageName, String fileName, Set<String> names) {
+        if (!fileName.endsWith(".class")) {
+            return;
+        }
+        String simpleName = fileName.substring(0, fileName.length() - ".class".length());
+        // `-` covers package-info and module-info, which are not classes of the package.
+        if (simpleName.isEmpty() || simpleName.indexOf('$') >= 0 || simpleName.indexOf('-') >= 0) {
+            return;
+        }
+        names.add(packageName.isEmpty() ? simpleName : packageName + "." + simpleName);
     }
 
     @Override
@@ -502,26 +609,55 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         infoReporter.accept(message, null);
     }
 
+    /**
+     * Reports an error, and fails the compilation by doing so.
+     *
+     * <p>It does not throw, which is the contract of the other three languages:
+     * {@code JavaVisitorContext}, {@code GroovyVisitorContext} and {@code KotlinVisitorContext}
+     * all print the message and return, and Micronaut's own visitors are written for that --
+     * {@code VisitorUtils.collectImportedElements} fails for one missing class and continues
+     * with the next. Throwing as well made every failure abandon the visitor's remaining work
+     * and, once the engine caught the exception, reported the same message a second time.
+     * Code that has to stop throws a {@link ProcessingException} instead, as core does.</p>
+     *
+     * @param message The message
+     * @param element The element the error concerns, if any
+     */
     @Override
     public void fail(String message, @Nullable Element element) {
         errorReporter.accept(message, nativeTypeOf(element));
-        throw new ProcessingException(element, message);
     }
 
     /**
-     * Reports an error without throwing.
-     *
-     * <p>{@link #fail} reports *and* throws, which is right when the caller wants to abandon
-     * the unit of work it is in. It is wrong inside a loop over visitors or classes: the
-     * throw escapes the loop, so one failing visitor silently prevents every later visitor
-     * from running, and the caller that catches the `ProcessingException` then reports the
-     * same message a second time. inject-java's reporting does not throw.</p>
+     * Reports an error without throwing; {@link #fail} under the name the engine uses for its
+     * own diagnostics.
      *
      * @param message The message
      * @param element The element the error concerns, if any
      */
     void reportError(String message, @Nullable Element element) {
-        errorReporter.accept(message, nativeTypeOf(element));
+        fail(message, element);
+    }
+
+    /**
+     * Reports an error against a native compiler object rather than an element, for the
+     * metadata builder, which only has the extracted model in hand.
+     *
+     * @param message The message
+     * @param nativeType The dotty tree or symbol to position the error at, if any
+     */
+    void reportErrorAt(String message, @Nullable Object nativeType) {
+        errorReporter.accept(message, nativeType);
+    }
+
+    /**
+     * Reports a warning against a native compiler object; see {@link #reportErrorAt}.
+     *
+     * @param message The message
+     * @param nativeType The dotty tree or symbol to position the warning at, if any
+     */
+    void reportWarningAt(String message, @Nullable Object nativeType) {
+        warningReporter.accept(message, nativeType);
     }
 
     @Override

@@ -97,6 +97,7 @@ public final class ScalaProcessingEngine {
     private final Set<String> visitedTypes = new HashSet<>();
     private boolean typeVisitorsProcessed;
     private boolean beanDefinitionsProcessed;
+    private boolean closed;
     private @Nullable ScalaVisitorContext visitorContext;
 
     /**
@@ -162,7 +163,7 @@ public final class ScalaProcessingEngine {
      * Processes type element visitors once all source classes have been collected.
      */
     public void processTypeVisitors() {
-        if (typeVisitorsProcessed) {
+        if (typeVisitorsProcessed || closed) {
             return;
         }
         typeVisitorsProcessed = true;
@@ -337,7 +338,7 @@ public final class ScalaProcessingEngine {
      * Generates bean definitions for collected source classes.
      */
     public void processBeanDefinitions() {
-        if (beanDefinitionsProcessed) {
+        if (beanDefinitionsProcessed || closed) {
             return;
         }
         beanDefinitionsProcessed = true;
@@ -348,14 +349,35 @@ public final class ScalaProcessingEngine {
         processTypeVisitors();
         ScalaVisitorContext context = visitorContext();
         synchronized (processingLock()) {
-            try {
-                withProcessingClassLoader(context, () -> generateBeanDefinitions(context));
-            } finally {
-                // Always, even if generation threw. Service descriptors are written here, and a
-                // definition on disk without its descriptor is a bean the runtime cannot see.
-                context.finish();
-                BeanDefinitionWriter.finish();
-            }
+            // With the options as system properties, as for the visitors: inject-java's
+            // BeanDefinitionInjectProcessor keeps them in place "until the bean element
+            // visitors are finished", and both the bean element visitors and core's writers
+            // read `micronaut.*` switches from there.
+            withMicronautOptionsAsSystemProperties(() -> {
+                try {
+                    withProcessingClassLoader(context, () -> generateBeanDefinitions(context));
+                } finally {
+                    // Always, even if generation threw. Service descriptors are written here, and a
+                    // definition on disk without its descriptor is a bean the runtime cannot see.
+                    context.finish();
+                    BeanDefinitionWriter.finish();
+                }
+            });
+        }
+    }
+
+    /**
+     * Ends processing for the compilation run and releases what it holds open. Nothing is
+     * processed after this.
+     */
+    public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        ScalaVisitorContext context = visitorContext;
+        if (context != null) {
+            context.close();
         }
     }
 
@@ -599,16 +621,6 @@ public final class ScalaProcessingEngine {
     }
 
     /**
-     * Promotes `micronaut.*` options to system properties for the duration of processing,
-     * restoring what was there before.
-     *
-     * <p>They used to be set and left. A Scala compile daemon is shared between projects, so
-     * one project's `micronaut.processing.*` settings leaked into every later compile in that
-     * daemon and raced between concurrent ones.</p>
-     *
-     * @param work The processing to run with the properties in place
-     */
-    /**
      * Runs processing with the compilation classpath as the thread's context classloader, and
      * with the two switches that tell Micronaut to use it.
      *
@@ -622,6 +634,10 @@ public final class ScalaProcessingEngine {
      * where Java generated {@code DELETE FROM `book`} -- valid JPA-QL, and not something any
      * SQL database will accept.</p>
      *
+     * <p>A switch the build sets itself is left as the build set it: it is a documented
+     * option, and {@link #withMicronautOptionsAsSystemProperties} has already promoted it, as
+     * inject-java does. Overriding it here made an explicit {@code false} impossible.</p>
+     *
      * @param context The visitor context, which owns the compilation classpath
      * @param work The processing to run
      */
@@ -630,13 +646,13 @@ public final class ScalaProcessingEngine {
         ClassLoader previousClassLoader = thread.getContextClassLoader();
         thread.setContextClassLoader(context.getProcessingClassLoader());
         try {
-            withSystemProperties(
-                Map.of(
-                    VisitorContext.MICRONAUT_PROCESSING_USE_CONTEXT_CLASSLOADER, "true",
-                    MICRONAUT_INTROSPECTIONS_USE_CONTEXT_CLASSLOADER, "true"
-                ),
-                work
-            );
+            Map<String, String> switches = new LinkedHashMap<>();
+            for (String name : List.of(VisitorContext.MICRONAUT_PROCESSING_USE_CONTEXT_CLASSLOADER, MICRONAUT_INTROSPECTIONS_USE_CONTEXT_CLASSLOADER)) {
+                if (!options.containsKey(name)) {
+                    switches.put(name, "true");
+                }
+            }
+            withSystemProperties(switches, work);
         } finally {
             thread.setContextClassLoader(previousClassLoader);
         }
@@ -662,6 +678,16 @@ public final class ScalaProcessingEngine {
         }
     }
 
+    /**
+     * Promotes `micronaut.*` options to system properties for the duration of processing,
+     * restoring what was there before.
+     *
+     * <p>They used to be set and left. A Scala compile daemon is shared between projects, so
+     * one project's `micronaut.processing.*` settings leaked into every later compile in that
+     * daemon and raced between concurrent ones.</p>
+     *
+     * @param work The processing to run with the properties in place
+     */
     private void withMicronautOptionsAsSystemProperties(Runnable work) {
         Map<String, String> previous = new LinkedHashMap<>();
         List<String> added = new ArrayList<>();

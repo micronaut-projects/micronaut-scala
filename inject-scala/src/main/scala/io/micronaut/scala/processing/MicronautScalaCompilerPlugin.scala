@@ -109,11 +109,19 @@ final class MicronautScalaCompilerPlugin extends StandardPlugin:
          micronaut.processing.use.context.classloader=true|false"""
   )
 
+  /**
+   * The adapter, loaded once for this plugin instance. dotty keeps one plugin instance per
+   * `ContextBase` and calls `init` again for every `Run` of it (`Plugins.addPluginPhases`, from
+   * `Run.compileUnits`) -- a compilation whose macros suspend units runs twice, and an IDE or
+   * REPL driver runs once per edit. Loading the adapter inside `init` built a new class loader,
+   * and a fresh copy of every Micronaut class in it, per run, none of them ever released.
+   */
+  private lazy val delegate: AnyRef = MicronautScalaCompilerPlugin.delegate(getClass)
+
   override def init(options: List[String]): List[PluginPhase] =
     // The adapter is loaded in an isolated class loader so it can use Micronaut's
     // annotation-processing APIs without leaking compiler-plugin implementation
     // classes into the compiler's parent class loader.
-    val delegate = MicronautScalaCompilerPlugin.delegate(getClass)
     val initMethod = delegate.getClass.getMethod("init", classOf[List[?]])
     initMethod.invoke(delegate, options).asInstanceOf[List[PluginPhase]]
 
@@ -226,9 +234,35 @@ private final class ProcessingState(options: JMap[String, String]):
    */
   private val caches = ScalaModelExtractor.ExtractionCaches()
 
-  /** Forgets what an earlier run modelled: symbols and types do not survive a run. */
-  def startRun(): Unit =
+  /**
+   * The run-level context processing uses: the one the phase's `runOn` is given, not the
+   * context of whichever compilation unit happened to be extracted first. That one carries the
+   * first unit as its source, and the reporter keys its duplicate suppression by the
+   * context's source rather than the diagnostic's, so an error at the same offset of a second
+   * file was dropped as a repeat of the first file's.
+   */
+  private var runContext: Context | Null = null
+
+  /**
+   * Starts a run: forgets what an earlier run modelled, since symbols and types do not survive
+   * a run, and everything that run's processing held.
+   *
+   * dotty builds the plugin's phases afresh for every `Run`, so in practice this state is new
+   * each time; resetting here keeps it correct should a state ever be reused.
+   */
+  def startRun()(using ctx: Context): Unit =
     caches.clear()
+    finishRun()
+    engine = null
+    outputReported = false
+    outputUsable = true
+    runContext = ctx
+
+  /** Releases what the run's processing holds open; see `ScalaProcessingEngine.close`. */
+  def finishRun(): Unit =
+    val current = engine
+    if current != null then
+      current.close()
 
   /** The given context with this plugin's caches attached, for extraction and for the visitors. */
   def cachingContext(using ctx: Context): Context =
@@ -297,22 +331,37 @@ private final class ProcessingState(options: JMap[String, String]):
       catch
         case exception: ProcessingException =>
           reportProcessingException(exception)
+      finally
+        finishRun()
 
-  private def engineInstance(using ctx: Context): ScalaProcessingEngine =
+  private def engineInstance(using unitContext: Context): ScalaProcessingEngine =
     var current = engine
     if current == null then
+      val run = runContext
+      given ctx: Context = if run == null then unitContext else run
       current = ScalaProcessingEngine(
         outputDirectory,
         classpath.asJava,
         options,
         name => ScalaModelExtractor.resolveAnnotationType(name)(using cachingContext),
         name => ScalaModelExtractor.resolveClasspathClass(name)(using cachingContext),
-        (message, element) => report.inform(message, sourcePosition(element)),
-        (message, element) => report.warning(message, sourcePosition(element)),
-        (message, element) => report.error(message, sourcePosition(element))
+        (message, element) => reportAt(sourcePosition(element))(report.inform(message, _)),
+        (message, element) => reportAt(sourcePosition(element))(report.warning(message, _)),
+        (message, element) => reportAt(sourcePosition(element))(report.error(message, _))
       )
       engine = current
     current
+
+  /**
+   * Reports through a context whose source is the diagnostic's own file. The reporter hides a
+   * diagnostic at a position it has already reported, and looks the position up under the
+   * context's source, so reporting every file's diagnostics through one context made two
+   * files' errors at the same offset look like one repeated error.
+   */
+  private def reportAt(position: SrcPos)(issue: SrcPos => Context ?=> Unit)(using ctx: Context): Unit =
+    val source = position.sourcePos.source
+    if source.exists then issue(position)(using ctx.withSource(source))
+    else issue(position)
 
   /** The directory generated classes are written to; see `usableOutput`. */
   private def outputDirectory(using ctx: Context): File =
@@ -329,10 +378,8 @@ private final class ProcessingState(options: JMap[String, String]):
   private def reportProcessingException(exception: ProcessingException)(using Context): Unit =
     val message = exception.getMessage
     val position = sourcePosition(exception.getOriginatingElement)
-    if message != null && !message.isBlank then
-      report.error(message, position)
-    else
-      report.error(processingExceptionMessage(exception), position)
+    val text = if message != null && !message.isBlank then message else processingExceptionMessage(exception)
+    reportAt(position)(report.error(text, _))
 
   // Every extracted record keeps the dotty tree or symbol it came from as its native
   // type, and both `Positioned` and `Symbol` are already `SrcPos`. Without this the
@@ -402,6 +449,10 @@ private final class TypeVisitorPhase(state: ProcessingState) extends PluginPhase
     state.startRun()
     val processed = super.runOn(units)
     state.processTypeVisitors()(using state.cachingContext)
+    // With errors reported, dotty runs no later phase (`Phase.isRunnable`), so the bean
+    // definition phase that would otherwise release the run's resources never comes.
+    if summon[Context].reporter.hasErrors then
+      state.finishRun()
     processed
 
 private object BeanDefinitionPhase:

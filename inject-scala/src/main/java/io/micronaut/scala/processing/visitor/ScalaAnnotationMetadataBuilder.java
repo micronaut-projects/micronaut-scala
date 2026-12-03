@@ -249,14 +249,38 @@ public final class ScalaAnnotationMetadataBuilder extends AbstractAnnotationMeta
         return isValidationRequired(member, new ArrayList<>());
     }
 
+    /**
+     * Reports against the element the annotation is on, as {@code JavaAnnotationMetadataBuilder}
+     * reports against its {@code Element}. Passing no element lost the position of every
+     * annotation validation error -- an invalid {@code @Retryable(attempts = ...)} was reported
+     * with no file or line at all.
+     */
     @Override
     protected void addError(Object originatingElement, String error) {
-        visitorContext.fail(error, null);
+        if (visitorContext instanceof ScalaVisitorContext scalaVisitorContext) {
+            scalaVisitorContext.reportErrorAt(error, nativeTypeOf(originatingElement));
+        } else {
+            visitorContext.fail(error, null);
+        }
     }
 
     @Override
     protected void addWarning(Object originatingElement, String warning) {
-        visitorContext.warn(warning, null);
+        if (visitorContext instanceof ScalaVisitorContext scalaVisitorContext) {
+            scalaVisitorContext.reportWarningAt(warning, nativeTypeOf(originatingElement));
+        } else {
+            visitorContext.warn(warning, null);
+        }
+    }
+
+    private static @Nullable Object nativeTypeOf(@Nullable Object originatingElement) {
+        if (originatingElement instanceof ScalaAnnotatedElementData data) {
+            return data.nativeType();
+        }
+        if (originatingElement instanceof io.micronaut.inject.ast.Element element) {
+            return element.getNativeType();
+        }
+        return originatingElement;
     }
 
     @Override

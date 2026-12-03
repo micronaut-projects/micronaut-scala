@@ -56,7 +56,7 @@ public final class ScalaDiagnosticVisitor implements TypeElementVisitor<Object, 
         if (request == null) {
             return;
         }
-        // One report per compilation: fail() throws, and repeating a warning across
+        // One report per compilation: repeating a diagnostic across
         // several visited classes would make the assertions order-dependent.
         REQUEST.remove();
         Element target = resolveTarget(element, request.target());
@@ -92,7 +92,7 @@ public final class ScalaDiagnosticVisitor implements TypeElementVisitor<Object, 
          */
         WARN,
         /**
-         * Report through {@code VisitorContext.fail}, which also throws.
+         * Report through {@code VisitorContext.fail}, which fails the compilation.
          */
         FAIL
     }
