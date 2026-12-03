@@ -329,8 +329,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (classData == null || classData.enclosingTypeName() == null) {
             return Optional.empty();
         }
-        return visitorContext.sourceClassElement(classData.enclosingTypeName())
-            .map(ClassElement.class::cast);
+        // Through the context, not only the compilation's own classes: a classpath inner class
+        // answered isInner() and then had no enclosing type.
+        return visitorContext.getClassElement(classData.enclosingTypeName());
     }
 
     @Override
@@ -675,20 +676,29 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             ClassElement declaration = declaration();
             return declaration == null ? Optional.empty() : declaration.getPrimaryConstructor();
         }
-        if (requiredData().constructors().isEmpty()) {
-            return Optional.empty();
-        }
         if (classData.enumType()) {
-            return enumValueOfMethod();
+            return requiredData().constructors().isEmpty() ? Optional.empty() : enumValueOfMethod();
         }
-        // As in core's own default: a static `@Creator` wins over any constructor. For Scala
-        // that is the companion object's factory method, surfaced as a static method of this
-        // class because the backend emits a static forwarder for it.
+        // As in core's own default: a static `@Creator` wins over any constructor, and is asked
+        // for first -- a trait declares no constructor at all and is still created through its
+        // companion's. For Scala that is the companion object's factory method, surfaced as a
+        // static method of this class because the backend emits a static forwarder for it.
         Optional<MethodElement> staticCreator = findStaticCreator();
         if (staticCreator.isPresent()) {
             return staticCreator;
         }
-        List<ScalaMethodData> constructors = requiredData().constructors();
+        // Accessible constructors only, as core's default has it, when there are any: a private
+        // primary constructor behind a public auxiliary one is not the one to call. A class whose
+        // constructors are all private keeps the earlier answer, so that what is reported about
+        // it is still the constructor it declares.
+        List<ScalaMethodData> declaredConstructors = requiredData().constructors();
+        if (declaredConstructors.isEmpty()) {
+            return Optional.empty();
+        }
+        List<ScalaMethodData> accessible = declaredConstructors.stream()
+            .filter(constructor -> !constructor.modifiers().contains(ElementModifier.PRIVATE))
+            .toList();
+        List<ScalaMethodData> constructors = accessible.isEmpty() ? declaredConstructors : accessible;
         if (constructors.size() == 1) {
             return Optional.of(constructorElement(constructors.get(0)));
         }
@@ -830,9 +840,18 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         } else if (elementType == PropertyElement.class) {
             elements.addAll(propertyElements());
         } else if (elementType == ClassElement.class) {
-            elements.addAll(visitorContext.sourceClassElementsEnclosedBy(getName()));
+            // A source nested class is both enclosed by this one in the compilation and named
+            // among its nested types, and was listed once for each.
+            Set<String> nestedNames = new HashSet<>();
+            for (ScalaClassElement nested : visitorContext.sourceClassElementsEnclosedBy(getName())) {
+                if (nestedNames.add(nested.getName())) {
+                    elements.add(nested);
+                }
+            }
             for (String nested : requiredData().nestedTypeNames()) {
-                visitorContext.getClassElement(nested).ifPresent(elements::add);
+                if (nestedNames.add(nested)) {
+                    visitorContext.getClassElement(nested).ifPresent(elements::add);
+                }
             }
         } else if (elementType == MemberElement.class) {
             addFieldElements(result, elements);
@@ -1185,6 +1204,19 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         );
     }
 
+    /**
+     * A type variable's replacement, as the variable was used: {@code T} where {@code T} is
+     * {@code Array[String]} is {@code String[]}, and {@code Array[T]} is {@code String[][]}.
+     * The dimensions add up, as they do for javac's {@code Box<String[]>}. Taking the use
+     * site's dimensions alone stripped the array from {@code T} and lost one from
+     * {@code Array[T]}.
+     */
+    private static ScalaTypeData withAddedArrayDimensions(ScalaTypeData replacement, int useSiteDimensions) {
+        return useSiteDimensions == 0
+            ? replacement
+            : replacement.withArrayDimensions(replacement.arrayDimensions() + useSiteDimensions);
+    }
+
     private @Nullable ScalaTypeData substitute(@Nullable ScalaTypeData type, Map<String, ScalaTypeData> substitutions) {
         if (type == null || substitutions.isEmpty()) {
             return type;
@@ -1192,9 +1224,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (type.genericPlaceholder() && type.variableName() != null) {
             ScalaTypeData replacement = substitutions.get(type.variableName());
             if (replacement != null) {
-                return type.arrayDimensions() == replacement.arrayDimensions()
-                    ? replacement
-                    : replacement.withArrayDimensions(type.arrayDimensions());
+                return withAddedArrayDimensions(replacement, type.arrayDimensions());
             }
             // A variable bound by another -- `<S extends E> S save(S)` -- is not itself in the
             // substitutions, but once E is Book there is nothing S can be but a Book. Only when
@@ -1205,9 +1235,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 ScalaTypeData bound = type.bounds().get(0);
                 ScalaTypeData resolved = substitute(bound, substitutions);
                 if (resolved != null && !resolved.equals(bound)) {
-                    return type.arrayDimensions() == resolved.arrayDimensions()
-                        ? resolved
-                        : resolved.withArrayDimensions(type.arrayDimensions());
+                    return withAddedArrayDimensions(resolved, type.arrayDimensions());
                 }
             }
         }
@@ -1454,7 +1482,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The field as read through this class
      */
     final ScalaFieldElement inheritedFieldElement(ScalaClassElement declaringElement, ScalaFieldData field) {
-        return new ScalaFieldElement(declaringElement, field, visitorContext, visitorContext.ownerScope(getName(), field).memberView());
+        return new ScalaFieldElement(declaringElement, this, field, visitorContext, visitorContext.ownerScope(getName(), field).memberView());
     }
 
     /**
@@ -1479,7 +1507,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The field as a component of the property
      */
     final ScalaFieldElement propertyFieldElement(ScalaClassElement declaringElement, ScalaFieldData field) {
-        return new ScalaFieldElement(declaringElement, field, visitorContext, visitorContext.ownerScope(getName(), field).propertyComponentView());
+        return new ScalaFieldElement(declaringElement, this, field, visitorContext, visitorContext.ownerScope(getName(), field).propertyComponentView());
     }
 
     private <T extends Element> boolean matches(ElementQuery.Result<T> result, Element element) {
@@ -1546,6 +1574,14 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      */
     @Override
     public String getCanonicalName() {
+        if (classData == null && getName().indexOf('$') > 0 && typeData.arrayDimensions() == 0 && !typeData.primitive()) {
+            // A reference -- `Outer.Box[String]` -- has no class data of its own, and fell back
+            // to the binary name. It names the declaration, so it has the declaration's name.
+            ClassElement declaration = declaration();
+            if (declaration != null && declaration != this) {
+                return declaration.getCanonicalName();
+            }
+        }
         String enclosingTypeName = classData == null ? null : classData.enclosingTypeName();
         if (enclosingTypeName == null) {
             return defaultCanonicalName();

@@ -28,6 +28,8 @@ import org.jspecify.annotations.Nullable;
 public final class ScalaFieldElement extends AbstractScalaMemberElement implements FieldElement {
 
     private final ScalaClassElement declaringType;
+    /** The type the field was reached through: for an inherited field, not the declaring one. */
+    private final ClassElement owningType;
     private final ScalaVisitorContext visitorContext;
     private final ScalaFieldData fieldData;
     /** Whether this element carries metadata of its own rather than a view of its declaration's. */
@@ -38,11 +40,12 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
     ScalaFieldElement(ScalaClassElement declaringType, ScalaFieldData fieldData, ScalaVisitorContext visitorContext) {
         // The declaration's view of its own metadata: shared with every type the field is read
         // through until a bean property mutates it; see OwnerScopedAnnotationMetadata
-        this(declaringType, fieldData, visitorContext, visitorContext.ownerScope(declaringType.getName(), fieldData).memberView());
+        this(declaringType, declaringType, fieldData, visitorContext, visitorContext.ownerScope(declaringType.getName(), fieldData).memberView());
     }
 
     private ScalaFieldElement(
         ScalaClassElement declaringType,
+        ClassElement owningType,
         ScalaFieldData fieldData,
         ScalaVisitorContext visitorContext,
         AnnotationMetadata annotationMetadata) {
@@ -55,6 +58,7 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
             visitorContext.getScalaAnnotationMetadataBuilder()
         );
         this.declaringType = declaringType;
+        this.owningType = owningType;
         this.visitorContext = visitorContext;
         this.fieldData = fieldData;
         this.presetAnnotationMetadata = true;
@@ -65,12 +69,14 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
      * or of the bean property it is a component of; see {@link OwnerScopedAnnotationMetadata}.
      *
      * @param declaringType The type declaring the field
+     * @param owningType The type the field is read through
      * @param fieldData The field
      * @param visitorContext The visitor context
      * @param elementAnnotationMetadata The view the field's mutations write through
      */
     ScalaFieldElement(
         ScalaClassElement declaringType,
+        ClassElement owningType,
         ScalaFieldData fieldData,
         ScalaVisitorContext visitorContext,
         ElementAnnotationMetadata elementAnnotationMetadata) {
@@ -83,9 +89,20 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
             visitorContext.getScalaAnnotationMetadataBuilder()
         );
         this.declaringType = declaringType;
+        this.owningType = owningType;
         this.visitorContext = visitorContext;
         this.fieldData = fieldData;
         this.presetAnnotationMetadata = false;
+    }
+
+    /**
+     * The class this field was reached through. {@code JavaClassElement} creates every member it
+     * lists with itself as the owner, inherited ones included; answering the declaring type made
+     * an inherited field look as if it had been queried on its superclass.
+     */
+    @Override
+    public ClassElement getOwningType() {
+        return owningType;
     }
 
     /**
@@ -143,6 +160,6 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
 
     @Override
     public FieldElement withAnnotationMetadata(AnnotationMetadata annotationMetadata) {
-        return new ScalaFieldElement(declaringType, fieldData, visitorContext, annotationMetadata);
+        return new ScalaFieldElement(declaringType, owningType, fieldData, visitorContext, annotationMetadata);
     }
 }

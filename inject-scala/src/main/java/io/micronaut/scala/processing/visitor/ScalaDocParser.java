@@ -72,10 +72,12 @@ final class ScalaDocParser {
             return Optional.empty();
         }
         var description = new StringBuilder();
+        boolean inCode = false;
         for (String line : strip(raw)) {
-            if (isTagLine(line)) {
+            if (!inCode && isTagLine(line)) {
                 break;
             }
+            inCode = toggleCode(line, inCode);
             if (!description.isEmpty()) {
                 description.append('\n');
             }
@@ -160,6 +162,32 @@ final class ScalaDocParser {
             lines.add(trimmed);
         }
         return lines;
+    }
+
+    /**
+     * Whether the line leaves the comment inside a code block: Scaladoc's {@code {{{ ... }}}}
+     * or a Markdown fence. A line inside one that begins with {@code @} is code -- an annotation
+     * in an example -- and not a block tag; reading it as one cut the description short at the
+     * first annotated example.
+     *
+     * @param line The content line
+     * @param inCode Whether the previous line left the comment inside a code block
+     * @return Whether this line does
+     */
+    private static boolean toggleCode(String line, boolean inCode) {
+        String trimmed = line.trim();
+        if (trimmed.startsWith("```")) {
+            return !inCode;
+        }
+        boolean opens = trimmed.contains("{{{");
+        boolean closes = trimmed.contains("}}}");
+        if (opens && !closes) {
+            return true;
+        }
+        if (closes && !opens) {
+            return false;
+        }
+        return inCode;
     }
 
     private static boolean isTagLine(String line) {

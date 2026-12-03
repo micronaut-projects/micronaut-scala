@@ -106,6 +106,16 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
         return new ScalaGenericPlaceholderElement(typeData, visitorContext, annotationMetadata);
     }
 
+    /**
+     * Every other copy -- {@code withTypeArguments} among them -- stays a placeholder too, as
+     * {@code JavaGenericPlaceholderElement}'s does; the inherited copy made a plain class
+     * element of it.
+     */
+    @Override
+    ClassElement copy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
+        return new ScalaGenericPlaceholderElement(newTypeData, visitorContext, annotationMetadata);
+    }
+
     @Override
     public MutableAnnotationMetadataDelegate<AnnotationMetadata> getGenericTypeAnnotationMetadata() {
         return getElementAnnotationMetadata();
