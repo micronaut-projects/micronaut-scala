@@ -76,16 +76,22 @@ dependencies {
 
     // The one real dependency: the host compiler supplies scala3-library, and the jar
     // deliberately excludes it, so a consumer does need to resolve it.
-    api("org.scala-lang:scala3-library_3:${variant.scalaVersion.get()}")
+    //
+    // Both are providers. This script runs when the plugin is applied, before the variant's
+    // own build script sets `scalaVersion`, so reading it here gave every variant the
+    // convention (primary) version. The published POM only came out right because the
+    // version pin below rewrote the resolved version and publication maps resolved versions.
+    api(variant.scalaVersion.map { "org.scala-lang:scala3-library_3:$it" })
 
-    compileOnly("org.scala-lang:scala3-compiler_3:${variant.scalaVersion.get()}")
+    compileOnly(variant.scalaVersion.map { "org.scala-lang:scala3-compiler_3:$it" })
 
     testImplementation(catalog.findLibrary("micronaut-context").get())
 }
 
 // Sourcegen and released Core versions may carry a newer Scala BOM. A compiler plugin must
 // never be assembled against that version accidentally: this variant is pinned to its one
-// supported compiler release.
+// supported compiler release. The value is read inside the rule, at resolution time, by which
+// point the variant's build script has set it.
 configurations.configureEach {
     // Gradle resolves its own Zinc into a `zinc` configuration, and Zinc is built for Scala
     // 2.13: it wants `org.scala-lang:scala-library` and `scala-reflect` at 2.13.x. Pinning
@@ -199,6 +205,60 @@ tasks.named("jar", Jar) {
     from(mergeServiceFiles) {
         into("META-INF/services")
     }
+}
+
+// The parity suites run only against the primary variant, so without this the other variants
+// were compiled and published but never loaded into a compiler. Each variant compiles a small
+// application with its own compiler and its own plugin jar -- the way a consumer's build does
+// it, through `ScalaCompile` and `scalaCompilerPlugins` -- and then boots it with
+// runtime-scala. The sources are shared, like the plugin's own.
+sourceSets {
+    smokeTest {
+        java.srcDirs = []
+        resources.srcDirs = []
+        scala.srcDirs = ["../inject-scala-test/src/smokeTest/scala"]
+    }
+}
+
+dependencies {
+    smokeTestImplementation(variant.scalaVersion.map { "org.scala-lang:scala3-library_3:$it" })
+    smokeTestImplementation(catalog.findLibrary("micronaut-context").get())
+    smokeTestImplementation(project(":micronaut-runtime-scala"))
+}
+
+def pluginJar = tasks.named("jar", Jar)
+
+tasks.named("compileSmokeTestScala", ScalaCompile) {
+    // Only this task: the project-wide `scalaCompilerPlugins` would also apply to the
+    // compilation that produces the jar.
+    scalaCompilerPlugins = files(pluginJar.flatMap { it.archiveFile })
+    def expectedCompiler = variant.scalaVersion.map { "scala3-compiler_3-${it}.jar" }
+    doFirst {
+        // Gradle infers the compiler from the scala3-library on the classpath. The pin above
+        // decides that version, and a smoke test run by the wrong compiler proves nothing.
+        def compilers = scalaClasspath.files*.name.findAll { it.startsWith("scala3-compiler_3-") }
+        if (compilers != [expectedCompiler.get()]) {
+            throw new GradleException(
+                "The smoke test must be compiled by ${expectedCompiler.get()}, but the inferred compiler is ${compilers}"
+            )
+        }
+        // From nothing, every time it runs. The plugin writes bean definitions straight into
+        // the output directory, so Zinc does not know them as products and an incremental
+        // recompile keeps the previous run's definitions: with the plugin removed, the smoke
+        // test still passed on the classes an earlier, working plugin had left behind.
+        project.delete(destinationDirectory, scalaCompileOptions.incrementalOptions.analysisFile)
+    }
+}
+
+def smokeTest = tasks.register("smokeTest", JavaExec) {
+    description = "Compiles and boots a small application with this compiler-plugin variant"
+    group = "verification"
+    classpath = sourceSets.smokeTest.runtimeClasspath
+    mainClass = "io.micronaut.scala.smoke.CompilerVariantSmokeTest"
+}
+
+tasks.named("check") {
+    dependsOn(smokeTest)
 }
 
 // `artifactId` is a plain String on MavenPublication, so it cannot take a provider, and the
