@@ -39,7 +39,7 @@ dependencies {
     api(libs.micronaut.context)
     api(scalaPluginProject)
     api(libs.micronaut.retry)
-    api(libs.managed.groovy)
+    api(libs.groovy.core)
     api(libs.scala3.compiler)
     api(libs.scala3.library)
     api(libs.spock) {
@@ -52,7 +52,7 @@ dependencies {
 
     testImplementation(platform(libs.test.boms.micronaut.data))
     testImplementation(libs.micronaut.data.model) { exclude(group = "io.micronaut") }
-    testImplementation(libs.managed.graalvm.nativeimage)
+    testImplementation(libs.graalvm.nativeimage)
     testImplementation(libs.micronaut.http)
     testImplementation(libs.micronaut.http.client)
     testImplementation(libs.micronaut.http.server.netty)

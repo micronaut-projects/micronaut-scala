@@ -32,11 +32,14 @@ error_prone_core = "2.52.0"
 
 #
 # Versions which start with managed- are managed by Micronaut in the sense
-# that they will appear in the Micronaut BOM as <properties>
+# that they will appear in the Micronaut BOM as <properties>, and every library
+# that uses one is inlined into micronaut-scala-bom. Nothing third-party belongs
+# there: Groovy and the GraalVM SDK are test dependencies of this build, and a
+# BOM entry for them overrides the versions Core's own BOM manages for every
+# application that imports this platform.
 #
-# be sure to update graal version in gradle.properties as well
-managed-graal = "25.5.5.0.3"
-managed-groovy = "6.0.0"
+graal = "25.5.5.0.3"
+groovy = "6.0.0"
 sonatype-scan = "4.1.2-01"
 micronaut-docs = "3.0.0"
 
@@ -44,8 +47,8 @@ micronaut-docs = "3.0.0"
 test-boms-micronaut-validation = { module = "io.micronaut.validation:micronaut-validation-bom", version.ref = "micronaut-validation" }
 asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
 
-managed-graalvm-nativeimage = { module = "org.graalvm.sdk:nativeimage", version.ref = "managed-graal" }
-managed-groovy = { module = "org.apache.groovy:groovy", version.ref = "managed-groovy" }
+graalvm-nativeimage = { module = "org.graalvm.sdk:nativeimage", version.ref = "graal" }
+groovy-core = { module = "org.apache.groovy:groovy", version.ref = "groovy" }
 
 scala3-compiler = { module = "org.scala-lang:scala3-compiler_3", version.ref = "scala3" }
 scala3-library = { module = "org.scala-lang:scala3-library_3", version.ref = "scala3" }
@@ -68,7 +71,7 @@ sonatype-scan = { module = "org.sonatype.gradle.plugins:scan-gradle-plugin", ver
 
 caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version.ref = "caffeine" }
 
-groovy-test-junit5 = { module = "org.apache.groovy:groovy-test-junit5", version.ref = "managed-groovy" }
+groovy-test-junit5 = { module = "org.apache.groovy:groovy-test-junit5", version.ref = "groovy" }
 
 htmlsanitycheck = { module = "org.aim42:htmlSanityCheck", version.ref = "htmlsanitycheck"}
 japicmp-gradle-plugin = { module = "me.champeau.gradle:japicmp-gradle-plugin", version.ref = "japicmp-gradle-plugin"}

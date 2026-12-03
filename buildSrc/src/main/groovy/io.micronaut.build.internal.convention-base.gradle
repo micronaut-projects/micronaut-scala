@@ -90,7 +90,7 @@ dependencies {
     // every published POM -- including the compiler plugin's, whose jar already bundles the
     // classes, so a consumer resolved them twice.
 
-    testImplementation libs.managed.groovy
+    testImplementation libs.groovy.core
     testImplementation(libs.spock) {
         exclude module: 'groovy-all'
     }
