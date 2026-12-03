@@ -494,12 +494,15 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         PropertyElementQuery propertyElementQuery,
         Map<String, PropertyElement> properties,
         Set<String> visited) {
-        collectInheritedProperties(propertyElementQuery, properties, visited, this, Map.of());
+        collectInheritedProperties(propertyElement -> matches(propertyElementQuery, propertyElement), properties, visited, this, Map.of());
     }
 
     /**
      * Collects inherited properties while applying the type arguments bound along the hierarchy.
      *
+     * @param filter Which inherited properties to collect
+     * @param properties The properties collected so far, keyed by name
+     * @param visited Guards against cycles in the type hierarchy
      * @param element The element whose supertypes are walked
      * @param substitutions The type arguments bound so far on the way down to `element`, so
      *     that a property `Base[T]` declares is reported as `String` through
@@ -507,7 +510,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      *     the immediate parent
      */
     private void collectInheritedProperties(
-        PropertyElementQuery propertyElementQuery,
+        Predicate<PropertyElement> filter,
         Map<String, PropertyElement> properties,
         Set<String> visited,
         ScalaClassElement element,
@@ -542,9 +545,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             Map<String, ScalaTypeData> inheritedSubstitutions = supertype.typeArguments();
             inheritedData.properties().stream()
                 .map(property -> inheritedPropertyElement(inherited, substitute(property, inheritedSubstitutions)))
-                .filter(propertyElement -> matches(propertyElementQuery, propertyElement))
+                .filter(filter)
                 .forEach(propertyElement -> properties.putIfAbsent(propertyElement.getName(), propertyElement));
-            collectInheritedProperties(propertyElementQuery, properties, visited, inherited, inheritedSubstitutions);
+            collectInheritedProperties(filter, properties, visited, inherited, inheritedSubstitutions);
         }
     }
 
@@ -838,7 +841,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         } else if (elementType == FieldElement.class) {
             addFieldElements(result, elements);
         } else if (elementType == PropertyElement.class) {
-            elements.addAll(propertyElements());
+            elements.addAll(propertyElements(result));
         } else if (elementType == ClassElement.class) {
             // A source nested class is both enclosed by this one in the compilation and named
             // among its nested types, and was listed once for each.
@@ -857,7 +860,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             addFieldElements(result, elements);
             addMethodElements(result, elements);
             if (!result.isExcludePropertyElements()) {
-                elements.addAll(propertyElements());
+                elements.addAll(propertyElements(result));
             }
         }
         return elements.stream()
@@ -872,13 +875,25 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * <p>A Scala class declares its properties, and those are the answer. A Java class has
      * none in that sense -- what it has are getters and setters -- and for it the answer is
      * what Java's conventions make of its members, which is what core's own model answers.</p>
+     *
+     * @param result The query
+     * @return The properties
      */
-    private List<PropertyElement> propertyElements() {
-        List<ScalaPropertyData> declared = requiredData().properties();
-        if (declared.isEmpty()) {
+    private List<PropertyElement> propertyElements(ElementQuery.Result<?> result) {
+        Map<String, PropertyElement> properties = new LinkedHashMap<>();
+        requiredData().properties().stream()
+            .map(this::propertyElement)
+            .forEach(propertyElement -> properties.put(propertyElement.getName(), propertyElement));
+        if (!result.isOnlyDeclared()) {
+            // As KotlinClassElement answers the same query: the properties of every supertype
+            // too, unless only the declared ones are asked for. The members of a supertype
+            // were already listed by a method or field query; its properties were not.
+            collectInheritedProperties(propertyElement -> true, properties, new HashSet<>(), this, Map.of());
+        }
+        if (properties.isEmpty()) {
             return getBeanProperties();
         }
-        return declared.stream().map(this::propertyElement).map(PropertyElement.class::cast).toList();
+        return List.copyOf(properties.values());
     }
 
     private <T extends Element> void addMethodElements(ElementQuery.Result<T> result, List<Element> elements) {
