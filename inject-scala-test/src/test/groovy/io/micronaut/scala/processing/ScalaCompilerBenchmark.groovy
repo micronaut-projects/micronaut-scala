@@ -19,6 +19,7 @@ import dotty.tools.dotc.Main
 import jdk.jfr.Recording
 import jdk.jfr.consumer.RecordingFile
 import spock.lang.Specification
+import spock.lang.TempDir
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -43,6 +44,13 @@ class ScalaCompilerBenchmark extends Specification {
 
     private static final int WARMUP = 2
 
+    /**
+     * Sources and every compilation's output. Each run writes a few hundred class files per
+     * compilation, and directories from {@code Files.createTempDirectory} were never removed.
+     */
+    @TempDir
+    Path scratch
+
     void "report the plugin's share of compile time"() {
         given:
         int iterations = Integer.getInteger('micronaut.scala.benchmark.iterations', 5)
@@ -56,7 +64,7 @@ class ScalaCompilerBenchmark extends Specification {
 
         when:
         workloads.each { name, sources ->
-            def work = Files.createTempDirectory("benchmark-$name")
+            def work = Files.createDirectories(scratch.resolve("benchmark-$name"))
             def files = writeSources(work.resolve('src'), sources)
             (1..WARMUP).each { compile(files, work.resolve("warm-plain-$it"), false); compile(files, work.resolve("warm-plugin-$it"), true) }
             List<Long> plain = (1..iterations).collect { compile(files, work.resolve("plain-$it"), false) }
@@ -74,7 +82,7 @@ class ScalaCompilerBenchmark extends Specification {
         }
 
         and: 'a profile of the plugin runs on the synthetic workload'
-        def work = Files.createTempDirectory('benchmark-profile')
+        def work = Files.createDirectories(scratch.resolve('benchmark-profile'))
         def files = writeSources(work.resolve('src'), workloads.synthetic)
         Path jfr = output.resolve('plugin.jfr')
         try (Recording recording = new Recording()) {
@@ -185,9 +193,16 @@ case class Record${i}(id: java.util.UUID, label: String, weight: Double, created
     private static String profile(Path jfr, int top) {
         Map<String, Integer> inclusive = [:]
         Map<String, Integer> selfTop = [:]
-        int samples = 0, inPlugin = 0
+        int samples = 0, inPlugin = 0, withoutStack = 0
         RecordingFile.readAllEvents(jfr).each { event ->
             if (event.eventType.name != 'jdk.ExecutionSample') {
+                return
+            }
+            // JFR records a sample without a stack trace when it could not walk the thread's
+            // stack, and dereferencing it failed the whole report. Such a sample cannot be
+            // attributed either way, so it is counted apart rather than as outside the plugin.
+            if (event.stackTrace == null) {
+                withoutStack++
                 return
             }
             samples++
@@ -201,7 +216,8 @@ case class Record${i}(id: java.util.UUID, label: String, weight: Double, created
             }
         }
         def text = new StringBuilder()
-        text << String.format('Profile: %d samples, %d (%.0f%%) inside the plugin%n', samples, inPlugin, samples == 0 ? 0 : 100.0 * inPlugin / samples)
+        text << String.format('Profile: %d samples, %d (%.0f%%) inside the plugin, %d without a stack trace%n',
+            samples, inPlugin, samples == 0 ? 0 : 100.0 * inPlugin / samples, withoutStack)
         text << "\nPlugin frames nearest the top of the stack (where the plugin's time is spent):\n"
         selfTop.sort { -it.value }.take(top).each { frame, n -> text << String.format('  %5.1f%%  %s%n', 100.0 * n / Math.max(inPlugin, 1), frame) }
         text << "\nPlugin frames by inclusive samples:\n"
