@@ -50,6 +50,8 @@ import dotty.tools.dotc.transform.Pickler
 import dotty.tools.dotc.transform.PostTyper
 import dotty.tools.dotc.util.NoSourcePosition
 import dotty.tools.dotc.util.Property
+import dotty.tools.dotc.util.SourcePosition
+import dotty.tools.dotc.util.Spans.Span
 import dotty.tools.dotc.util.SrcPos
 import io.micronaut.inject.ast.ElementModifier
 import io.micronaut.inject.processing.ProcessingException
@@ -733,8 +735,16 @@ private object ScalaModelExtractor:
   private val BeanAnnotationName = "io.micronaut.context.annotation.Bean"
   private val ModuleInstanceFieldName = "MODULE$"
 
-  /** The native identity of an object's synthetic instance field; see `moduleClassData`. */
-  private final case class ModuleInstance(module: Symbol)
+  /**
+   * The native identity of an object's synthetic instance field; see `moduleClassData`.
+   *
+   * A position as well, the object's own: a diagnostic reported against the field is placed by
+   * its native type, and an identity that was not one put every error about an `object` bean's
+   * instance at no position at all.
+   */
+  private final case class ModuleInstance(module: Symbol) extends SrcPos:
+    def sourcePos(using Context): SourcePosition = module.sourcePos
+    def span: Span = module.span
 
   private def syntheticAnnotation(name: String)(using Context, AnnotationDefaults): ScalaAnnotationData =
     val symbol = classSymbolForName(name)
@@ -746,8 +756,14 @@ private object ScalaModelExtractor:
    * `MODULE$` holding the single instance, so Micronaut cannot instantiate it the way it
    * instantiates a class. It is modelled instead as a factory that produces that field:
    * the synthetic `MODULE$` field carries the object's own annotations, so the bean keeps
-   * its scope and qualifiers, and the class carries only `@Factory` -- annotating the
-   * class itself would make Micronaut try to construct the private constructor.
+   * its scope and qualifiers, and the class carries `@Factory` and the object's requirements
+   * -- annotating the class with its scope or qualifiers would make the class itself a bean,
+   * built through the private constructor.
+   *
+   * The requirements stay on the class as well as the field. They are what conditions the
+   * factory, and a factory's requirements are what condition the beans it produces: with them
+   * moved to the field alone, `@Factory @Requires(property = "x") object F` produced its
+   * `@Bean` methods' beans whether or not `x` was set.
    */
   private def moduleClassData(data: ScalaClassData, symbol: Symbol)(using Context, AnnotationDefaults): ScalaClassData =
     val instanceType = ScalaTypeData(data.name(), primitive = false, arrayDimensions = 0, interfaceType = false, java.util.Map.of())
@@ -766,7 +782,7 @@ private object ScalaModelExtractor:
     )
     ScalaClassData(
       data.name(),
-      List(syntheticAnnotation(FactoryAnnotationName)).asJava,
+      (syntheticAnnotation(FactoryAnnotationName) :: data.annotations().asScala.toList.filter(isRequirement(_, Set.empty))).asJava,
       data.modifiers(),
       data.annotationType(),
       data.interfaceType(),
@@ -782,9 +798,44 @@ private object ScalaModelExtractor:
       data.nativeType()
     )
 
+  private val RequiresAnnotationName = "io.micronaut.context.annotation.Requires"
+  private val RequirementsAnnotationName = "io.micronaut.context.annotation.Requirements"
+
+  /** Whether an annotation is `@Requires`, its container, or a stereotype of either. */
+  private def isRequirement(annotation: ScalaAnnotationData, visited: Set[String]): Boolean =
+    annotation.name() == RequiresAnnotationName
+      || annotation.name() == RequirementsAnnotationName
+      || (!visited.contains(annotation.name())
+        && annotation.annotationType() != null
+        && annotation.annotationType().annotations().asScala.exists(isRequirement(_, visited + annotation.name())))
+
+  /**
+   * An `object` with a static instance: one at the top level or nested in another `object`. An
+   * `object` nested in a class is a member of each instance of that class, with no static
+   * `MODULE$` to produce it from, so it cannot be a bean at all.
+   */
+  private def isStaticObject(symbol: Symbol)(using Context): Boolean =
+    hasFlag(symbol, Flags.ModuleClass) && symbol.isStatic
+
+  /**
+   * An annotated `object` that is not static is reported and left out: modelling it as a
+   * factory of `MODULE$` like a static one generated a bean that failed when the context first
+   * created it, because the class has no such field.
+   */
+  private def isUnusableObject(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
+    if hasFlag(symbol, Flags.ModuleClass) && !isStaticObject(symbol) && annotations(symbol).nonEmpty then
+      report.warning(
+        s"micronaut-scala ignores the annotations of object ${symbol.name.stripModuleClassSuffix}: an object " +
+          "nested in a class has no static instance, so Micronaut cannot use it. Declare it at the top " +
+          "level or inside another object.",
+        symbol.srcPos
+      )
+      true
+    else false
+
   private def toClassData(typeDef: tpd.TypeDef, enclosingTypeName: String | Null)(using Context, AnnotationDefaults): Option[ScalaClassData] =
     val symbol = typeDef.symbol
-    if skipClass(symbol) then
+    if skipClass(symbol) || isUnusableObject(symbol) then
       None
     else
       typeDef.rhs match
@@ -924,7 +975,7 @@ private object ScalaModelExtractor:
     // The same rule as for a source class: an annotated `object` is a bean factory, and an
     // unannotated one -- the ordinary companion of a class -- is not modelled at all. Modelling
     // it made every library's companion object a `@Factory` `@Singleton`.
-    else if hasFlag(symbol, Flags.ModuleClass) && annotations(symbol).isEmpty then
+    else if hasFlag(symbol, Flags.ModuleClass) && (annotations(symbol).isEmpty || !isStaticObject(symbol)) then
       null
     else
       classpathClassData(symbol.asClass)
@@ -3421,7 +3472,7 @@ private object ScalaModelExtractor:
     if hasFlag(symbol, Flags.Deferred) || hasFlag(symbol, Flags.Abstract) then modifiers.add(ElementModifier.ABSTRACT)
     if hasFlag(symbol, Flags.Final) then modifiers.add(ElementModifier.FINAL)
     if symbol.isClass && hasFlag(symbol, Flags.Sealed) then modifiers.add(ElementModifier.SEALED)
-    if hasFlag(symbol, Flags.JavaStatic) || hasFlag(symbol, Flags.Module) then modifiers.add(ElementModifier.STATIC)
+    if hasFlag(symbol, Flags.JavaStatic) || isStaticNestedClass(symbol) then modifiers.add(ElementModifier.STATIC)
     // The compiler keeps a Java member's `transient`, `volatile` and `native` as annotations
     // of its own; Scala spells the same three the same way.
     if symbol.hasAnnotation(Symbols.defn.TransientAnnot) then modifiers.add(ElementModifier.TRANSIENT)
@@ -3436,6 +3487,20 @@ private object ScalaModelExtractor:
     if !modifiers.contains(ElementModifier.PRIVATE) && !modifiers.contains(ElementModifier.PROTECTED) && !packagePrivate then
       modifiers.add(ElementModifier.PUBLIC)
     modifiers.asScala.toSet
+
+  /**
+   * Whether a Scala class compiles to a static nested class: one declared in an `object`, whose
+   * instances need no enclosing instance, as `static` means in Java. Every `object` was reported
+   * static for being one, which said of a top-level `object` what javac says of no top-level
+   * class, and of an `object` nested in a class -- an inner class reached through an instance of
+   * its outer one, with no static `MODULE$` -- the opposite of what it is.
+   */
+  private def isStaticNestedClass(symbol: Symbol)(using Context): Boolean =
+    symbol.isClass
+      && !hasFlag(symbol, Flags.JavaDefined)
+      && symbol.owner.isClass
+      && !hasFlag(symbol.owner, Flags.PackageClass)
+      && symbol.isStatic
 
   /**
    * Whether a class is an enumeration: a Java enum, or a Scala `enum` whose cases are all
