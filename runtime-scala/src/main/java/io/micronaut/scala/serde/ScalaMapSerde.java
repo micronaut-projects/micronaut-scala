@@ -15,17 +15,22 @@
  */
 package io.micronaut.scala.serde;
 
+import io.micronaut.context.annotation.BootstrapContextCompatible;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.core.convert.exceptions.ConversionErrorException;
 import io.micronaut.core.type.Argument;
+import io.micronaut.scala.convert.ScalaEnums;
 import io.micronaut.serde.Encoder;
 import io.micronaut.serde.Serializer;
 import io.micronaut.serde.exceptions.SerdeException;
+import io.micronaut.serde.exceptions.path.ReferencePath;
 import io.micronaut.serde.util.CustomizableSerializer;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 import scala.Tuple2;
 import scala.collection.Map;
-import scala.jdk.javaapi.CollectionConverters;
 
+import java.io.IOException;
 
 /**
  * Serialization for a Scala {@code Map}, which is a JSON object rather than a list of pairs.
@@ -41,13 +46,16 @@ import scala.jdk.javaapi.CollectionConverters;
  * <p>Declared over any key type, as {@code java.util.Map}'s own serializer is: a serializer is
  * matched by the type arguments it declares, so one written for {@code Map[String, V]} did not
  * answer for a member declared {@code Map[Int, V]}, and that member fell back to being
- * introspected as a bean. A JSON key is a string whatever the map's key is; the key is written
- * as its string form, and the deserializer converts it back to the declared key type.</p>
+ * introspected as a bean. A JSON key is a string whatever the map's key is. A string key is
+ * written as it is, a Scala 3 enum key as its case name -- what the deserializer reads back, where
+ * {@code toString} may be overridden for display -- and any other key as the conversion service
+ * makes it a string, as serialization does for a {@code java.util.Map}.</p>
  *
  * @param <K> The key type
  * @param <V> The value type
  */
 @Singleton
+@BootstrapContextCompatible
 @Requires(classes = Serializer.class)
 public final class ScalaMapSerde<K, V> implements CustomizableSerializer<Map<K, V>> {
 
@@ -57,18 +65,59 @@ public final class ScalaMapSerde<K, V> implements CustomizableSerializer<Map<K, 
         Argument<Object> valueType = valueType(type);
         Serializer<Object> valueSerializer = context.findSerializer(valueType)
             .createSpecific(context, valueType);
-        return (encoder, encoderContext, mapType, value) -> {
-            Encoder object = encoder.encodeObject(mapType);
-            if (value != null) {
-                java.util.Iterator<Tuple2<K, V>> entries = CollectionConverters.asJava(value.iterator());
+        return new Serializer<>() {
+
+            @Override
+            public void serialize(Encoder encoder, EncoderContext encoderContext,
+                                  Argument<? extends Map<K, V>> mapType, @Nullable Map<K, V> value) throws IOException {
+                if (value == null) {
+                    encoder.encodeNull();
+                    return;
+                }
+                Encoder object = encoder.encodeObject(mapType);
+                scala.collection.Iterator<Tuple2<K, V>> entries = value.iterator();
                 while (entries.hasNext()) {
                     Tuple2<K, V> entry = entries.next();
-                    object.encodeKey(String.valueOf(entry._1()));
-                    valueSerializer.serialize(object, encoderContext, valueType, entry._2());
+                    String key = key(encoderContext, entry._1());
+                    try {
+                        object.encodeKey(key);
+                        V entryValue = entry._2();
+                        if (entryValue == null) {
+                            object.encodeNull();
+                        } else {
+                            valueSerializer.serialize(object, encoderContext, valueType, entryValue);
+                        }
+                    } catch (SerdeException e) {
+                        e.getPath().add(ReferencePath.ofMap(value.getClass(), mapType, key));
+                        throw e;
+                    }
                 }
+                object.finishStructure();
             }
-            object.finishStructure();
+
+            @Override
+            public boolean isEmpty(EncoderContext encoderContext, @Nullable Map<K, V> value) {
+                return value == null || value.isEmpty();
+            }
         };
+    }
+
+    private static String key(EncoderContext context, @Nullable Object key) throws SerdeException {
+        if (key == null) {
+            // What serialization says for a java.util.Map; String.valueOf wrote "null".
+            throw new SerdeException("Null key for a Map not allowed in JSON");
+        }
+        if (key instanceof CharSequence text) {
+            return text.toString();
+        }
+        if (key instanceof scala.reflect.Enum enumKey) {
+            return ScalaEnums.caseName(enumKey);
+        }
+        try {
+            return context.getConversionService().convertRequired(key, String.class);
+        } catch (ConversionErrorException e) {
+            throw new SerdeException("Error converting Map key [" + key + "] to String: " + e.getMessage(), e);
+        }
     }
 
     private static Argument<Object> valueType(Argument<?> type) {

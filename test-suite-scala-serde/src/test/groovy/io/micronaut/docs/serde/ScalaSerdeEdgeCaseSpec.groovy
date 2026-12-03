@@ -1,0 +1,187 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.docs.serde
+
+import io.micronaut.context.ApplicationContext
+import io.micronaut.context.annotation.BootstrapContextCompatible
+import io.micronaut.core.type.Argument
+import io.micronaut.scala.serde.ScalaCollectionDeserializer
+import io.micronaut.scala.serde.ScalaEnumSerde
+import io.micronaut.scala.serde.ScalaIterableSerde
+import io.micronaut.scala.serde.ScalaMapSerde
+import io.micronaut.scala.serde.ScalaOptionSerde
+import io.micronaut.serde.ObjectMapper
+import io.micronaut.serde.exceptions.SerdeException
+import spock.lang.AutoCleanup
+import spock.lang.PendingFeature
+import spock.lang.Shared
+import spock.lang.Specification
+import spock.lang.Unroll
+
+/**
+ * The cases {@link ScalaSerializationSpec} does not cover: enums that more than one serializer
+ * accepts or that are not a set of names at all, the nulls Scala permits inside its own
+ * collections, the inclusion rules, and collection types more specific than the common ones.
+ */
+class ScalaSerdeEdgeCaseSpec extends Specification {
+
+    @Shared
+    @AutoCleanup
+    ApplicationContext context = ApplicationContext.run()
+
+    @Shared
+    ObjectMapper mapper = context.getBean(ObjectMapper)
+
+    void "an enum that extends java.lang.Enum is serialized by Micronaut Serialization's enum support"() {
+        when: '''such an enum is also a scala.reflect.Enum, so both enum serdes accept it. Pinned
+                 because it was reported as ambiguous: with this Micronaut Serialization it is not,
+                 and it must keep resolving to exactly one of them'''
+        def json = mapper.writeValueAsString(EdgeFixtures.logging())
+
+        then:
+        json == '{"level":"Info"}'
+
+        and:
+        mapper.readValue(json, Logging) == EdgeFixtures.logging()
+    }
+
+    void "an enum case that carries data is serialized as the case class it is"() {
+        when: '''every case of a Scala 3 enum is a scala.reflect.Enum, including one with
+                 parameters, so the enum serde wrote just the case name and dropped the fields'''
+        def json = mapper.writeValueAsString(EdgeFixtures.circle())
+
+        then:
+        json == '{"radius":2.0}'
+
+        and: 'a member declared as the case writes the same object'
+        mapper.writeValueAsString(EdgeFixtures.drawing()) == '{"circle":{"radius":1.5}}'
+    }
+
+    @PendingFeature(reason = '''the enum serde now hands an enum case with data to the object
+        deserializer, but the introspection the plugin generates for such a case instantiates it
+        through a synthesized static valueOf(String) -- the plugin treats every symbol carrying
+        Flags.Enum as a Java-style enum, and dotty sets that flag on an enum's case classes too --
+        so instantiation fails with NoSuchMethodError. A compiler-plugin defect, not a runtime one''')
+    void "an enum case that carries data is read back as the case class it is"() {
+        expect:
+        mapper.readValue('{"radius":2.0}', Shape.Circle) == EdgeFixtures.circle()
+        mapper.readValue('{"circle":{"radius":1.5}}', Drawing) == EdgeFixtures.drawing()
+    }
+
+    void "nulls inside a Scala collection, map and Some are written as null"() {
+        when: '''the element, value and option serializers are no longer handed the null itself;
+                 the null is written by the collection, map and option serializers'''
+        def json = mapper.writeValueAsString(EdgeFixtures.withNulls())
+
+        then:
+        json.contains('"names":["a",null]')
+        json.contains('"byName":{"k":null}')
+    }
+
+    void "nulls inside a Scala collection and map are read back as nulls"() {
+        when: '''the elements were read with deserialize rather than deserializeNullable, so a null
+                 was handed to the element deserializer and rejected'''
+        def read = mapper.readValue('{"names":["a",null],"byName":{"k":null},"maybe":null}', WithNulls)
+
+        then:
+        read.names().size() == 2
+        read.names().apply(1) == null
+        read.byName().contains('k')
+        read.byName().apply('k') == null
+        read.maybe().isEmpty()
+    }
+
+    void "a Scala collection or map that is empty is left out where empty values are"() {
+        when: '''the collection and map serializers did not say what empty is for them, so the
+                 default -- only null is empty -- wrote them anyway'''
+        def json = mapper.writeValueAsString(EdgeFixtures.emptySparse())
+
+        then:
+        json == '{"reference":"A-1"}'
+    }
+
+    void "a Scala collection is written as null rather than as an empty array when it is null"() {
+        given:
+        def serializer = context.getBean(ObjectMapper)
+
+        expect: 'an absent collection and an empty one are different documents'
+        serializer.writeValueAsString(Argument.of(scala.collection.immutable.List, Argument.of(String)), null) == 'null'
+        serializer.writeValueAsString(Argument.of(scala.collection.immutable.Map, Argument.of(String), Argument.of(String)), null) == 'null'
+    }
+
+    void "a map keyed by an enum writes the case name and reads it back"() {
+        when: '''the key was written with String.valueOf, which is the enum's toString -- and this
+                 enum overrides it -- and there was no converter to read a name back into a
+                 Scala enum'''
+        def json = mapper.writeValueAsString(EdgeFixtures.rota())
+
+        then:
+        json == '{"byPriority":{"High":"alice","Low":"bob"}}'
+
+        and:
+        mapper.readValue(json, Rota) == EdgeFixtures.rota()
+    }
+
+    void "a member declared as a concrete Scala collection is read back as that type"() {
+        when: '''the deserializer converted through the converters registered for the general
+                 types, which produced an ArrayBuffer where a ListBuffer was declared, an
+                 unsorted set where a SortedSet was, and a HashMap where a LinkedHashMap was'''
+        def json = mapper.writeValueAsString(EdgeFixtures.concrete())
+        def read = mapper.readValue(json, Concrete)
+
+        then:
+        json == '{"buffer":[1,2],"listBuffer":["x"],"sorted":["a","b"],"ordered":{"z":1,"a":2},"nested":[[1,2],[3]]}'
+        read == EdgeFixtures.concrete()
+        read.listBuffer() instanceof scala.collection.mutable.ListBuffer
+        read.sorted() instanceof scala.collection.immutable.SortedSet
+        read.ordered() instanceof scala.collection.mutable.LinkedHashMap
+    }
+
+    void "an element that cannot be read says where it was"() {
+        when:
+        mapper.readValue('{"buffer":[1,"x"],"listBuffer":[],"sorted":[],"ordered":{},"nested":[]}', Concrete)
+
+        then: 'the reference path names the collection and the index of the element'
+        def e = thrown(Exception)
+        def paths = []
+        for (Throwable t = e; t != null; t = t.cause) {
+            if (t instanceof SerdeException) {
+                paths << t.pathAsString
+            }
+        }
+        paths.any { it.contains('scala.collection.mutable.ArrayBuffer[1]') }
+    }
+
+    void "a map key that cannot be converted is reported as the key that failed"() {
+        when:
+        mapper.readValue('{"byPriority":{"Urgent":"carol"}}', Rota)
+
+        then:
+        def e = thrown(Exception)
+        e.message.contains('Urgent')
+    }
+
+    @Unroll
+    void "#type.simpleName is available in the bootstrap context"() {
+        expect: '''the bootstrap context, which reads distributed configuration before the
+                   application context exists, loads only beans that say they belong in it --
+                   Micronaut Serialization's own do'''
+        context.getBeanDefinition(type).hasAnnotation(BootstrapContextCompatible)
+
+        where:
+        type << [ScalaOptionSerde, ScalaIterableSerde, ScalaMapSerde, ScalaEnumSerde, ScalaCollectionDeserializer]
+    }
+}
