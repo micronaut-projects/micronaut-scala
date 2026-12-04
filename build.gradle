@@ -86,7 +86,12 @@ tasks.register("verifyCompilerArtifacts") {
             // Gradle consumers read the module metadata, not the POM, so it is held to the same
             // contract. Platforms are allowed: the Core BOM import is a constraint, not a jar.
             def module = new groovy.json.JsonSlurper().parse(publication(variant.path, "module.json"))
-            module.variants.findAll { it.name in ["apiElements", "runtimeElements"] }.each { element ->
+            // Both must be there: a variant missing from the metadata would otherwise be skipped
+            // by the filter below and the check would pass over nothing.
+            def checkedVariants = module.variants.findAll { it.name in ["apiElements", "runtimeElements"] }
+            assert checkedVariants*.name.sort() == ["apiElements", "runtimeElements"]:
+                "${artifactId} module metadata must publish apiElements and runtimeElements, but has ${module.variants*.name}"
+            checkedVariants.each { element ->
                 def libraries = (element.dependencies ?: [])
                     .findAll { it.attributes?.get("org.gradle.category") != "platform" }
                     .collect { "${it.group}:${it.module}:${it.version?.requires}".toString() }
@@ -209,6 +214,20 @@ tasks.register("verifyCompilerArtifacts") {
             .collect { "${it.artifactId.text()}:${it.version.text()}".toString() }
         assert runtimeScala == ["scala3-library_3:${libs.versions.scalaLts.get()}".toString()]:
             "micronaut-runtime-scala must declare scala3-library_3:${libs.versions.scalaLts.get()}, but declares ${runtimeScala}"
+        // Gradle consumers resolve it from the module metadata rather than the POM, and the smoke
+        // tests consume it as a project, so the published variants are held to the same contract.
+        def runtimeModule = new groovy.json.JsonSlurper().parse(publication(runtimeProjectPath, "module.json"))
+        def runtimeVariants = runtimeModule.variants.findAll { it.name in ["apiElements", "runtimeElements"] }
+        assert runtimeVariants*.name.sort() == ["apiElements", "runtimeElements"]:
+            "micronaut-runtime-scala module metadata must publish apiElements and runtimeElements, but has ${runtimeModule.variants*.name}"
+        runtimeVariants.each { element ->
+            def scalaLibraries = (element.dependencies ?: [])
+                .findAll { it.group == "org.scala-lang" }
+                .collect { "${it.module}:${it.version?.requires}".toString() }
+            assert scalaLibraries == ["scala3-library_3:${libs.versions.scalaLts.get()}".toString()]:
+                "micronaut-runtime-scala module metadata (${element.name}) must declare " +
+                    "scala3-library_3:${libs.versions.scalaLts.get()}, but declares ${scalaLibraries}"
+        }
 
         // The platform manages this repository's published artifacts and nothing else: not the
         // unpublished source projects, not the project-named compiler projects (which publish

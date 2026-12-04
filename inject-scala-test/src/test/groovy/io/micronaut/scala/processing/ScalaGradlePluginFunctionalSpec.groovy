@@ -135,14 +135,15 @@ class Demo {
 
     /** Runs the build again over whatever is currently in the project directory. */
     private String rerun() {
-        def wrapper = new File(System.getProperty('micronaut.scala.repository.root'), 'gradlew')
-        def process = new ProcessBuilder(
-                wrapper.absolutePath,
-                '-p', projectDir.toFile().absolutePath,
-                'compileScala',
-                '--offline',
-                '--stacktrace'
-        ).redirectErrorStream(true).start()
+        def root = System.getProperty('micronaut.scala.repository.root')
+        // `gradlew` is a shell script, which Windows cannot execute; there the wrapper is
+        // `gradlew.bat`, and a batch file is run through cmd.exe rather than directly.
+        boolean windows = System.getProperty('os.name').toLowerCase(Locale.ROOT).startsWith('windows')
+        def command = windows
+            ? ['cmd.exe', '/c', new File(root, 'gradlew.bat').absolutePath]
+            : [new File(root, 'gradlew').absolutePath]
+        command += ['-p', projectDir.toFile().absolutePath, 'compileScala', '--offline', '--stacktrace']
+        def process = new ProcessBuilder(command).redirectErrorStream(true).start()
         String output = process.inputStream.text
         int status = process.waitFor()
         if (status != 0) {

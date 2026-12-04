@@ -190,7 +190,8 @@ case class Record${i}(id: java.util.UUID, label: String, weight: Double, created
     }
 
     /** The hottest frames of the plugin's own code, with the share of samples that pass through them. */
-    private static String profile(Path jfr, int top) {
+    /** Package scope so that ScalaCompilerBenchmarkProfileSpec can run it outside the benchmark. */
+    static String profile(Path jfr, int top) {
         Map<String, Integer> inclusive = [:]
         Map<String, Integer> selfTop = [:]
         int samples = 0, inPlugin = 0, withoutStack = 0
@@ -217,7 +218,7 @@ case class Record${i}(id: java.util.UUID, label: String, weight: Double, created
         }
         def text = new StringBuilder()
         text << String.format('Profile: %d samples, %d (%.0f%%) inside the plugin, %d without a stack trace%n',
-            samples, inPlugin, samples == 0 ? 0 : 100.0 * inPlugin / samples, withoutStack)
+            samples, inPlugin, samples == 0 ? 0.0d : 100.0d * inPlugin / samples, withoutStack)
         text << "\nPlugin frames nearest the top of the stack (where the plugin's time is spent):\n"
         selfTop.sort { -it.value }.take(top).each { frame, n -> text << String.format('  %5.1f%%  %s%n', 100.0 * n / Math.max(inPlugin, 1), frame) }
         text << "\nPlugin frames by inclusive samples:\n"
