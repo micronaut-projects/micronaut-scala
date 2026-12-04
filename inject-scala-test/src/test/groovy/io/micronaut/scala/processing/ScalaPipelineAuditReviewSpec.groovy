@@ -1,0 +1,125 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.scala.processing
+
+import dotty.tools.dotc.Main
+import io.micronaut.core.beans.BeanIntrospector
+import io.micronaut.inject.annotation.AbstractAnnotationMetadataBuilder
+import io.micronaut.inject.ast.ClassElement
+import io.micronaut.inject.ast.ElementQuery
+import io.micronaut.inject.visitor.BeanElementVisitor
+import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import io.micronaut.scala.processing.test.ScalaCompiler
+import io.micronaut.scala.processing.test.ScalaPipelineProbeVisitor
+
+import javax.tools.ToolProvider
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.function.Consumer
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+
+/**
+ * Findings of the review of the audit branch, each held against what inject-java does with the
+ * same input.
+ */
+class ScalaPipelineAuditReviewSpec extends AbstractScalaTypeElementSpec {
+
+    private static final String RECORDING_VISITOR = '''
+package reviewvisitor;
+
+import io.micronaut.inject.ast.beans.BeanElement;
+import io.micronaut.inject.visitor.BeanElementVisitor;
+import io.micronaut.inject.visitor.VisitorContext;
+
+public class RecordingBeanElementVisitor implements BeanElementVisitor<jakarta.inject.Singleton> {
+    @Override
+    public BeanElement visitBeanElement(BeanElement beanElement, VisitorContext visitorContext) {
+        System.setProperty("review.visitor.visited", beanElement.getBeanTypes().iterator().next().getName());
+        return beanElement;
+    }
+}
+'''
+
+    void 'a package query lists the nested classes of a package, from source and from the classpath alike'() {
+        given:
+        def source = '''
+package nesting
+
+class Outer
+
+object Outer:
+  class Inner
+'''
+        def directory = precompile(ScalaCompiler.SourceFile.scala('nesting.Outer', source))
+        def jar = jarOf(directory)
+
+        expect: 'JavaVisitorContext.populateClassElements recurses into the member types of every class'
+        packageQuery('nesting', [], source).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
+        packageQuery('nesting', [directory], null).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
+        packageQuery('nesting', [jar], null).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
+    }
+
+    private Set<String> packageQuery(String aPackage, List<Path> classpath, String source) {
+        Set<String> found = null
+        ScalaPipelineProbeVisitor.probing({ element, context ->
+            if (element.name == 'anchor.Anchor') {
+                found = context.getClassElements(aPackage, '*')*.name as Set
+            }
+        }, {
+            def sources = [ScalaCompiler.SourceFile.scala('anchor.Anchor', 'package anchor\n\nclass Anchor\n')]
+            if (source != null) {
+                sources << ScalaCompiler.SourceFile.scala(aPackage + '.Source', source)
+            }
+            ScalaCompiler.compile(sources, [], classpath, { ClassElement element -> } as Consumer<ClassElement>)
+        })
+        assert found != null
+        found
+    }
+
+    private static Path jarOf(Path directory) {
+        def jar = Files.createTempFile('nesting', '.jar')
+        new JarOutputStream(Files.newOutputStream(jar)).withCloseable { out ->
+            Files.walk(directory).filter { Files.isRegularFile(it) }.sorted().each { file ->
+                out.putNextEntry(new JarEntry(directory.relativize(file).toString().replace(File.separatorChar, '/' as char)))
+                out.write(Files.readAllBytes(file))
+                out.closeEntry()
+            }
+        }
+        jar
+    }
+
+    private static Path compileJavaVisitor() {
+        def work = Files.createTempDirectory('review-visitor')
+        def sourceFile = work.resolve('src/reviewvisitor/RecordingBeanElementVisitor.java')
+        Files.createDirectories(sourceFile.parent)
+        Files.writeString(sourceFile, RECORDING_VISITOR)
+        def classes = Files.createDirectories(work.resolve('classes'))
+        int result = ToolProvider.systemJavaCompiler.run(null, null, null,
+            '-classpath', System.getProperty('java.class.path'), '-d', classes.toString(), sourceFile.toString())
+        assert result == 0
+        def services = classes.resolve('META-INF/services/io.micronaut.inject.visitor.BeanElementVisitor')
+        Files.createDirectories(services.parent)
+        Files.writeString(services, 'reviewvisitor.RecordingBeanElementVisitor\n')
+        classes
+    }
+
+    private static Map<?, ?> annotationDefaults() {
+        def field = AbstractAnnotationMetadataBuilder.getDeclaredField('ANNOTATION_DEFAULTS')
+        field.accessible = true
+        (Map<?, ?>) field.get(null)
+    }
+}

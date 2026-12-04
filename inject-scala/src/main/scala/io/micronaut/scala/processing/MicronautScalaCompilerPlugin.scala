@@ -1173,8 +1173,12 @@ private object ScalaModelExtractor:
       owner.info.decls.toList.filter { member =>
         member.isClass && !hasFlag(member, Flags.Synthetic) && !(java && hasFlag(member, Flags.ModuleClass))
       }
+    // The classes of a static companion `object` too: their class files name the companion
+    // class as their outer class, so javac lists `Outer.Inner` among the members of `Outer`.
     val statics =
-      if java && symbol.companionModule != Symbols.NoSymbol then declaredClasses(symbol.companionModule.moduleClass)
+      if symbol.companionModule == Symbols.NoSymbol then Nil
+      else if java || isStaticObject(symbol.companionModule.moduleClass) then
+        declaredClasses(symbol.companionModule.moduleClass)
       else Nil
     (declaredClasses(symbol) ++ statics).map(className).distinct
 

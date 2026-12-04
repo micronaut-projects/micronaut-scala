@@ -25,6 +25,7 @@ import io.micronaut.inject.annotation.AbstractAnnotationMetadataBuilder;
 import io.micronaut.inject.annotation.MutableAnnotationMetadata;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.Element;
+import io.micronaut.inject.ast.ElementQuery;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadataFactory;
 import io.micronaut.inject.ast.beans.BeanElementBuilder;
 import io.micronaut.inject.processing.ProcessingException;
@@ -531,7 +532,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
                 continue;
             }
             try {
-                getClassElement(className).ifPresent(element -> classElements.put(className, element));
+                getClassElement(className).ifPresent(element -> addWithNestedTypes(element, classElements));
             } catch (RuntimeException | LinkageError e) {
                 // A class file the compiler cannot read is not a class of the package as far as
                 // the compilation can tell; javac skips what it cannot complete the same way.
@@ -540,6 +541,28 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         return classElements.values().stream()
             .filter(classElement -> includeAll || Arrays.stream(stereotypes).anyMatch(classElement::hasStereotype))
             .toArray(ClassElement[]::new);
+    }
+
+    /**
+     * A classpath class and, recursively, the classes nested in it, as
+     * {@code JavaVisitorContext.populateClassElements} lists the member types of every class of
+     * a package. A source class's nested classes are compiled here and listed with it already;
+     * read from the classpath, only the top-level name is in the listing.
+     *
+     * @param element The class
+     * @param classElements The classes listed so far, by name
+     */
+    private void addWithNestedTypes(ClassElement element, Map<String, ClassElement> classElements) {
+        if (classElements.putIfAbsent(element.getName(), element) != null) {
+            return;
+        }
+        addNestedTypes(element, classElements);
+    }
+
+    private void addNestedTypes(ClassElement element, Map<String, ClassElement> classElements) {
+        for (ClassElement nested : element.getEnclosedElements(ElementQuery.of(ClassElement.class))) {
+            addWithNestedTypes(nested, classElements);
+        }
     }
 
     /**
