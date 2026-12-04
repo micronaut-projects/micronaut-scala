@@ -1509,6 +1509,9 @@ private object ScalaModelExtractor:
    */
   private def sameType(left: ScalaTypeData, right: ScalaTypeData): Boolean =
     left.name() == right.name()
+      // `A` and `B` both erase to their bound, and are still two types.
+      && left.genericPlaceholder() == right.genericPlaceholder()
+      && java.util.Objects.equals(left.variableName(), right.variableName())
       && left.arrayDimensions() == right.arrayDimensions()
       && left.typeArguments().keySet() == right.typeArguments().keySet()
       && left.typeArguments().asScala.forall { (key, argument) => sameType(argument, right.typeArguments().get(key)) }

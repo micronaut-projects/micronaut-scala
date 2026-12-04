@@ -73,6 +73,21 @@ object Outer:
         packageQuery('nesting', [jar], null).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
     }
 
+    void 'a getter and a setter of two type variables erasing alike are not one property'() {
+        when:
+        def element = buildClassElement('pairs.Pair', '''
+package pairs
+
+class Pair[A, B]:
+  private var value: Any = null
+  def first: A = value.asInstanceOf[A]
+  def first_=(v: B): Unit = value = v
+''')
+
+        then: 'A and B both erase to Object, and are still not the same type'
+        !element.beanProperties.any { it.name == 'first' && !it.readOnly }
+    }
+
     private Set<String> packageQuery(String aPackage, List<Path> classpath, String source) {
         Set<String> found = null
         ScalaPipelineProbeVisitor.probing({ element, context ->
