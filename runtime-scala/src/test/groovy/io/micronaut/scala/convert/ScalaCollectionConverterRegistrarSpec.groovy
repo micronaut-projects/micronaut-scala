@@ -484,6 +484,22 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
             java.time.Duration.ofSeconds(5)
     }
 
+    @Unroll
+    void "a duration beyond what a Scala FiniteDuration holds is rejected: #source"() {
+        given: 'a FiniteDuration is at most 2^63-1 nanoseconds, about 292 years'
+        def context = ConversionContext.of(Argument.of(scala.concurrent.duration.Duration))
+
+        when:
+        def converted = conversionService.convert(source, scala.concurrent.duration.Duration, context)
+
+        then: 'declined, with the reason recorded, rather than thrown from the converter'
+        !converted.isPresent()
+        context.lastError.isPresent()
+
+        where:
+        source << [java.time.Duration.ofDays(Long.MAX_VALUE.intdiv(86400)), '200000d', '200000 days']
+    }
+
     void "a scala.concurrent.Future converts to a CompletionStage and back"() {
         given:
         def future = scala.concurrent.Future$.MODULE$.successful('done')

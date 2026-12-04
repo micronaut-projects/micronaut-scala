@@ -21,7 +21,6 @@ import io.micronaut.core.convert.MutableConversionService;
 import io.micronaut.core.convert.TypeConverter;
 import io.micronaut.core.convert.exceptions.ConversionErrorException;
 import io.micronaut.core.type.Argument;
-import org.jspecify.annotations.Nullable;
 import scala.concurrent.duration.Duration;
 import scala.concurrent.duration.FiniteDuration;
 import scala.jdk.javaapi.DurationConverters;
@@ -74,7 +73,7 @@ final class ScalaValueConverters {
 
         add(CharSequence.class, Duration.class, this::toScalaDuration);
         add(java.time.Duration.class, Duration.class,
-            (value, targetType, context) -> Optional.of(DurationConverters.toScala(value)));
+            (value, targetType, context) -> toScalaDuration(value, context));
         add(FiniteDuration.class, java.time.Duration.class,
             (value, targetType, context) -> Optional.of(DurationConverters.toJava(value)));
 
@@ -126,24 +125,33 @@ final class ScalaValueConverters {
     }
 
     private Optional<Duration> toScalaDuration(CharSequence value, Class<Duration> targetType, ConversionContext context) {
-        @Nullable Duration duration = convert(value, java.time.Duration.class, context)
-            .<Duration>map(DurationConverters::toScala)
-            .orElseGet(() -> parseScalaDuration(value.toString()));
-        if (duration == null || !targetType.isInstance(duration)) {
+        Optional<java.time.Duration> javaDuration = convert(value, java.time.Duration.class, context);
+        if (javaDuration.isPresent()) {
+            return toScalaDuration(javaDuration.get(), context);
+        }
+        // Scala's own notation -- 10 seconds, Inf -- which Core's converter does not read.
+        try {
+            return Optional.of(Duration.apply(value.toString()));
+        } catch (NumberFormatException e) {
+            return Optional.empty();
+        } catch (IllegalArgumentException e) {
+            // Read, but longer than a FiniteDuration can be.
+            context.reject(value, e);
             return Optional.empty();
         }
-        return Optional.of(duration);
     }
 
     /**
-     * Scala's own notation -- {@code 10 seconds}, {@code Inf} -- for what Core's
-     * {@code java.time.Duration} converter does not read.
+     * A {@code java.time.Duration} as a Scala one, which is rejected rather than thrown when it
+     * is longer than a {@code FiniteDuration} holds: 2<sup>63</sup>-1 nanoseconds, about 292
+     * years, where a {@code java.time.Duration} goes far beyond.
      */
-    private static @Nullable Duration parseScalaDuration(String text) {
+    private static Optional<Duration> toScalaDuration(java.time.Duration value, ConversionContext context) {
         try {
-            return Duration.apply(text);
-        } catch (NumberFormatException e) {
-            return null;
+            return Optional.of(DurationConverters.toScala(value));
+        } catch (IllegalArgumentException e) {
+            context.reject(value, e);
+            return Optional.empty();
         }
     }
 }
