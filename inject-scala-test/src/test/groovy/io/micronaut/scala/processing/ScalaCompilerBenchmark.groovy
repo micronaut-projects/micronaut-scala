@@ -72,11 +72,11 @@ class ScalaCompilerBenchmark extends Specification {
             List<Long> plugin = (1..iterations).collect { compile(files, work.resolve("plugin-$it"), true) }
             long retainedAfter = retainedHeapMb()
             long plainMedian = median(plain), pluginMedian = median(plugin)
-            report << String.format('%-10s %4d files  plain %6d ms  plugin %6d ms  overhead %+6d ms (%+.0f%%)%n',
+            report << String.format(Locale.ROOT, '%-10s %4d files  plain %6d ms  plugin %6d ms  overhead %+6d ms (%+.0f%%)%n',
                 name, files.size(), plainMedian, pluginMedian, pluginMedian - plainMedian,
                 100.0 * (pluginMedian - plainMedian) / plainMedian)
             report << "           plain runs  ${plain}\n           plugin runs ${plugin}\n"
-            report << String.format('           retained heap after GC: %d MB before the plugin runs, %d MB after %d of them (%+d MB)%n',
+            report << String.format(Locale.ROOT, '           retained heap after GC: %d MB before the plugin runs, %d MB after %d of them (%+d MB)%n',
                 retainedBefore, retainedAfter, iterations, retainedAfter - retainedBefore)
             System.err.println("benchmark: ${name} done")
         }
@@ -217,12 +217,12 @@ case class Record${i}(id: java.util.UUID, label: String, weight: Double, created
             }
         }
         def text = new StringBuilder()
-        text << String.format('Profile: %d samples, %d (%.0f%%) inside the plugin, %d without a stack trace%n',
+        text << String.format(Locale.ROOT, 'Profile: %d samples, %d (%.0f%%) inside the plugin, %d without a stack trace%n',
             samples, inPlugin, samples == 0 ? 0.0d : 100.0d * inPlugin / samples, withoutStack)
         text << "\nPlugin frames nearest the top of the stack (where the plugin's time is spent):\n"
-        selfTop.sort { -it.value }.take(top).each { frame, n -> text << String.format('  %5.1f%%  %s%n', 100.0 * n / Math.max(inPlugin, 1), frame) }
+        selfTop.sort { -it.value }.take(top).each { frame, n -> text << String.format(Locale.ROOT, '  %5.1f%%  %s%n', 100.0 * n / Math.max(inPlugin, 1), frame) }
         text << "\nPlugin frames by inclusive samples:\n"
-        inclusive.sort { -it.value }.take(top).each { frame, n -> text << String.format('  %5.1f%%  %s%n', 100.0 * n / Math.max(inPlugin, 1), frame) }
+        inclusive.sort { -it.value }.take(top).each { frame, n -> text << String.format(Locale.ROOT, '  %5.1f%%  %s%n', 100.0 * n / Math.max(inPlugin, 1), frame) }
         text.toString()
     }
 }
