@@ -1785,12 +1785,12 @@ private object ScalaModelExtractor:
    * when the companion object is static (top level, or nested in another object -- not inside
    * a class), the member is a public, concrete, non-constructor method that is not inherited
    * from `Object` and carries no expanded (private-mangled) name, no term member of the class
-   * shares its name, and `-Xno-forwarders` is not set.
+   * shares its name, and the class was compiled without `-Xno-forwarders` -- which, for a class
+   * from the classpath, its class file answers; see [[hasStaticForwarder]].
    */
   private def companionStaticCreators(symbol: Symbol)(using Context, AnnotationDefaults): List[ScalaMethodData] =
     val companion = symbol.companionModule
     if hasFlag(symbol, Flags.ModuleClass)
-      || summon[Context].settings.XnoForwarders.value
       || companion == Symbols.NoSymbol
       || !companion.is(Flags.Module)
       || !companion.isStatic then
@@ -1802,6 +1802,7 @@ private object ScalaModelExtractor:
       companion.moduleClass.info.decls.toList
         .filter(member => member.is(Flags.Method))
         .filter(member => forwardedCreator(member, conflicting))
+        .filter(member => hasStaticForwarder(symbol, methodName(member.name)))
         // Modelled like any other method read from its symbol: every parameter list, the type
         // parameters, and each parameter's own annotations and default. The reduced form this
         // once went through read only the first parameter list of a `MethodType`, so a creator

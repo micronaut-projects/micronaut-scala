@@ -143,6 +143,37 @@ class Holder
         []                  | ['-Xno-forwarders'] | true
     }
 
+    void 'a companion creator of a library is taken from the library, not from the consuming compilation'(List<String> libraryOptions, List<String> consumerOptions, String name) {
+        given: 'a library compiled on its own, with or without the static forwarder of its creator'
+        def library = ScalaCompiler.compileToDirectory([ScalaCompiler.SourceFile.scala('xcreator.Widget', '''
+package xcreator
+
+class Widget(val name: String)
+
+object Widget:
+  @io.micronaut.core.annotation.Creator
+  def of(name: String): Widget = Widget(name + "-created")
+''')], libraryOptions)
+
+        when: 'another compilation, with the opposite setting, introspects its class'
+        def loader = ScalaCompiler.compile([ScalaCompiler.SourceFile.scala('xcreatorapp.Holder', '''
+package xcreatorapp
+
+@io.micronaut.core.annotation.Introspected(classes = Array(classOf[xcreator.Widget]))
+class Holder
+''')], consumerOptions, [library], { ClassElement element -> } as Consumer<ClassElement>).classLoader()
+        def introspection = BeanIntrospector.forClassLoader(loader).getIntrospection(loader.loadClass('xcreator.Widget'))
+
+        then: '''the creator is called exactly when the library has its forwarder; otherwise the
+                 constructor, rather than a static method the class does not have'''
+        introspection.instantiate('w').name() == name
+
+        where:
+        libraryOptions      | consumerOptions     | name
+        ['-Xno-forwarders'] | []                  | 'w'
+        []                  | ['-Xno-forwarders'] | 'w-created'
+    }
+
     void 'an enum whose companion defines a parser of its own is not an enumeration'() {
         when:
         def element = buildClassElement('ops.Op', '''
