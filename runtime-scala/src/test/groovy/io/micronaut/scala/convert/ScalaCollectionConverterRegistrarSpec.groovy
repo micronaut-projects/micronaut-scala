@@ -274,6 +274,15 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
 
         and:
         unbuildable == declined
+
+        and: '''each of the rest is registered by a direct reference to its companion, so finding
+                it needs no reflection -- which a native image has no metadata for. The exception
+                is a type newer than the Scala 2.13 library the LTS variant compiles against,
+                which is found reflectively and listed in the native-image reflection metadata'''
+        def newerThanLts = ['scala.collection.immutable.LazyListIterable'] as Set
+        collections.findAll {
+            !(it.name in declined) && !(it.name in newerThanLts) && !ScalaCollectionFactory.KNOWN_COMPANIONS.containsKey(it)
+        }*.name == []
     }
 
     void "a target that is not a Scala collection type is declined rather than mis-produced"() {

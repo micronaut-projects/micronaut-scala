@@ -47,10 +47,11 @@ import java.util.function.Supplier;
  * then hands back as the requested type, and which fails with a {@code ClassCastException}
  * where it is used.</p>
  *
- * <p>The common companions are referenced directly, so they need no reflection; any other is
- * found through its {@code MODULE$} field. A sorted collection is built with the elements'
- * natural ordering, which is what an author who declares one without saying otherwise gets
- * from Scala too.</p>
+ * <p>The standard library's companions are referenced directly, so finding them needs no
+ * reflection -- which a native image would need metadata for. Only a collection of an
+ * application's own is found through its {@code MODULE$} field. A sorted collection is built
+ * with the elements' natural ordering, which is what an author who declares one without saying
+ * otherwise gets from Scala too.</p>
  *
  * <p>Every standard companion shape is covered: {@code IterableFactory} (with its
  * {@code SeqFactory} and strict-optimized refinements), {@code SortedIterableFactory},
@@ -203,6 +204,7 @@ public final class ScalaCollectionFactory {
         }
     }
 
+    @SuppressWarnings("deprecation") // Stream, mutable.ListMap and OpenHashMap are deprecated, not gone
     private static Map<Class<?>, Object> knownCompanions() {
         Map<Class<?>, Object> companions = new HashMap<>();
         companions.put(scala.collection.Iterable.class, scala.collection.Iterable$.MODULE$);
@@ -214,6 +216,9 @@ public final class ScalaCollectionFactory {
         companions.put(scala.collection.Map.class, scala.collection.Map$.MODULE$);
         companions.put(scala.collection.SeqMap.class, scala.collection.SeqMap$.MODULE$);
         companions.put(scala.collection.SortedMap.class, scala.collection.SortedMap$.MODULE$);
+        companions.put(scala.collection.View.class, scala.collection.View$.MODULE$);
+        companions.put(scala.collection.MapView.class, scala.collection.MapView$.MODULE$);
+        companions.put(scala.collection.concurrent.TrieMap.class, scala.collection.concurrent.TrieMap$.MODULE$);
 
         companions.put(scala.collection.immutable.Iterable.class, scala.collection.immutable.Iterable$.MODULE$);
         companions.put(scala.collection.immutable.Seq.class, scala.collection.immutable.Seq$.MODULE$);
@@ -236,6 +241,9 @@ public final class ScalaCollectionFactory {
         companions.put(scala.collection.immutable.SeqMap.class, scala.collection.immutable.SeqMap$.MODULE$);
         companions.put(scala.collection.immutable.SortedMap.class, scala.collection.immutable.SortedMap$.MODULE$);
         companions.put(scala.collection.immutable.TreeMap.class, scala.collection.immutable.TreeMap$.MODULE$);
+        companions.put(scala.collection.immutable.TreeSeqMap.class, scala.collection.immutable.TreeSeqMap$.MODULE$);
+        companions.put(scala.collection.immutable.WrappedString.class, scala.collection.immutable.WrappedString$.MODULE$);
+        companions.put(scala.collection.immutable.Stream.class, scala.collection.immutable.Stream$.MODULE$);
 
         companions.put(scala.collection.mutable.Iterable.class, scala.collection.mutable.Iterable$.MODULE$);
         companions.put(scala.collection.mutable.Seq.class, scala.collection.mutable.Seq$.MODULE$);
@@ -258,6 +266,13 @@ public final class ScalaCollectionFactory {
         companions.put(scala.collection.mutable.SeqMap.class, scala.collection.mutable.SeqMap$.MODULE$);
         companions.put(scala.collection.mutable.SortedMap.class, scala.collection.mutable.SortedMap$.MODULE$);
         companions.put(scala.collection.mutable.TreeMap.class, scala.collection.mutable.TreeMap$.MODULE$);
+        companions.put(scala.collection.mutable.ArraySeq.class, scala.collection.mutable.ArraySeq$.MODULE$);
+        companions.put(scala.collection.mutable.UnrolledBuffer.class, scala.collection.mutable.UnrolledBuffer$.MODULE$);
+        companions.put(scala.collection.mutable.PriorityQueue.class, scala.collection.mutable.PriorityQueue$.MODULE$);
+        companions.put(scala.collection.mutable.WeakHashMap.class, scala.collection.mutable.WeakHashMap$.MODULE$);
+        companions.put(scala.collection.mutable.CollisionProofHashMap.class, scala.collection.mutable.CollisionProofHashMap$.MODULE$);
+        companions.put(scala.collection.mutable.ListMap.class, scala.collection.mutable.ListMap$.MODULE$);
+        companions.put(scala.collection.mutable.OpenHashMap.class, scala.collection.mutable.OpenHashMap$.MODULE$);
         return companions;
     }
 }

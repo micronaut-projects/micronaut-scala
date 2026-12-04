@@ -1,0 +1,10 @@
+[
+  {
+    "name": "scala.collection.immutable.LazyListIterable$",
+    "fields": [
+      {
+        "name": "MODULE$"
+      }
+    ]
+  }
+]
