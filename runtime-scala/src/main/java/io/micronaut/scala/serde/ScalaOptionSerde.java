@@ -62,7 +62,8 @@ public final class ScalaOptionSerde<T> implements
             @Override
             public void serialize(Encoder encoder, EncoderContext encoderContext,
                                   Argument<? extends Option<T>> optionType, Option<T> value) throws IOException {
-                if (value == null || value.isEmpty() || value.get() == null) {
+                // Serde writes a null Option itself and never hands one to a serializer.
+                if (value.isEmpty() || value.get() == null) {
                     // Some(null) is a value Scala allows; the content serializer is not asked to
                     // write a null, so it is written here.
                     encoder.encodeNull();

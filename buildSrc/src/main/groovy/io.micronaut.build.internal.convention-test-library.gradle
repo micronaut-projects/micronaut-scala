@@ -2,13 +2,11 @@ plugins {
     id "io.micronaut.build.internal.convention-base"
 }
 
-afterEvaluate {
-    tasks.withType(Test).configureEach {
-        jacoco {
-            enabled = false
-        }
-    }
-}
+// Coverage stays on for the example suites. They are where runtime-scala's serde and conversion
+// support runs against real Scala types -- enums, case classes, every collection -- which its
+// own Groovy tests cannot declare, so with the agent off that code was reported as untested.
+// (The switch-off came over with this convention from Core, whose test suites exercise nothing
+// another module's report needs.)
 
 dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)

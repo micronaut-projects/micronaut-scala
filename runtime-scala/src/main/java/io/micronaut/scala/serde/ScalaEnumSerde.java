@@ -120,9 +120,11 @@ public final class ScalaEnumSerde<E extends scala.reflect.Enum> implements
                                                                      boolean caseInsensitive,
                                                                      boolean unknownAsNull) implements Deserializer<E> {
 
+        // Null only when READ_UNKNOWN_ENUM_VALUES_AS_NULL asks for it, as Serde's own enum
+        // deserializer does; declared, so the contract this departs from is visible.
         @Override
-        @SuppressWarnings({"unchecked", "NullAway"}) // null only when the configuration asks for it
-        public E deserialize(Decoder decoder, DecoderContext decoderContext, Argument<? super E> enumType)
+        @SuppressWarnings({"unchecked", "NullAway"})
+        public @Nullable E deserialize(Decoder decoder, DecoderContext decoderContext, Argument<? super E> enumType)
             throws IOException {
             String name = decoder.decodeString();
             scala.reflect.Enum value = caseInsensitive ? constants.byNameIgnoringCase(name) : constants.byName(name);

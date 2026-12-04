@@ -228,36 +228,55 @@ public final class ScalaCollectionConverterRegistrar implements TypeConverterReg
             Builder<Object, Object> builder = factory.newBuilder();
             builder.sizeHint(source.size());
             try {
-                if (factory.isMap()) {
-                    Argument<?>[] typeParameters = context.getTypeParameters();
-                    Argument<?> keyType = typeParameters.length > 0 ? typeParameters[0] : null;
-                    Argument<?> valueType = typeParameters.length > 1 ? typeParameters[1] : null;
-                    for (Object element : source) {
-                        if (!(element instanceof Tuple2<?, ?> entry)) {
-                            return Optional.empty();
-                        }
-                        if (!addEntry(builder, entry._1(), entry._2(), keyType, valueType, context)) {
-                            return Optional.empty();
-                        }
-                    }
-                } else {
-                    Class<?> fixedElementType = factory.getFixedElementType();
-                    Argument<?> elementType = context.getFirstTypeVariable()
-                        .orElse(fixedElementType == null ? null : Argument.of(fixedElementType));
-                    for (Object element : source) {
-                        Optional<Optional<Object>> converted = convertValue(element, elementType, context);
-                        if (converted.isEmpty()) {
-                            return Optional.empty();
-                        }
-                        builder.addOne(converted.get().orElse(null));
-                    }
-                }
-                return checked(builder.result(), targetType);
+                boolean added = factory.isMap()
+                    ? addEntries(builder, source, context)
+                    : addElements(builder, source, factory.getFixedElementType(), context);
+                return added ? checked(builder.result(), targetType) : Optional.empty();
             } catch (ClassCastException e) {
                 // A sorted target was given elements with no natural ordering.
                 context.reject(source, e);
                 return Optional.empty();
             }
+        }
+
+        /**
+         * Adds the pairs of a source collection to a map builder, converting each key and value.
+         *
+         * @return Whether every element was a pair whose key and value converted
+         */
+        private boolean addEntries(Builder<Object, Object> builder, Collection<?> source, ConversionContext context) {
+            Argument<?>[] typeParameters = context.getTypeParameters();
+            Argument<?> keyType = typeParameters.length > 0 ? typeParameters[0] : null;
+            Argument<?> valueType = typeParameters.length > 1 ? typeParameters[1] : null;
+            for (Object element : source) {
+                if (!(element instanceof Tuple2<?, ?> entry)
+                    || !addEntry(builder, entry._1(), entry._2(), keyType, valueType, context)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Adds the elements of a source collection to a builder, converting each to the declared
+         * element type, or to the one element type the companion builds when none is declared.
+         *
+         * @return Whether every element converted
+         */
+        private boolean addElements(Builder<Object, Object> builder,
+                                    Collection<?> source,
+                                    @Nullable Class<?> fixedElementType,
+                                    ConversionContext context) {
+            Argument<?> elementType = context.getFirstTypeVariable()
+                .orElse(fixedElementType == null ? null : Argument.of(fixedElementType));
+            for (Object element : source) {
+                Optional<Optional<Object>> converted = convertValue(element, elementType, context);
+                if (converted.isEmpty()) {
+                    return false;
+                }
+                builder.addOne(converted.get().orElse(null));
+            }
+            return true;
         }
 
         private Optional<scala.collection.Iterable> toScalaMap(Map<?, ?> map, Class<?> targetType, ConversionContext context) {

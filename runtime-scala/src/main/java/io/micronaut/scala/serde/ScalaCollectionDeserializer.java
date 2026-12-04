@@ -81,91 +81,120 @@ public final class ScalaCollectionDeserializer<C extends Iterable<?>> implements
         // A Scala Map is an Iterable of pairs, so it arrives here too -- but a map is a JSON
         // object, not a list of two-element arrays, for the same reason java.util.Map is.
         boolean map = factory.isMap();
-        Class<?> fixedElementType = factory.getFixedElementType();
-        @SuppressWarnings("unchecked")
-        Argument<Object> componentType = fixedElementType != null && type.getTypeParameters().length == 0
-            ? (Argument<Object>) Argument.of(fixedElementType)
-            : componentType(type, map ? 1 : 0);
+        Argument<Object> componentType = map ? componentType(type, 1) : elementType(factory, type);
         Argument<Object> keyType = map ? componentType(type, 0) : Argument.OBJECT_ARGUMENT;
         @SuppressWarnings("unchecked")
         Deserializer<Object> componentDeserializer = (Deserializer<Object>) context.findDeserializer(componentType)
             .createSpecific(context, componentType);
-        return new Deserializer<>() {
+        return new CollectionDeserializer<>(factory, map, componentType, keyType, componentDeserializer, conversionService);
+    }
 
-            @Override
-            @SuppressWarnings("unchecked")
-            public C deserialize(Decoder decoder, DecoderContext decoderContext, Argument<? super C> declared)
-                throws IOException {
-                Builder<Object, Object> builder = factory.newBuilder();
-                if (map) {
-                    decodeEntries(decoder, decoderContext, declared, builder);
-                } else {
-                    decodeElements(decoder, decoderContext, declared, builder);
-                }
-                try {
-                    return (C) builder.result();
-                } catch (ClassCastException e) {
-                    // A sorted collection of elements with no natural ordering.
-                    throw new SerdeException("Cannot build [" + declared.getType().getName() + "]: " + e.getMessage(), e);
-                }
-            }
+    /**
+     * A collection's element type: the declared type argument, or the one element type a
+     * companion such as {@code BitSet}'s builds when the declared type has none.
+     */
+    @SuppressWarnings("unchecked")
+    private static Argument<Object> elementType(ScalaCollectionFactory factory, Argument<?> type) {
+        Class<?> fixedElementType = factory.getFixedElementType();
+        if (fixedElementType != null && type.getTypeParameters().length == 0) {
+            return (Argument<Object>) Argument.of(fixedElementType);
+        }
+        return componentType(type, 0);
+    }
 
-            @Override
-            public @Nullable C deserializeNullable(Decoder decoder, DecoderContext decoderContext,
-                                                   Argument<? super C> declared) throws IOException {
-                if (decoder.decodeNull()) {
-                    return null;
-                }
-                return deserialize(decoder, decoderContext, declared);
-            }
+    /**
+     * Reads one declared collection type: a JSON array into a collection, or a JSON object into
+     * a map, through a builder from the declared type's companion.
+     *
+     * @param factory The companion factory of the declared type
+     * @param map Whether the declared type is a map
+     * @param componentType The element type, or a map's value type
+     * @param keyType A map's key type
+     * @param componentDeserializer Reads an element or a map value
+     * @param conversionService Converts a map key from the field name
+     * @param <C> The declared collection type
+     */
+    private record CollectionDeserializer<C extends Iterable<?>>(ScalaCollectionFactory factory,
+                                                                boolean map,
+                                                                Argument<Object> componentType,
+                                                                Argument<Object> keyType,
+                                                                Deserializer<Object> componentDeserializer,
+                                                                ConversionService conversionService)
+        implements Deserializer<C> {
 
-            private void decodeElements(Decoder decoder, DecoderContext decoderContext,
-                                        Argument<? super C> declared, Builder<Object, Object> builder) throws IOException {
-                Decoder array = decoder.decodeArray(declared);
-                int index = 0;
-                try {
-                    while (array.hasNextArrayValue()) {
-                        // A null element is a value Scala allows, and the element deserializer
-                        // decides what it is: null for most, None for an Option.
-                        builder.addOne(componentDeserializer.deserializeNullable(array, decoderContext, componentType));
-                        index++;
-                    }
-                } catch (SerdeException e) {
-                    e.getPath().add(ReferencePath.ofCollection(declared.getType(), declared, index));
-                    throw e;
-                }
-                array.finishStructure();
+        @Override
+        @SuppressWarnings("unchecked")
+        public C deserialize(Decoder decoder, DecoderContext decoderContext, Argument<? super C> declared)
+            throws IOException {
+            Builder<Object, Object> builder = factory.newBuilder();
+            if (map) {
+                decodeEntries(decoder, decoderContext, declared, builder);
+            } else {
+                decodeElements(decoder, decoderContext, declared, builder);
             }
+            try {
+                return (C) builder.result();
+            } catch (ClassCastException e) {
+                // A sorted collection of elements with no natural ordering.
+                throw new SerdeException("Cannot build [" + declared.getType().getName() + "]: " + e.getMessage(), e);
+            }
+        }
 
-            private void decodeEntries(Decoder decoder, DecoderContext decoderContext,
-                                       Argument<? super C> declared, Builder<Object, Object> builder) throws IOException {
-                Decoder object = decoder.decodeObject(declared);
-                String key = null;
-                try {
-                    while ((key = object.decodeKey()) != null) {
-                        Object convertedKey = convertKey(key);
-                        Object value = componentDeserializer.deserializeNullable(object, decoderContext, componentType);
-                        builder.addOne(new Tuple2<>(convertedKey, value));
-                    }
-                } catch (SerdeException e) {
-                    e.getPath().add(ReferencePath.ofMap(declared.getType(), declared, key == null ? "<null>" : key));
-                    throw e;
-                }
-                object.finishStructure();
+        @Override
+        public @Nullable C deserializeNullable(Decoder decoder, DecoderContext decoderContext,
+                                               Argument<? super C> declared) throws IOException {
+            if (decoder.decodeNull()) {
+                return null;
             }
+            return deserialize(decoder, decoderContext, declared);
+        }
 
-            private Object convertKey(String key) throws SerdeException {
-                if (keyType.isInstance(key)) {
-                    return key;
+        private void decodeElements(Decoder decoder, DecoderContext decoderContext,
+                                    Argument<? super C> declared, Builder<Object, Object> builder) throws IOException {
+            Decoder array = decoder.decodeArray(declared);
+            int index = 0;
+            try {
+                while (array.hasNextArrayValue()) {
+                    // A null element is a value Scala allows, and the element deserializer
+                    // decides what it is: null for most, None for an Option.
+                    builder.addOne(componentDeserializer.deserializeNullable(array, decoderContext, componentType));
+                    index++;
                 }
-                try {
-                    return conversionService.convertRequired(key, keyType);
-                } catch (ConversionErrorException | IllegalArgumentException e) {
-                    throw new SerdeException("Error converting Map key [" + key + "] to target type ["
-                        + keyType + "]: " + e.getMessage(), e);
-                }
+            } catch (SerdeException e) {
+                e.getPath().add(ReferencePath.ofCollection(declared.getType(), declared, index));
+                throw e;
             }
-        };
+            array.finishStructure();
+        }
+
+        private void decodeEntries(Decoder decoder, DecoderContext decoderContext,
+                                   Argument<? super C> declared, Builder<Object, Object> builder) throws IOException {
+            Decoder object = decoder.decodeObject(declared);
+            String key = null;
+            try {
+                while ((key = object.decodeKey()) != null) {
+                    Object convertedKey = convertKey(key);
+                    Object value = componentDeserializer.deserializeNullable(object, decoderContext, componentType);
+                    builder.addOne(new Tuple2<>(convertedKey, value));
+                }
+            } catch (SerdeException e) {
+                e.getPath().add(ReferencePath.ofMap(declared.getType(), declared, key == null ? "<null>" : key));
+                throw e;
+            }
+            object.finishStructure();
+        }
+
+        private Object convertKey(String key) throws SerdeException {
+            if (keyType.isInstance(key)) {
+                return key;
+            }
+            try {
+                return conversionService.convertRequired(key, keyType);
+            } catch (ConversionErrorException | IllegalArgumentException e) {
+                throw new SerdeException("Error converting Map key [" + key + "] to target type ["
+                    + keyType + "]: " + e.getMessage(), e);
+            }
+        }
     }
 
     /**
