@@ -359,8 +359,13 @@ public final class ScalaProcessingEngine {
                 } finally {
                     // Always, even if generation threw. Service descriptors are written here, and a
                     // definition on disk without its descriptor is a bean the runtime cannot see.
-                    context.finish();
-                    BeanDefinitionWriter.finish();
+                    try {
+                        context.finish();
+                    } finally {
+                        // Even if writing them threw: close() leaves this to here once the
+                        // definitions were processed, so nothing else would clear core's caches.
+                        BeanDefinitionWriter.finish();
+                    }
                 }
             });
         }

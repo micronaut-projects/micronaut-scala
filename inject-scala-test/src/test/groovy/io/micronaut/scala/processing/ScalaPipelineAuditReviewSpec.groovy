@@ -138,6 +138,60 @@ object Op:
         !element.isEnum()
     }
 
+    void "core's static state is cleared even when writing the service descriptors fails"() {
+        given: 'an output directory where the service descriptors cannot be written'
+        AbstractAnnotationMetadataBuilder.clearCaches()
+        def work = Files.createTempDirectory('finish-failure')
+        def output = Files.createDirectories(work.resolve('classes'))
+        Files.createDirectories(output.resolve('META-INF'))
+        Files.writeString(output.resolve('META-INF/services'), 'not a directory')
+        def source = work.resolve('Probe.scala')
+        Files.writeString(source, '''
+package finishing
+
+@io.micronaut.core.annotation.Introspected
+@jakarta.inject.Singleton
+class Probe(val name: String)
+''')
+        def arguments = [
+            '-classpath', System.getProperty('micronaut.scala.test.classpath'),
+            '-d', output.toString(),
+            '-Xplugin:' + System.getProperty('micronaut.scala.plugin.jar'),
+            source.toString()
+        ] as String[]
+
+        when:
+        Integer sizeDuringCompilation = null
+        List<String> problems = []
+        ScalaPipelineProbeVisitor.probing({ element, context ->
+            if (element.name == 'finishing.Probe') {
+                sizeDuringCompilation = annotationDefaults().size()
+                context.visitServiceDescriptor('review.Service', 'review.Impl')
+            }
+        }, {
+            try {
+                def reporter = Main.process(arguments)
+                def errors = reporter.allErrors().iterator()
+                while (errors.hasNext()) {
+                    problems << errors.next().message()
+                }
+            } catch (Throwable e) {
+                problems << String.valueOf(e)
+            }
+        })
+
+        then: 'the compilation used the cache, and failed writing the service files when the context finished'
+        sizeDuringCompilation > 0
+        problems.any { it.contains('service definition files') }
+
+        and: '''BeanDefinitionWriter.finish ran although the finish before it threw: nothing
+                 else would have cleared it for the next compilation in the JVM'''
+        annotationDefaults().isEmpty()
+
+        cleanup:
+        work.toFile().deleteDir()
+    }
+
     private Set<String> packageQuery(String aPackage, List<Path> classpath, String source) {
         Set<String> found = null
         ScalaPipelineProbeVisitor.probing({ element, context ->
