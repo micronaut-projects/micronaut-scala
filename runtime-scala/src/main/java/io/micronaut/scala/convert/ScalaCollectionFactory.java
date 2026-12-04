@@ -55,10 +55,10 @@ import java.util.function.Supplier;
  * <p>Every standard companion shape is covered: {@code IterableFactory} (with its
  * {@code SeqFactory} and strict-optimized refinements), {@code SortedIterableFactory},
  * {@code EvidenceIterableFactory} (the {@code ClassTag} ones behind {@code ArraySeq}),
- * {@code SpecificIterableFactory} (the {@code BitSet}s, {@code WrappedString}),
- * {@code MapFactory} and {@code SortedMapFactory}. A type whose companion is none of these --
- * {@code IntMap}, {@code LongMap}, a {@code Range}, a view -- or whose companion builds some
- * other type has no factory here.</p>
+ * {@code SpecificIterableFactory} ({@code WrappedString}), {@code MapFactory} and
+ * {@code SortedMapFactory}. A type whose companion is none of these -- {@code IntMap},
+ * {@code LongMap}, a {@code Range}, a view -- or whose companion builds some other type has no
+ * factory here, and neither has a {@code BitSet}.</p>
  */
 @Internal
 public final class ScalaCollectionFactory {
@@ -91,7 +91,8 @@ public final class ScalaCollectionFactory {
 
     /**
      * The element type the collection fixes, for one whose companion builds a single element
-     * type -- a {@code BitSet} holds {@code Int}s -- and so has no type argument that says it.
+     * type -- a {@code WrappedString} holds {@code Char}s -- and so has no type argument that
+     * says it.
      *
      * @return The element type, or {@code null} when the declared type arguments say it
      */
@@ -135,7 +136,10 @@ public final class ScalaCollectionFactory {
     }
 
     private static @Nullable ScalaCollectionFactory resolve(Class<?> type) {
-        if (!scala.collection.Iterable.class.isAssignableFrom(type)) {
+        if (!scala.collection.Iterable.class.isAssignableFrom(type)
+            // A BitSet's element values size its storage, so it is not built from values that
+            // arrive from outside.
+            || scala.collection.BitSet.class.isAssignableFrom(type)) {
             return null;
         }
         Object companion = KNOWN_COMPANIONS.get(type);
@@ -179,17 +183,11 @@ public final class ScalaCollectionFactory {
     }
 
     /**
-     * The element type a collection fixes rather than declares: what a {@code BitSet} or a
-     * {@code WrappedString} holds, which no type argument says.
+     * The element type a collection fixes rather than declares: what a {@code WrappedString}
+     * holds, which no type argument says.
      */
     private static @Nullable Class<?> fixedElementType(Class<?> type) {
-        if (scala.collection.BitSet.class.isAssignableFrom(type)) {
-            return Integer.class;
-        }
-        if (scala.collection.immutable.WrappedString.class.isAssignableFrom(type)) {
-            return Character.class;
-        }
-        return null;
+        return scala.collection.immutable.WrappedString.class.isAssignableFrom(type) ? Character.class : null;
     }
 
     private static @Nullable Object companionOf(Class<?> type) {

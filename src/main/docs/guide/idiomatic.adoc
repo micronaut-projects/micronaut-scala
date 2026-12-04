@@ -24,9 +24,11 @@ absent. Here, `host` defaults to `localhost`; `server.host` overrides it.
 `Option[String]`:: An optional property binds to `None` when absent.
 `List[String]`:: A list-valued property binds to a Scala list, with element
 conversion. Any Scala collection or map type built by a standard companion
-factory can be declared, including concrete ones such as `ArrayBuffer`, `TreeSet`
-or `BitSet`, and the value is built as that type. `IntMap`, `LongMap`, ranges,
-views and `StringBuilder` have no such factory and cannot be bound.
+factory can be declared, including concrete ones such as `ArrayBuffer` or
+`TreeSet`, and the value is built as that type. `IntMap`, `LongMap`, ranges,
+views and `StringBuilder` have no such factory, and a `BitSet` is not built from
+configuration because its element values size its storage; none of these can be
+bound unless the application registers a converter that produces it.
 `case`:: Generated equality and `toString` methods help when comparing
 configuration values in tests or inspecting them while debugging.
 

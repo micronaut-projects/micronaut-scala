@@ -206,8 +206,8 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
 
     @Unroll
     void "#target.name, whose companion builds one element type only, converts with that element type"() {
-        when: '''a BitSet or WrappedString companion is a SpecificIterableFactory: it declares no
-                 type parameter to convert the elements to, because its element type is fixed'''
+        when: '''a WrappedString companion is a SpecificIterableFactory: it declares no type
+                 parameter to convert the elements to, because its element type is fixed'''
         def converted = conversionService.convert(source, target)
 
         then:
@@ -217,10 +217,17 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
 
         where:
         target                                    | source     | expected
-        scala.collection.BitSet                   | ['3', '1'] | scala.collection.immutable.BitSet$.MODULE$.fromSpecific(CollectionConverters.asScala([1, 3]))
-        scala.collection.immutable.BitSet         | ['3', '1'] | scala.collection.immutable.BitSet$.MODULE$.fromSpecific(CollectionConverters.asScala([1, 3]))
-        scala.collection.mutable.BitSet           | ['3', '1'] | scala.collection.mutable.BitSet$.MODULE$.fromSpecific(CollectionConverters.asScala([1, 3]))
         scala.collection.immutable.WrappedString  | ['h', 'i'] | new scala.collection.immutable.WrappedString('hi')
+    }
+
+    @Unroll
+    void "#target.name is not built from converted values"() {
+        expect: 'its element values size its storage, so it is declined as a target'
+        ScalaCollectionFactory.forType(target) == null
+        !conversionService.convert(['3', '1'], target).isPresent()
+
+        where:
+        target << [scala.collection.BitSet, scala.collection.immutable.BitSet, scala.collection.mutable.BitSet]
     }
 
     void "every collection with a standard companion factory can be built, and the rest are known"() {
@@ -228,7 +235,8 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
                   Those listed here have no standard factory to build them from elements: the
                   integer-keyed maps fix their key type outside the type parameters, a range is
                   defined by its bounds rather than by its elements, a view is a lazy window on
-                  another collection, and a StringBuilder is a string being built'''
+                  another collection, a StringBuilder is a string being built, and a BitSet's
+                  element values size its storage'''
         def declined = [
             'scala.collection.IndexedSeqView',
             'scala.collection.SeqView',
@@ -239,6 +247,9 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
             'scala.collection.immutable.LongMap',
             'scala.collection.immutable.NumericRange',
             'scala.collection.immutable.Range',
+            'scala.collection.BitSet',
+            'scala.collection.immutable.BitSet',
+            'scala.collection.mutable.BitSet',
             'scala.collection.mutable.AnyRefMap',
             'scala.collection.mutable.LongMap',
         ] as Set
