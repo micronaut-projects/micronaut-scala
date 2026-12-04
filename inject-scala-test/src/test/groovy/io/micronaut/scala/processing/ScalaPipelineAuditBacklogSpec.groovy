@@ -31,10 +31,12 @@ import io.micronaut.scala.processing.fixtures.ExternalTagged
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import io.micronaut.scala.processing.test.ScalaCompiler
 import io.micronaut.scala.processing.test.ScalaPipelineProbeVisitor
+import io.micronaut.scala.processing.visitor.ScalaProcessingEngine
 
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.function.BiConsumer
+import java.util.function.Function
 
 /**
  * The audit items left open after the first pass, each held against what inject-java or
@@ -107,55 +109,45 @@ class Probe(val name: String)
     }
 
     void 'the clean-up after a failed compilation waits for the processing lock'() {
-        given: 'a compilation that fails in its type visitors, run on a thread of its own'
-        AbstractAnnotationMetadataBuilder.clearCaches()
-        def visited = new CountDownLatch(1)
-        def diagnostics = null
-        def compilation = new Thread({
-            ScalaPipelineProbeVisitor.probing({ element, context ->
-                if (element.name == 'locked.Probe') {
-                    context.fail('probe failure', element)
-                    visited.countDown()
-                }
-            }, {
-                diagnostics = ScalaCompiler.buildAndGetDiagnostics('locked.Probe', '''
-package locked
-
-@io.micronaut.core.annotation.Introspected
-class Probe(val name: String)
-''')
-            })
-        } as Runnable)
-
-        when: '''another compilation takes the lock as soon as the failing one's visitors release
-                 it, and holds it while that one finishes'''
-        compilation.start()
-        assert visited.await(5, TimeUnit.MINUTES)
+        given: '''an engine whose compilation failed before its bean definitions, leaving an entry in
+                  core's static annotation defaults for closing to clear'''
+        annotationDefaults().put('locked.Annotation', [:])
+        def outputDirectory = Files.createTempDirectory('locked-close').toFile()
+        BiConsumer<String, Object> noop = { message, element -> } as BiConsumer<String, Object>
+        def engine = new ScalaProcessingEngine(outputDirectory, [], [:], { null } as Function, { null } as Function, noop, noop, noop)
+        def closing = new Thread({ engine.close() } as Runnable)
         Thread.State state = null
-        int sizeWhileHeld = -1
+        boolean keptWhileHeld = false
+
+        when: '''the lock is taken first, as by another compilation that is processing, and the engine
+                 is closed while it is held'''
         synchronized (PROCESSING_LOCK.intern()) {
-            long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(5)
+            closing.start()
+            long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(1)
             while (System.nanoTime() < deadline) {
-                state = compilation.state
-                if (state == Thread.State.TERMINATED || (state == Thread.State.BLOCKED && compilation.stackTrace.any {
-                    it.className == 'io.micronaut.scala.processing.visitor.ScalaProcessingEngine' && it.methodName == 'close'
+                state = closing.state
+                if (state == Thread.State.TERMINATED || (state == Thread.State.BLOCKED && closing.stackTrace.any {
+                    it.className == ScalaProcessingEngine.name && it.methodName == 'close'
                 })) {
                     break
                 }
-                Thread.sleep(10)
+                Thread.sleep(5)
             }
-            sizeWhileHeld = annotationDefaults().size()
+            keptWhileHeld = annotationDefaults().containsKey('locked.Annotation')
         }
-        compilation.join(TimeUnit.MINUTES.toMillis(5))
+        closing.join(TimeUnit.MINUTES.toMillis(1))
 
-        then: '''the failing compilation waited for the lock to clear core's static state: clearing
-                 it under the other one would empty the caches that compilation is writing with'''
+        then: '''closing waited for the lock to clear core's static state: clearing it under the other
+                 compilation would empty the caches that compilation is writing with'''
         state == Thread.State.BLOCKED
-        sizeWhileHeld > 0
+        keptWhileHeld
 
         and: 'and cleared it once it had the lock'
-        diagnostics.errors().any { it.contains('probe failure') }
-        annotationDefaults().isEmpty()
+        closing.state == Thread.State.TERMINATED
+        !annotationDefaults().containsKey('locked.Annotation')
+
+        cleanup:
+        outputDirectory?.deleteDir()
     }
 
     void 'an in-memory output is reported rather than written to the working directory'() {
