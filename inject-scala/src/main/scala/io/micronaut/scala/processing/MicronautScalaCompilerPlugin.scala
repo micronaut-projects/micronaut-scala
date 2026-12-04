@@ -65,6 +65,7 @@ import io.micronaut.scala.processing.visitor.ScalaClassData
 import io.micronaut.scala.processing.visitor.ScalaFieldData
 import io.micronaut.scala.processing.visitor.ScalaMethodData
 import io.micronaut.scala.processing.visitor.ScalaParameterData
+import io.micronaut.scala.processing.visitor.ScalaModuleInstance
 import io.micronaut.scala.processing.visitor.ScalaProcessingEngine
 import io.micronaut.scala.processing.visitor.ScalaPropertyData
 import io.micronaut.scala.processing.visitor.ScalaTypeData
@@ -811,7 +812,8 @@ private object ScalaModelExtractor:
    * its native type, and an identity that was not one put every error about an `object` bean's
    * instance at no position at all.
    */
-  private final case class ModuleInstance(module: Symbol) extends SrcPos:
+  private final case class ModuleInstance(module: Symbol, executableMethodsOnly: Boolean)
+      extends SrcPos, ScalaModuleInstance:
     def sourcePos(using Context): SourcePosition = module.sourcePos
     def span: Span = module.span
 
@@ -837,10 +839,14 @@ private object ScalaModelExtractor:
   private def moduleClassData(data: ScalaClassData, symbol: Symbol)(using Context, AnnotationDefaults): ScalaClassData =
     val instanceType = ScalaTypeData(data.name(), primitive = false, arrayDimensions = 0, interfaceType = false, java.util.Map.of())
     val instanceAnnotations = data.annotations().asScala.toList :+ syntheticAnnotation(BeanAnnotationName)
+    // Executable as a whole, as `@Executable` on a class makes every method of a Java bean
+    // executable; otherwise only the methods that are executable themselves.
+    val executableMethodsOnly =
+      !instanceAnnotations.exists(hasStereotype(_, ExecutableAnnotationName, Set.empty)) && hasExecutableMethods(data, symbol)
     val instanceField = ScalaFieldData(
       ModuleInstanceFieldName,
       instanceType,
-      (if hasExecutableMethods(data) then instanceAnnotations :+ syntheticAnnotation(ExecutableAnnotationName)
+      (if executableMethodsOnly then instanceAnnotations :+ syntheticAnnotation(ExecutableAnnotationName)
        else instanceAnnotations).asJava,
       java.util.Set.of(ElementModifier.PUBLIC, ElementModifier.STATIC, ElementModifier.FINAL),
       false,
@@ -849,7 +855,7 @@ private object ScalaModelExtractor:
       // object an element was built from, and a classpath class is itself keyed by its symbol,
       // so the field shared the class's metadata and reported `@Factory` instead of its own
       // `@Bean`; a source class is keyed by its tree, which is why it never showed there.
-      ModuleInstance(symbol)
+      ModuleInstance(symbol, executableMethodsOnly)
     )
     ScalaClassData(
       data.name(),
@@ -879,11 +885,23 @@ private object ScalaModelExtractor:
    * object had no routes -- every request was a 404 -- and nothing said why. Marking the
    * instance field `@Executable` is what a Java factory field has to say for the same bean,
    * and it is said only where there is an executable method to serve.
+   *
+   * A method the object inherits counts as one it declares: `object Api extends Routes` serves
+   * the `@Get` of its trait as a class extending the trait does.
    */
-  private def hasExecutableMethods(data: ScalaClassData): Boolean =
+  private def hasExecutableMethods(data: ScalaClassData, symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
     !data.annotations().asScala.exists(_.name() == FactoryAnnotationName)
-      && data.methods().asScala.exists(method =>
+      && (data.methods().asScala.exists(method =>
         !method.constructor() && method.annotations().asScala.exists(hasStereotype(_, ExecutableAnnotationName, Set.empty)))
+        || inheritsExecutableMethods(symbol))
+
+  private def inheritsExecutableMethods(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
+    symbol.isClass && symbol.asClass.baseClasses.drop(1).exists { base =>
+      base != Symbols.defn.ObjectClass && base != Symbols.defn.AnyClass
+        && base.info.decls.toList.exists(member =>
+          member.is(Flags.Method) && !member.isConstructor
+            && annotations(member).exists(hasStereotype(_, ExecutableAnnotationName, Set.empty)))
+    }
 
   /** Whether an annotation is the named one or carries it as a stereotype. */
   private def hasStereotype(annotation: ScalaAnnotationData, name: String, visited: Set[String]): Boolean =

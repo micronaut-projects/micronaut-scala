@@ -433,6 +433,13 @@ object ObjectController:
 class ClassController:
   @Get("/hello")
   def hello(): String = "hello from the class"
+
+trait Greeting:
+  @Get("/hello")
+  def hello(): String = "hello from the trait"
+
+@Controller("/inherited")
+object InheritedController extends Greeting
 ''')], [])
         def loader = new URLClassLoader([output.toUri().toURL()] as URL[], getClass().classLoader)
         def context = ApplicationContext.builder().classLoader(loader).environments('test').properties(['micronaut.server.port': -1]).start()
@@ -442,14 +449,24 @@ class ClassController:
         when:
         def classBody = client.toBlocking().retrieve(HttpRequest.GET('/class/hello'), String)
         def objectBody = client.toBlocking().retrieve(HttpRequest.GET('/object/hello'), String)
+        def inheritedBody = client.toBlocking().retrieve(HttpRequest.GET('/inherited/hello'), String)
 
         then: 'an object is routed as a class is'
         classBody == 'hello from the class'
         objectBody == 'hello from the object'
 
+        and: 'a route the object inherits from a trait as well'
+        inheritedBody == 'hello from the trait'
+
         and: 'and the bean serving it is the object itself'
         def objectClass = loader.loadClass('objectroutes.ObjectController$')
         context.getBean(objectClass).is(objectClass.getField('MODULE$').get(null))
+
+        and: '''only the methods a class would have made executable are: a @Controller class gets the
+                 routes, not every method it declares'''
+        def definition = context.getBeanDefinition(objectClass)
+        definition.findMethod('hello').isPresent()
+        !definition.findMethod('helper').isPresent()
 
         cleanup:
         client?.close()

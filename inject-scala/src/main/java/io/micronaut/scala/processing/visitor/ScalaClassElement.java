@@ -16,6 +16,7 @@
 package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.context.annotation.BeanProperties;
+import io.micronaut.context.annotation.Executable;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationUtil;
 import io.micronaut.core.annotation.Creator;
@@ -95,6 +96,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private final IdentityHashMap<ScalaFieldData, ScalaEnumConstantElement> enumConstantElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaPropertyData, ScalaPropertyElement> propertyElements = new IdentityHashMap<>();
     private @Nullable Map<String, ClassElement> typeArgumentElements;
+    // Set on the type of an object's MODULE$ field only; see withExecutableMethodsOnly.
+    private boolean executableMethodsOnly;
 
     ScalaClassElement(ScalaClassData classData, ScalaVisitorContext visitorContext) {
         this(classData, visitorContext, visitorContext.annotationMetadata(classData));
@@ -863,10 +866,30 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 elements.addAll(propertyElements(result));
             }
         }
+        boolean onlyExecutable = executableMethodsOnly && result.getNamePredicates().isEmpty();
         return elements.stream()
             .filter(element -> matches(result, element))
+            .filter(element -> !onlyExecutable
+                || !(element instanceof MethodElement)
+                || element instanceof ConstructorElement
+                // Declared: a method's metadata reads through to its type's, and this type's
+                // carries the producing field's @Executable.
+                || element.hasDeclaredStereotype(Executable.class))
             .map(elementType::cast)
             .toList();
+    }
+
+    /**
+     * This type as the bean an {@code object}'s {@code MODULE$} field produces, listing of its
+     * methods only those that are executable themselves; see {@link ScalaModuleInstance}. A
+     * method asked for by name is still found, as core asks for a {@code preDestroy} method.
+     *
+     * @return The view
+     */
+    ScalaClassElement withExecutableMethodsOnly() {
+        ScalaClassElement view = (ScalaClassElement) copy(typeData, getAnnotationMetadata());
+        view.executableMethodsOnly = true;
+        return view;
     }
 
     /**
@@ -1701,10 +1724,12 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * still produced. Every {@code with...} goes through here.
      */
     ClassElement copy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
-        if (classData == null) {
-            return new ScalaClassElement(newTypeData, visitorContext, annotationMetadata);
-        }
-        return new ScalaClassElement(classData, newTypeData, visitorContext, annotationMetadata);
+        ScalaClassElement copied = classData == null
+            ? new ScalaClassElement(newTypeData, visitorContext, annotationMetadata)
+            : new ScalaClassElement(classData, newTypeData, visitorContext, annotationMetadata);
+        // Core re-annotates the produced type of a factory before reading its methods.
+        copied.executableMethodsOnly = executableMethodsOnly;
+        return copied;
     }
 
     /**

@@ -120,9 +120,22 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
     @Override
     public ClassElement getType() {
         if (type == null) {
-            type = visitorContext.getElementFactory().newClassElement(fieldData.type());
+            type = moduleInstanceView(visitorContext.getElementFactory().newClassElement(fieldData.type()));
         }
         return type;
+    }
+
+    /**
+     * The type of an object's {@code MODULE$} field as the bean it produces; see
+     * {@link ScalaModuleInstance}.
+     */
+    private ClassElement moduleInstanceView(ClassElement fieldType) {
+        if (fieldData.nativeType() instanceof ScalaModuleInstance instance
+            && instance.executableMethodsOnly()
+            && fieldType instanceof ScalaClassElement classElement) {
+            return classElement.withExecutableMethodsOnly();
+        }
+        return fieldType;
     }
 
     /**
@@ -135,7 +148,7 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
             return getType();
         }
         if (genericType == null) {
-            genericType = visitorContext.getElementFactory().newClassElement(fieldData.resolvedType());
+            genericType = moduleInstanceView(visitorContext.getElementFactory().newClassElement(fieldData.resolvedType()));
         }
         return genericType;
     }
