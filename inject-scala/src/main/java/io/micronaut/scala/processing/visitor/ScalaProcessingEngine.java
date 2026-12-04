@@ -398,7 +398,52 @@ public final class ScalaProcessingEngine {
             }
         }
         if (context != null) {
-            context.close();
+            // Not the loader a bean element visitor core keeps came from: core reads its bean
+            // element visitors once, into a static list, and runs those instances for every
+            // compilation in the JVM after this one.
+            context.close(!(beanDefinitionsProcessed && definesBeanElementVisitor(context.getProcessingClassLoader())));
+        }
+    }
+
+    private static boolean definesBeanElementVisitor(ClassLoader loader) {
+        for (BeanElementVisitor<?> visitor : BeanElementVisitor.VISITORS) {
+            for (ClassLoader current = visitor.getClass().getClassLoader(); current != null; current = current.getParent()) {
+                if (current == loader) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Reports a bean element visitor of this compilation's classpath that core will not run.
+     *
+     * <p>{@code BeanElementVisitor.VISITORS} is a static final list, read once from whichever
+     * classloader is current when it is first used and kept for every compilation after. javac
+     * loads core afresh with the processors of each compilation, so it reads them for each.
+     * Here core is loaded with the plugin, and a compiler daemon keeps the plugin's classloader:
+     * a later compilation with a bean element visitor of its own cannot have it run, and before
+     * this nothing said so.</p>
+     */
+    private void reportBeanElementVisitorsNotLoaded(ScalaVisitorContext context) {
+        Set<String> loaded = new HashSet<>();
+        for (BeanElementVisitor<?> visitor : BeanElementVisitor.VISITORS) {
+            loaded.add(visitor.getClass().getName());
+        }
+        for (ServiceDefinition<BeanElementVisitor> definition : SoftServiceLoader.load(BeanElementVisitor.class, context.getProcessingClassLoader())) {
+            if (loaded.contains(definition.getName()) || !definition.isPresent()) {
+                continue;
+            }
+            try {
+                if (definition.load().isEnabled()) {
+                    warningReporter.accept("micronaut-scala cannot run the bean element visitor " + definition.getName()
+                        + " on the compilation classpath: Micronaut reads its bean element visitors once for the JVM, and"
+                        + " an earlier compilation in this one read them without it. Restart the compiler daemon to run it.", null);
+                }
+            } catch (RuntimeException | LinkageError e) {
+                // One that cannot be loaded would not have run either.
+            }
         }
     }
 
@@ -732,6 +777,7 @@ public final class ScalaProcessingEngine {
     }
 
     private void startBeanElementVisitors(ScalaVisitorContext context) {
+        reportBeanElementVisitorsNotLoaded(context);
         for (BeanElementVisitor<?> visitor : BeanElementVisitor.VISITORS) {
             if (visitor.isEnabled()) {
                 try {

@@ -54,6 +54,29 @@ public class RecordingBeanElementVisitor implements BeanElementVisitor<jakarta.i
 }
 '''
 
+    void "a bean element visitor core did not load for this compilation is reported, not silently skipped"() {
+        given: '''core's list of bean element visitors already read, as by an earlier compilation in
+                  this JVM: it is a static final list, read once for every compilation to come'''
+        assert BeanElementVisitor.VISITORS != null
+        def visitorDirectory = compileJavaVisitor()
+        System.clearProperty('review.visitor.visited')
+
+        when: 'a compilation has a bean element visitor of its own on its classpath'
+        def warnings = ScalaCompiler.compile([ScalaCompiler.SourceFile.scala('reviewvisit.Bean', '''
+package reviewvisit
+
+@jakarta.inject.Singleton
+class Bean
+''')], [], [visitorDirectory], { ClassElement element -> } as Consumer<ClassElement>).warnings()
+
+        then: 'it cannot be run, and javac would have run it: the build says so'
+        System.getProperty('review.visitor.visited') == null
+        warnings.any { it.contains('reviewvisitor.RecordingBeanElementVisitor') }
+
+        cleanup:
+        System.clearProperty('review.visitor.visited')
+    }
+
     void 'a package query lists the nested classes of a package, from source and from the classpath alike'() {
         given:
         def source = '''

@@ -403,7 +403,17 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * the loader, which in a long-lived compiler daemon is indefinitely.
      */
     void close() {
-        if (classLoader instanceof ScalaProcessingClassLoader processingClassLoader) {
+        close(true);
+    }
+
+    /**
+     * Ends the compilation's use of this context.
+     *
+     * @param releaseClassLoader Whether to close the processing classloader; not when something
+     *     that outlives the compilation still runs code it defined
+     */
+    void close(boolean releaseClassLoader) {
+        if (releaseClassLoader && classLoader instanceof ScalaProcessingClassLoader processingClassLoader) {
             try {
                 processingClassLoader.close();
             } catch (IOException e) {
