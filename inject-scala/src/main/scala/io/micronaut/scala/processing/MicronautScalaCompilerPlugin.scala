@@ -3833,9 +3833,12 @@ private object ScalaModelExtractor:
     val companion = symbol.companionModule
     companion != Symbols.NoSymbol
       && companion.moduleClass.info.decls.lookupAll(Names.termName("valueOf")).exists { member =>
-        member.paramSymss.flatten.filter(_.isTerm) match
+        // The one `DesugarEnums.enumScaffolding` generates, which is synthetic. An enum with a
+        // class case has none, and may define a `valueOf(String)` of its own -- a parser
+        // returning `Option[Op]` -- which says nothing about whether it is an enumeration.
+        hasFlag(member, Flags.Synthetic) && (member.paramSymss.flatten.filter(_.isTerm) match
           case parameter :: Nil => parameter.info.widenDealias.typeSymbol == Symbols.defn.StringClass
-          case _ => false
+          case _ => false)
       }
 
   private def isAnnotationSymbol(symbol: Symbol)(using Context): Boolean =

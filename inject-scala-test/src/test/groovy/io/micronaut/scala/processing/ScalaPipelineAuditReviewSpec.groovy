@@ -120,6 +120,24 @@ class Holder
         []                  | ['-Xno-forwarders'] | true
     }
 
+    void 'an enum whose companion defines a parser of its own is not an enumeration'() {
+        when:
+        def element = buildClassElement('ops.Op', '''
+package ops
+
+enum Op:
+  case Add(a: Int, b: Int)
+  case Neg
+
+object Op:
+  def valueOf(name: String): Option[Op] = if name == "Neg" then Some(Op.Neg) else None
+''')
+
+        then: '''the compiler generates values and valueOf only for an enum of singleton cases; a
+                 valueOf the user wrote does not make this one an enumeration'''
+        !element.isEnum()
+    }
+
     private Set<String> packageQuery(String aPackage, List<Path> classpath, String source) {
         Set<String> found = null
         ScalaPipelineProbeVisitor.probing({ element, context ->
