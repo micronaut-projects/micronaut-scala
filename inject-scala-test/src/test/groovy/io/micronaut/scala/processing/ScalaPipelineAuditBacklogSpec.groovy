@@ -229,13 +229,17 @@ class Uses:
   def level: ExternalAnnotatedLevel = null
 ''')
         def level = element.getEnclosedElement(ElementQuery.ALL_METHODS.named('level')).get().returnType
-        def constructors = level.getEnclosedElements(ElementQuery.CONSTRUCTORS)
+        def constructors = level.getEnclosedElements(ElementQuery.CONSTRUCTORS).sort(false) { it.parameters.length }
 
         then: 'javac writes them against the parameters of the Signature, not of the descriptor'
-        constructors.size() == 1
-        constructors[0].parameters*.name == ['label', 'rank']
-        constructors[0].parameters[0].hasAnnotation('jakarta.annotation.Nullable')
-        constructors[0].parameters[1].intValue(ExternalTagged, 'weight').getAsInt() == 3
+        constructors.size() == 2
+        constructors[1].parameters*.name == ['label', 'rank']
+        constructors[1].parameters[0].hasAnnotation('jakarta.annotation.Nullable')
+        constructors[1].parameters[1].intValue(ExternalTagged, 'weight').getAsInt() == 3
+
+        and: '''the no-argument constructor, whose descriptor (String, int) is the written signature
+                of the other, is matched as the no-argument one and takes nothing from it'''
+        constructors[0].parameters.length == 0
     }
 
     void 'a type variable bounded by an intersection has the metadata of the bound it erases to'() {

@@ -29,6 +29,8 @@ import java.lang.classfile.Signature;
 import java.lang.classfile.TypeAnnotation;
 import java.lang.classfile.attribute.AnnotationDefaultAttribute;
 import java.lang.classfile.attribute.ConstantValueAttribute;
+import java.lang.classfile.attribute.InnerClassInfo;
+import java.lang.classfile.attribute.InnerClassesAttribute;
 import java.lang.classfile.attribute.MethodParametersAttribute;
 import java.lang.classfile.attribute.RuntimeInvisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
@@ -43,6 +45,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The annotations on the parameters of a Java class file's methods.
@@ -77,8 +80,10 @@ public final class ClassFileParameterAnnotations {
 
     private final Map<String, List<MethodModel>> methodsByName = new LinkedHashMap<>();
     private final Map<String, FieldModel> fieldsByName = new LinkedHashMap<>();
+    private final int constructorLeadingParameters;
 
     private ClassFileParameterAnnotations(ClassModel classModel) {
+        constructorLeadingParameters = constructorLeadingParameters(classModel);
         for (MethodModel method : classModel.methods()) {
             methodsByName.computeIfAbsent(method.methodName().stringValue(), ignored -> new ArrayList<>()).add(method);
         }
@@ -121,13 +126,23 @@ public final class ClassFileParameterAnnotations {
      */
     public MethodAnnotations forMethod(String name, List<String> erasedParameterTypes) {
         List<MethodModel> candidates = methodsByName.getOrDefault(name, List.of());
-        MethodModel match = matching(candidates, erasedParameterTypes, 0);
-        int skip = 0;
-        // An inner class's constructor leads with the enclosing instance; an enum's with the
-        // constant's name and ordinal, two parameters its Signature leaves out.
-        for (int leading = 1; match == null && leading <= 2 && CONSTRUCTOR.equals(name); leading++) {
-            match = matching(candidates, erasedParameterTypes, leading);
-            skip = leading;
+        MethodModel match;
+        int skip;
+        if (CONSTRUCTOR.equals(name) && constructorLeadingParameters >= 0) {
+            // Known from the class, and only that: the descriptor of `E()` in an enum is
+            // `(String, int)`, the same as the written parameters of `E(String, int)`, so
+            // trying no leading parameters first matched the wrong constructor.
+            skip = constructorLeadingParameters;
+            match = matching(candidates, erasedParameterTypes, skip);
+        } else {
+            match = matching(candidates, erasedParameterTypes, 0);
+            skip = 0;
+            // A class its attributes do not describe, a local or anonymous one, may still lead
+            // with an enclosing instance.
+            for (int leading = 1; match == null && leading <= 2 && CONSTRUCTOR.equals(name); leading++) {
+                match = matching(candidates, erasedParameterTypes, leading);
+                skip = leading;
+            }
         }
         if (match == null) {
             return MethodAnnotations.NONE;
@@ -345,6 +360,35 @@ public final class ClassFileParameterAnnotations {
             .map(RuntimeInvisibleTypeAnnotationsAttribute::annotations)
             .ifPresent(result::addAll);
         return result;
+    }
+
+    /**
+     * The parameters javac puts in front of a constructor's written ones: the constant's name
+     * and ordinal for an enum, the enclosing instance for an inner (non-static member) class,
+     * none for a top-level or static nested class. {@code -1} when the class file does not say:
+     * a local or anonymous class, whose constructor may or may not take an enclosing instance.
+     *
+     * @param classModel The class
+     * @return The number of leading synthetic parameters, or {@code -1} if unknown
+     */
+    private static int constructorLeadingParameters(ClassModel classModel) {
+        if (classModel.flags().has(AccessFlag.ENUM)
+            && classModel.superclass().map(superclass -> "java/lang/Enum".equals(superclass.asInternalName())).orElse(false)) {
+            return 2;
+        }
+        String thisClass = classModel.thisClass().asInternalName();
+        Optional<InnerClassesAttribute> innerClasses = classModel.findAttribute(Attributes.innerClasses());
+        if (innerClasses.isPresent()) {
+            for (InnerClassInfo inner : innerClasses.get().classes()) {
+                if (inner.innerClass().asInternalName().equals(thisClass)) {
+                    if (inner.outerClass().isEmpty()) {
+                        return -1;
+                    }
+                    return inner.flags().contains(AccessFlag.STATIC) ? 0 : 1;
+                }
+            }
+        }
+        return 0;
     }
 
     private static @Nullable MethodModel matching(List<MethodModel> candidates, List<String> erasedParameterTypes, int leading) {

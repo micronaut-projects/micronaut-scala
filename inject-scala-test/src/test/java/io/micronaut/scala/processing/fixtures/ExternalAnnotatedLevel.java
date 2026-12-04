@@ -18,13 +18,20 @@ package io.micronaut.scala.processing.fixtures;
 /**
  * A Java enum whose constructor parameters are annotated. Its descriptor leads with the two
  * parameters javac adds to every enum constructor -- the constant's name and ordinal -- which
- * its {@code Signature} and its annotation attributes leave out.
+ * its {@code Signature} and its annotation attributes leave out. The no-argument constructor's
+ * descriptor is therefore {@code (String, int)}, the same as the written parameters of the
+ * other one.
  */
 public enum ExternalAnnotatedLevel {
 
-    LOW("low", 1);
+    LOW("low", 1),
+    UNSET;
 
     private final String label;
+
+    ExternalAnnotatedLevel() {
+        this(null, 0);
+    }
 
     ExternalAnnotatedLevel(@jakarta.annotation.Nullable String label, @ExternalTagged(weight = 3) int rank) {
         this.label = label + rank;
