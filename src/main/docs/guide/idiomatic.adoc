@@ -102,6 +102,16 @@ of that specific object. A test double cannot have the same singleton type.
 For behaviour you may want to replace, prefer a class injected through a trait.
 Objects remain useful for constants and pure helper functions.
 
+The bean is the object's single instance. An object can also be a `@Controller`,
+and its routes are served as those of a controller class are, including routes
+it inherits from a trait. As for a class, only the methods that are executable,
+such as those annotated with `@Get`, become executable methods of the bean.
+
+Only an object with a static instance can be a bean: one declared at the top
+level or inside another object. An annotated object nested in a class belongs to
+each instance of that class. The compiler plugin reports a warning for it and
+does not make it a bean.
+
 == AOP and annotation rules
 
 AOP proxies extend your bean class and override advised methods. Keep advised
