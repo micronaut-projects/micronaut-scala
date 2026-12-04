@@ -2399,9 +2399,44 @@ private object ScalaModelExtractor:
         None
       else if owner.denot.isConstructor then
         val cls = owner.owner
-        Option.when(cls.isStatic && !summon[Context].settings.XnoForwarders.value)((s"$$lessinit$$greater$$default$$$index", true))
+        val accessor = s"$$lessinit$$greater$$default$$$index"
+        Option.when(cls.isStatic && hasStaticForwarder(cls, accessor))((accessor, true))
       else
         Some((s"${methodName(owner.name)}$$default$$$index", false))
+
+  /**
+   * Whether a class has the static forwarder of the given member of its companion.
+   *
+   * For a class compiled in this run that is whatever this run's `-Xno-forwarders` says. A class
+   * read from the classpath was compiled by another run, with settings of its own: a library
+   * built with `-Xno-forwarders` has no forwarders whatever its consumer is built with, and one
+   * built without has them. Its class file is asked instead; when it cannot be read, the
+   * forwarder is assumed absent, since a call to a missing method fails at run time and a
+   * missing default only makes an argument required.
+   */
+  private def hasStaticForwarder(cls: Symbol, member: String)(using Context): Boolean =
+    if cls.isDefinedInCurrentRun then !summon[Context].settings.XnoForwarders.value
+    else classFileStaticMethods(cls).contains(member)
+
+  private def classFileStaticMethods(cls: Symbol)(using Context): Set[String] =
+    val file = cls.associatedFile
+    if file == null then Set.empty
+    else
+      val binaryName = className(cls)
+      val simpleName = binaryName.substring(binaryName.lastIndexOf('.') + 1)
+      val classFile =
+        if file.name == simpleName + ".class" then file
+        else
+          // `container` is an `AbstractFile` up to 3.9 and an `Option` of one from 3.10, and
+          // `resolveSibling` is not in 3.3; matched as `Any` this compiles against all three.
+          (file.container: Any) match
+            case directory: dotty.tools.io.AbstractFile => directory.lookupName(simpleName + ".class", false)
+            case Some(directory: dotty.tools.io.AbstractFile) => directory.lookupName(simpleName + ".class", false)
+            case _ => null
+      if classFile == null then Set.empty
+      else
+        try ClassFileParameterAnnotations.staticMethodNames(classFile.toByteArray).asScala.toSet
+        catch case _: Exception => Set.empty
 
   private def defaultAccessorAnnotation(accessor: String, static: Boolean): ScalaAnnotationData =
     ScalaAnnotationData(

@@ -88,6 +88,38 @@ class Pair[A, B]:
         !element.beanProperties.any { it.name == 'first' && !it.readOnly }
     }
 
+    void 'a constructor default of a library is read from the library, not from the consuming compilation'(List<String> libraryOptions, List<String> consumerOptions, boolean defaulted) {
+        given: 'a library compiled on its own, with or without its static forwarders'
+        def library = ScalaCompiler.compileToDirectory([ScalaCompiler.SourceFile.scala('xlib.Target', '''
+package xlib
+
+class Target(val a: String = "from-default")
+''')], libraryOptions)
+
+        when: 'another compilation, with the opposite setting, introspects its class'
+        def loader = ScalaCompiler.compile([ScalaCompiler.SourceFile.scala('xapp.Holder', '''
+package xapp
+
+@io.micronaut.core.annotation.Introspected(classes = Array(classOf[xlib.Target]))
+class Holder
+''')], consumerOptions, [library], { ClassElement element -> } as Consumer<ClassElement>).classLoader()
+        def introspection = BeanIntrospector.forClassLoader(loader).getIntrospection(loader.loadClass('xlib.Target'))
+        def instantiated = null
+        try {
+            instantiated = introspection.instantiate()
+        } catch (io.micronaut.core.reflect.exception.InstantiationException ignored) {
+        }
+
+        then: 'the default is used exactly when the library has the accessor to call'
+        (instantiated != null) == defaulted
+        !defaulted || instantiated.a() == 'from-default'
+
+        where:
+        libraryOptions      | consumerOptions     | defaulted
+        ['-Xno-forwarders'] | []                  | false
+        []                  | ['-Xno-forwarders'] | true
+    }
+
     private Set<String> packageQuery(String aPackage, List<Path> classpath, String source) {
         Set<String> found = null
         ScalaPipelineProbeVisitor.probing({ element, context ->

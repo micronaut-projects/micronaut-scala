@@ -43,9 +43,11 @@ import java.lang.classfile.attribute.RuntimeVisibleTypeAnnotationsAttribute;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The annotations on the parameters of a Java class file's methods.
@@ -100,6 +102,24 @@ public final class ClassFileParameterAnnotations {
      */
     public static ClassFileParameterAnnotations parse(byte[] bytes) {
         return new ClassFileParameterAnnotations(ClassFile.of().parse(bytes));
+    }
+
+    /**
+     * The names of the static methods a class file declares: how a class compiled elsewhere is
+     * asked whether it has a static forwarder, which the settings of the compilation reading it
+     * cannot say.
+     *
+     * @param bytes The class file
+     * @return The names of its static methods
+     */
+    public static Set<String> staticMethodNames(byte[] bytes) {
+        Set<String> names = new LinkedHashSet<>();
+        for (MethodModel method : ClassFile.of().parse(bytes).methods()) {
+            if (method.flags().has(AccessFlag.STATIC)) {
+                names.add(method.methodName().stringValue());
+            }
+        }
+        return names;
     }
 
     /**
