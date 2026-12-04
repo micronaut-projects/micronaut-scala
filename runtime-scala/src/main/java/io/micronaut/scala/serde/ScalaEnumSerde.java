@@ -30,9 +30,12 @@ import io.micronaut.serde.util.CustomizableDeserializer;
 import io.micronaut.serde.util.CustomizableSerializer;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
+import scala.runtime.EnumValue;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Serialization for a Scala 3 {@code enum}, which is a name in a document as a Java enum is.
@@ -49,13 +52,14 @@ import java.util.Set;
  * configuration asks for unknown names to be read as null, or for names to be matched ignoring
  * case, as it can for a Java enum.</p>
  *
- * <p>Two kinds of Scala enum are left to other serializers. One that also extends
- * {@code java.lang.Enum} is Micronaut Serialization's own enum support's to handle; the bean is
- * {@link Secondary} so that, should both ever be candidates for a type, that one is chosen rather
- * than the two tying on order. And an enum whose cases carry data -- an algebraic data type
- * written as an enum -- is not a set of names: its cases are case classes, it has no
- * {@code values()}, and they are handed to the object serializer and deserializer, which treat
- * them as the introspected objects they are.</p>
+ * <p>A case that carries data -- an enum written as an algebraic data type -- is not a name: it
+ * is a case class, and is handed to the object serializer and deserializer, which treat it as the
+ * introspected object it is. Which kind a value is is decided case by case when writing, from
+ * whether it is one of the singleton cases the compiler marks {@link EnumValue}, so an enum that
+ * mixes the two kinds writes each correctly, and writing needs no reflection. An enum that also
+ * extends {@code java.lang.Enum} is Micronaut Serialization's own enum support's to handle; the
+ * bean is {@link Secondary} so that, should both ever be candidates for a type, that one is
+ * chosen rather than the two tying on order.</p>
  *
  * <p>The type parameter is what makes one bean answer for every enum. A serializer is chosen by
  * what it can accept, so naming {@code scala.reflect.Enum} outright would do for writing; a
@@ -74,22 +78,9 @@ public final class ScalaEnumSerde<E extends scala.reflect.Enum> implements
     CustomizableSerializer<E>,
     CustomizableDeserializer<E> {
 
-    private static final Serializer<scala.reflect.Enum> CASE_NAME_SERIALIZER = new Serializer<>() {
-        @Override
-        public void serialize(Encoder encoder, EncoderContext context, Argument<? extends scala.reflect.Enum> type,
-                              scala.reflect.Enum value) throws IOException {
-            encoder.encodeString(ScalaEnums.caseName(value));
-        }
-    };
-
     @Override
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    public Serializer<E> createSpecific(EncoderContext context, Argument<? extends E> type) throws SerdeException {
-        if (ScalaEnums.constants(type.getType()) == null) {
-            Serializer objectSerializer = context.findSerializer(Argument.OBJECT_ARGUMENT);
-            return (Serializer<E>) objectSerializer.createSpecific(context, (Argument) type);
-        }
-        return (Serializer<E>) (Serializer<?>) CASE_NAME_SERIALIZER;
+    public Serializer<E> createSpecific(EncoderContext context, Argument<? extends E> type) {
+        return new CaseSerializer<>();
     }
 
     @Override
@@ -109,6 +100,38 @@ public final class ScalaEnumSerde<E extends scala.reflect.Enum> implements
     }
 
     /**
+     * Writes a singleton case as its name, and a case that carries data as the object it is.
+     *
+     * @param <E> The enum type
+     */
+    private static final class CaseSerializer<E extends scala.reflect.Enum> implements Serializer<E> {
+
+        private final Map<Class<?>, Serializer<Object>> objectSerializers = new ConcurrentHashMap<>();
+
+        @Override
+        public void serialize(Encoder encoder, EncoderContext context, Argument<? extends E> type, E value)
+            throws IOException {
+            if (value instanceof EnumValue) {
+                encoder.encodeString(ScalaEnums.caseName(value));
+                return;
+            }
+            @SuppressWarnings("unchecked")
+            Argument<Object> caseType = (Argument<Object>) (Argument<?>) Argument.of(value.getClass());
+            objectSerializer(context, caseType).serialize(encoder, context, caseType, value);
+        }
+
+        private Serializer<Object> objectSerializer(EncoderContext context, Argument<Object> caseType)
+            throws SerdeException {
+            Serializer<Object> serializer = objectSerializers.get(caseType.getType());
+            if (serializer == null) {
+                serializer = context.findSerializer(Argument.OBJECT_ARGUMENT).createSpecific(context, caseType);
+                objectSerializers.put(caseType.getType(), serializer);
+            }
+            return serializer;
+        }
+    }
+
+    /**
      * Reads a case name back into the case.
      *
      * @param constants The enum's cases by name
@@ -120,22 +143,17 @@ public final class ScalaEnumSerde<E extends scala.reflect.Enum> implements
                                                                      boolean caseInsensitive,
                                                                      boolean unknownAsNull) implements Deserializer<E> {
 
-        // Null only when READ_UNKNOWN_ENUM_VALUES_AS_NULL asks for it, as Serde's own enum
-        // deserializer does; declared, so the contract this departs from is visible.
         @Override
-        @SuppressWarnings({"unchecked", "NullAway"})
-        public @Nullable E deserialize(Decoder decoder, DecoderContext decoderContext, Argument<? super E> enumType)
+        public E deserialize(Decoder decoder, DecoderContext decoderContext, Argument<? super E> enumType)
             throws IOException {
             String name = decoder.decodeString();
-            scala.reflect.Enum value = caseInsensitive ? constants.byNameIgnoringCase(name) : constants.byName(name);
+            E value = lookup(name);
             if (value == null) {
-                if (unknownAsNull) {
-                    return null;
-                }
-                throw new SerdeException("Cannot deserialize [" + name + "] as [" + enumType.getType().getName()
-                    + "]: expected one of " + constants.names());
+                // Never null here, as the contract says: only deserializeNullable may answer null
+                // for an unknown name, as Serde's own enum deserializer does.
+                throw unknown(name, enumType);
             }
-            return (E) value;
+            return value;
         }
 
         @Override
@@ -144,7 +162,22 @@ public final class ScalaEnumSerde<E extends scala.reflect.Enum> implements
             if (decoder.decodeNull()) {
                 return null;
             }
-            return deserialize(decoder, decoderContext, enumType);
+            String name = decoder.decodeString();
+            E value = lookup(name);
+            if (value == null && !unknownAsNull) {
+                throw unknown(name, enumType);
+            }
+            return value;
+        }
+
+        @SuppressWarnings("unchecked")
+        private @Nullable E lookup(String name) {
+            return (E) (caseInsensitive ? constants.byNameIgnoringCase(name) : constants.byName(name));
+        }
+
+        private SerdeException unknown(String name, Argument<?> enumType) {
+            return new SerdeException("Cannot deserialize [" + name + "] as [" + enumType.getType().getName()
+                + "]: expected one of " + constants.names());
         }
     }
 }

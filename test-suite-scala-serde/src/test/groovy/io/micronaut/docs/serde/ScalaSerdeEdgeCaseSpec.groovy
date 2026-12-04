@@ -162,6 +162,115 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
         causes(e).any { it instanceof SerdeException && it.message.contains('BitSet') }
     }
 
+    void "a collection of the application's own is read through the converter it registers"() {
+        when: '''no standard companion builds it, so the deserializer reads the document as a Java
+                 list and asks the conversion service for the declared type -- as it did before it
+                 built collections itself'''
+        def json = mapper.writeValueAsString(EdgeFixtures.tagged())
+
+        then:
+        json == '{"tags":["a","b"]}'
+        mapper.readValue(json, Tagged) == EdgeFixtures.tagged()
+    }
+
+    void "a map keyed by enum cases that carry data refuses to write keys that would collide"() {
+        when: 'Circle(1) and Circle(2) would both have become the field "Circle"'
+        mapper.writeValueAsString(EdgeFixtures.shapeIndex())
+
+        then:
+        def e = thrown(Exception)
+        causes(e).any { it instanceof SerdeException && it.message.contains('Circle') }
+    }
+
+    void "an element a sorted collection rejects says where it was"() {
+        when: 'a null has no natural order, so the sorted builder throws when it is added'
+        mapper.readValue('{"buffer":[],"listBuffer":[],"sorted":["b",null],"ordered":{},"nested":[]}', Concrete)
+
+        then:
+        def e = thrown(Exception)
+        causes(e).any { it instanceof SerdeException && it.pathAsString.contains('[1]') }
+    }
+
+    void "enum cases are written by name, or as objects when they carry data, case by case"() {
+        expect: '''each value decides, rather than whether the enum lists its cases -- which takes
+                   reflection, and which an enum mixing the two kinds does not do'''
+        mapper.writeValueAsString(EdgeFixtures.forest()) == '{"trees":["Leaf",{"value":1}]}'
+        mapper.writeValueAsString(EdgeFixtures.orbit()) == '{"planet":"Earth"}'
+
+        and: 'a singleton case that passes constructor arguments reads back too'
+        mapper.readValue('{"planet":"Earth"}', Orbit) == EdgeFixtures.orbit()
+    }
+
+    void "an enum name is matched ignoring case when the configuration asks for it"() {
+        given:
+        def insensitive = ApplicationContext.run(['micronaut.serde.deserialization.accept-case-insensitive-enums': true])
+
+        expect:
+        insensitive.getBean(ObjectMapper).readValue('{"priority":"hIGh"}', Ticket).priority() == Priority.valueOf('High')
+
+        when: 'and only then'
+        mapper.readValue('{"priority":"hIGh"}', Ticket)
+
+        then:
+        thrown(Exception)
+
+        cleanup:
+        insensitive.close()
+    }
+
+    void "an unknown enum name is read as null when the configuration asks for it"() {
+        given:
+        def lenient = ApplicationContext.run(['micronaut.serde.deserialization.read-unknown-enum-values-as-null': true])
+
+        expect:
+        lenient.getBean(ObjectMapper).readValue('{"priority":"Urgent"}', MaybeTicket).priority() == null
+
+        when: 'and only then'
+        mapper.readValue('{"priority":"Urgent"}', MaybeTicket)
+
+        then:
+        def e = thrown(Exception)
+        causes(e).any { it.message?.contains('Urgent') }
+
+        cleanup:
+        lenient.close()
+    }
+
+    void "an enum nested in an object is read through its companion's cases"() {
+        when: '''a nested class gets no static forwarders, so the cases are listed by the companion
+                 object rather than by the enum class'''
+        def json = mapper.writeValueAsString(EdgeFixtures.swatch())
+
+        then:
+        json == '{"colour":"Green"}'
+        mapper.readValue(json, Swatch) == EdgeFixtures.swatch()
+    }
+
+    void "an element or value that cannot be written says where it was"() {
+        when:
+        mapper.writeValueAsString(EdgeFixtures.opaqueElement())
+
+        then:
+        def element = thrown(Exception)
+        causes(element).any { it instanceof SerdeException && it.pathAsString.contains('[1]') }
+
+        when:
+        mapper.writeValueAsString(EdgeFixtures.opaqueValue())
+
+        then:
+        def value = thrown(Exception)
+        causes(value).any { it instanceof SerdeException && it.pathAsString.contains('hidden') }
+    }
+
+    void "a null map key is refused rather than written as the text null"() {
+        when:
+        mapper.writeValueAsString(EdgeFixtures.nullKey())
+
+        then:
+        def e = thrown(Exception)
+        causes(e).any { it instanceof SerdeException && it.message.contains('Null key') }
+    }
+
     private static List<Throwable> causes(Throwable e) {
         def all = []
         for (Throwable t = e; t != null; t = t.cause) {

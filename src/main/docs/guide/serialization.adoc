@@ -76,11 +76,13 @@ The result matches the declared collection type: `Vector[Int]` produces a
 as `ListBuffer`, `TreeSet` or `mutable.LinkedHashMap` are built as themselves;
 sorted collections use the elements' natural ordering.
 
-Deserialization builds the value with the declared type's companion object, so
-a collection type whose companion is not a standard Scala collection factory
-(`IntMap`, `LongMap`, ranges, views, `StringBuilder`) cannot be read.
-A `BitSet` is not built from a document by this support, because its element
-values size its storage.
+Deserialization builds the value with the declared type's companion object. A
+collection type whose companion is not a standard Scala collection factory
+(`IntMap`, `LongMap`, ranges, views, `StringBuilder`, or one of the
+application's own) is read as a `java.util.List`, or a `java.util.Map` for a
+map, and converted with the conversion service, so it needs a converter that
+produces that type. A `BitSet` is not built from a document by this support,
+because its element values size its storage.
 
 `null` elements and map values are written and read as JSON `null`. Empty
 collections and maps count as empty for `@JsonInclude(NON_EMPTY)`.
@@ -92,8 +94,10 @@ An enum with parameterless cases writes as its case name:
 snippet::io.micronaut.docs.serde.Status[project=test-suite-scala-serde,source=main,language=scala,tags=enum]
 
 Deserialization looks up the name among the enum's cases. Unknown names cause a
-deserialization error unless `READ_UNKNOWN_ENUM_VALUES_AS_NULL` is enabled, and
-`ACCEPT_CASE_INSENSITIVE_VALUES` is honoured. Serialization uses the case name
+deserialization error unless unknown names are read as null
+(`micronaut.serde.deserialization.read-unknown-enum-values-as-null`), and names
+can be matched ignoring case
+(`micronaut.serde.deserialization.accept-case-insensitive-enums`). Serialization uses the case name
 even if the enum overrides `toString`. Map keys of an enum type are written and
 read by case name too.
 
@@ -103,8 +107,10 @@ instead.
 
 The cases of an enum with parameterised cases are case classes, not names.
 Annotate each case with `@Serdeable` and it is written as an object, for example
-`{"radius":2.0}` for `case Circle(radius: Double)`. Reading such a case back is
-not yet supported.
+`{"radius":2.0}` for `case Circle(radius: Double)`; an enum that mixes the two
+kinds writes each case as its kind. Reading such a case back is not yet
+supported, and such a case cannot be a map key, since every instance of it has
+the same name.
 
 == Other serialization features
 

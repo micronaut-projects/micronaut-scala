@@ -24,6 +24,7 @@ import io.micronaut.core.convert.format.Format
 import io.micronaut.core.type.Argument
 import io.micronaut.inject.annotation.MutableAnnotationMetadata
 import scala.jdk.javaapi.CollectionConverters
+import spock.lang.PendingFeature
 import spock.lang.Shared
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -118,8 +119,16 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
         converted.isPresent()
         target.isInstance(converted.get())
 
-        and: 'and holds the elements, in order where the target keeps one'
-        CollectionConverters.asJava(converted.get().toList()) as Set == ['a', 'b'] as Set
+        and: '''a set keeps each element once -- in order when it is sorted -- and anything else
+                keeps every element in the order given'''
+        def elements = CollectionConverters.asJava(converted.get().toList())
+        if (scala.collection.SortedSet.isAssignableFrom(target)) {
+            assert elements == ['a', 'b']
+        } else if (scala.collection.Set.isAssignableFrom(target)) {
+            assert elements.size() == 2 && elements as Set == ['a', 'b'] as Set
+        } else {
+            assert elements == ['b', 'a', 'b']
+        }
 
         where:
         target << [
@@ -238,6 +247,9 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
                   another collection, a StringBuilder is a string being built, and a BitSet's
                   element values size its storage'''
         def declined = [
+            'scala.collection.BitSet',
+            'scala.collection.immutable.BitSet',
+            'scala.collection.mutable.BitSet',
             'scala.collection.IndexedSeqView',
             'scala.collection.SeqView',
             'scala.collection.StringView',
@@ -247,9 +259,6 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
             'scala.collection.immutable.LongMap',
             'scala.collection.immutable.NumericRange',
             'scala.collection.immutable.Range',
-            'scala.collection.BitSet',
-            'scala.collection.immutable.BitSet',
-            'scala.collection.mutable.BitSet',
             'scala.collection.mutable.AnyRefMap',
             'scala.collection.mutable.LongMap',
         ] as Set
@@ -283,6 +292,22 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
         collections.findAll {
             !(it.name in declined) && !(it.name in newerThanLts) && !ScalaCollectionFactory.KNOWN_COMPANIONS.containsKey(it)
         }*.name == []
+    }
+
+    @PendingFeature(reason = '''Core returns a value that is already an instance of the target
+        before it looks for a converter, unless the value is a java.lang.Iterable or a
+        java.util.Map -- whose elements it then converts. A Scala collection is neither, so none
+        of this module's converters is asked. Parity needs Core to recognise it too''')
+    void "a Scala collection already of the target type has its elements converted, as a Java one does"() {
+        given: 'Core converts the elements of a Java list that is already a List'
+        assert conversionService.convert(['1'], Argument.listOf(Integer)).get()[0] instanceof Integer
+
+        when:
+        def converted = conversionService.convert(scalaList('1'),
+            Argument.of(scala.collection.immutable.Seq, Argument.of(Integer)))
+
+        then:
+        converted.get().apply(0) instanceof Integer
     }
 
     void "a target that is not a Scala collection type is declined rather than mis-produced"() {
@@ -500,6 +525,18 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
         source << [java.time.Duration.ofDays(Long.MAX_VALUE.intdiv(86400)), '200000d', '200000 days']
     }
 
+    void "a sorted target given a null element declines rather than throwing"() {
+        given: 'a null has no natural order, so the sorted builder throws when it is added'
+        def context = ConversionContext.of(Argument.of(scala.collection.immutable.TreeSet, Argument.of(String)))
+
+        when:
+        def converted = conversionService.convert(['b', null], scala.collection.immutable.TreeSet, context)
+
+        then:
+        !converted.isPresent()
+        context.lastError.isPresent()
+    }
+
     void "a scala.concurrent.Future converts to a CompletionStage and back"() {
         given:
         def future = scala.concurrent.Future$.MODULE$.successful('done')
@@ -570,5 +607,147 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
         '10s'                                                       | scala.concurrent.duration.FiniteDuration
         java.time.Duration.ofSeconds(1)                             | scala.concurrent.duration.FiniteDuration
         scala.concurrent.Future$.MODULE$.successful('done')         | java.util.concurrent.CompletableFuture
+    }
+
+    // ---- maps, and what cannot be converted ------------------------------------------------
+
+    scala.collection.Map scalaMap(Map<?, ?> entries) {
+        conversionService.convert(entries, scala.collection.immutable.Map).get()
+    }
+
+    void "a Scala map converts to another Scala map type, converting its keys and values"() {
+        when: 'a map is an Iterable of pairs, built into the target by its companion'
+        def converted = conversionService.convert(scalaMap([b: '2', a: '1']),
+            Argument.of(scala.collection.immutable.TreeMap, Argument.of(String), Argument.of(Integer)))
+
+        then:
+        converted.get() instanceof scala.collection.immutable.TreeMap
+        CollectionConverters.asJava(converted.get()) == [a: 1, b: 2]
+    }
+
+    void "a Scala collection that is not of pairs is not a map"() {
+        expect:
+        !conversionService.convert(scalaList('a'), scala.collection.immutable.Map).isPresent()
+    }
+
+    @Unroll
+    void "a Java map whose #part cannot be converted is declined"() {
+        expect:
+        !conversionService.convert(source, Argument.of(scala.collection.immutable.Map, keyType, valueType)).isPresent()
+
+        where:
+        part    | source     | keyType               | valueType
+        'value' | [a: 'x']   | Argument.of(String)   | Argument.of(Integer)
+        'key'   | ['x': '1'] | Argument.of(Integer)  | Argument.of(String)
+    }
+
+    void "a Java map is declined for a Scala map type no companion builds"() {
+        expect:
+        !conversionService.convert([a: '1'], scala.collection.immutable.AbstractMap).isPresent()
+    }
+
+    void "a null key is declined by a sorted Scala map"() {
+        given:
+        def source = new LinkedHashMap()
+        source.put(null, '1')
+        source.put('b', '2')
+        def context = ConversionContext.of(Argument.of(scala.collection.immutable.TreeMap))
+
+        expect:
+        !conversionService.convert(source, scala.collection.immutable.TreeMap, context).isPresent()
+        context.lastError.isPresent()
+    }
+
+    void "a Scala collection whose elements cannot be converted to the Java element type is declined"() {
+        expect:
+        !conversionService.convert(scalaList('x'), Argument.listOf(Integer)).isPresent()
+    }
+
+    @Unroll
+    void "a Scala collection converts to a java #target.simpleName with its elements converted"() {
+        when:
+        def converted = conversionService.convert(scalaList('1', '2'), Argument.of(target, Argument.of(Integer)))
+
+        then:
+        converted.get() as List == [1, 2]
+
+        where:
+        target << [Collection, Iterable]
+    }
+
+    void "elements with no natural order are declined for a Java SortedSet"() {
+        given:
+        def context = ConversionContext.of(Argument.of(SortedSet))
+
+        expect:
+        !conversionService.convert(scalaList(new Object(), new Object()), SortedSet, context).isPresent()
+        context.lastError.isPresent()
+    }
+
+    @Unroll
+    void "a Scala map whose #part cannot be converted is declined as a Java map"() {
+        expect:
+        !conversionService.convert(scalaMap(source), Argument.of(Map, keyType, valueType)).isPresent()
+
+        where:
+        part    | source     | keyType               | valueType
+        'value' | [a: 'x']   | Argument.of(String)   | Argument.of(Integer)
+        'key'   | ['x': '1'] | Argument.of(Integer)  | Argument.of(String)
+    }
+
+    void "a Scala map converts to a java ConcurrentMap"() {
+        when:
+        def converted = conversionService.convert(scalaMap([a: '1']), java.util.concurrent.ConcurrentMap)
+
+        then:
+        converted.get() instanceof java.util.concurrent.ConcurrentHashMap
+        converted.get() == [a: '1']
+    }
+
+    @Unroll
+    void "a Scala map is declined for a java #target.simpleName that cannot be created"() {
+        expect: 'an abstract map, or one with no constructor to call'
+        !conversionService.convert(scalaMap([a: '1']), target).isPresent()
+
+        where:
+        target << [AbstractMap, EnumMap]
+    }
+
+    void "a null key a sorted Java map refuses is declined"() {
+        given:
+        def source = new LinkedHashMap()
+        source.put(null, '1')
+        def context = ConversionContext.of(Argument.of(TreeMap))
+
+        expect:
+        !conversionService.convert(scalaMap(source), TreeMap, context).isPresent()
+        context.lastError.isPresent()
+    }
+
+    void "an Option whose content cannot be converted is declined"() {
+        expect:
+        !conversionService.convert(scala.Option.apply('x'), Argument.of(Optional, Argument.of(Integer))).isPresent()
+    }
+
+    void "a type that is not a Scala collection or enum has neither factory nor cases"() {
+        expect:
+        ScalaCollectionFactory.forType(String) == null
+        ScalaEnums.constants(String) == null
+        !conversionService.convert('x', scala.reflect.Enum).isPresent()
+    }
+
+    void "a Java number converts to a scala.math.BigDecimal and BigInt"() {
+        expect:
+        conversionService.convert(5, scala.math.BigDecimal).get() == scala.math.BigDecimal$.MODULE$.apply(new BigDecimal(5))
+        conversionService.convert(5L, scala.math.BigInt).get() == scala.math.BigInt$.MODULE$.apply(new BigInteger('5'))
+    }
+
+    void "a CompletionStage that is not a CompletableFuture converts to a scala.concurrent.Future"() {
+        when:
+        def future = conversionService.convert(
+            java.util.concurrent.CompletableFuture.completedFuture('x').minimalCompletionStage(), scala.concurrent.Future)
+
+        then:
+        future.get().value().get().get() == 'x'
     }
 }

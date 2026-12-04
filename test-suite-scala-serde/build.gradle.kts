@@ -30,8 +30,20 @@ dependencies {
     compileOnly(libs.micronaut.sourcegen.generator)
     compileOnly(libs.micronaut.sourcegen.generator.java)
 
+    // The edge-case fixtures under src/test/scala are test code rather than examples, and are
+    // compiled the same way.
+    testCompileOnly(libs.micronaut.serde.processor)
+    testCompileOnly(libs.micronaut.sourcegen.annotations)
+    testCompileOnly(libs.micronaut.sourcegen.generator)
+    testCompileOnly(libs.micronaut.sourcegen.generator.java)
+
     testImplementation(libs.spock) { exclude(module = "groovy-all") }
     testImplementation(libs.managed.groovy)
+}
+
+// The specs use those fixtures, which Gradle does not put on the Groovy compiler's classpath.
+tasks.named<GroovyCompile>("compileTestGroovy") {
+    classpath += files(sourceSets["test"].extensions.getByType<ScalaSourceDirectorySet>().classesDirectory)
 }
 
 configurations.configureEach {

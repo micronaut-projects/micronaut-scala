@@ -131,8 +131,11 @@ public final class ScalaCollectionConverterRegistrar implements TypeConverterReg
             for (Class<?> target : SCALA_MAP_TARGETS) {
                 conversionService.addConverter(Map.class, (Class<Object>) target, fromMap);
             }
-            // One Scala collection to another: List to Set, or Seq[String] to Seq[Int]. A Scala
-            // map is also a Scala Iterable, of pairs, so this covers map-to-map as well.
+            // One Scala collection to another: List to Set, or Seq[String] to Vector[Int]. A Scala
+            // map is also a Scala Iterable, of pairs, so this covers map-to-map as well. It is
+            // not asked when the value is already an instance of the target -- a List[String]
+            // for a Seq[Int] -- because Core returns such a value before looking for a
+            // converter, except for a java.lang.Iterable or java.util.Map.
             conversionService.addConverter(scala.collection.Iterable.class, scala.collection.Iterable.class,
                 (iterable, targetType, context) -> toScalaCollection(CollectionConverters.asJavaCollection(iterable), targetType, context));
             conversionService.addConverter(Object[].class, scala.collection.Iterable.class,
@@ -232,8 +235,9 @@ public final class ScalaCollectionConverterRegistrar implements TypeConverterReg
                     ? addEntries(builder, source, context)
                     : addElements(builder, source, factory.getFixedElementType(), context);
                 return added ? checked(builder.result(), targetType) : Optional.empty();
-            } catch (ClassCastException e) {
-                // A sorted target was given elements with no natural ordering.
+            } catch (ClassCastException | IllegalArgumentException e) {
+                // The builder refused an element: one with no natural ordering, or a null, for
+                // a sorted target.
                 context.reject(source, e);
                 return Optional.empty();
             }
@@ -296,7 +300,7 @@ public final class ScalaCollectionConverterRegistrar implements TypeConverterReg
                     }
                 }
                 return checked(builder.result(), targetType);
-            } catch (ClassCastException e) {
+            } catch (ClassCastException | IllegalArgumentException e) {
                 context.reject(map, e);
                 return Optional.empty();
             }

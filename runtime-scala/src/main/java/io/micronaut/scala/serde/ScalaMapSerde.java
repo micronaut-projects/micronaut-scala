@@ -29,6 +29,7 @@ import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 import scala.Tuple2;
 import scala.collection.Map;
+import scala.runtime.EnumValue;
 
 import java.io.IOException;
 
@@ -49,7 +50,8 @@ import java.io.IOException;
  * introspected as a bean. A JSON key is a string whatever the map's key is. A string key is
  * written as it is, a Scala 3 enum key as its case name -- what the deserializer reads back, where
  * {@code toString} may be overridden for display -- and any other key as the conversion service
- * makes it a string, as serialization does for a {@code java.util.Map}.</p>
+ * makes it a string, as serialization does for a {@code java.util.Map}. An enum case that
+ * carries data is refused as a key: its name is its case's, which every instance shares.</p>
  *
  * @param <K> The key type
  * @param <V> The value type
@@ -69,11 +71,8 @@ public final class ScalaMapSerde<K, V> implements CustomizableSerializer<Map<K, 
 
             @Override
             public void serialize(Encoder encoder, EncoderContext encoderContext,
-                                  Argument<? extends Map<K, V>> mapType, @Nullable Map<K, V> value) throws IOException {
-                if (value == null) {
-                    encoder.encodeNull();
-                    return;
-                }
+                                  Argument<? extends Map<K, V>> mapType, Map<K, V> value) throws IOException {
+                // Never asked to write a null: serialization writes an absent map itself.
                 Encoder object = encoder.encodeObject(mapType);
                 scala.collection.Iterator<Tuple2<K, V>> entries = value.iterator();
                 while (entries.hasNext()) {
@@ -111,6 +110,12 @@ public final class ScalaMapSerde<K, V> implements CustomizableSerializer<Map<K, 
             return text.toString();
         }
         if (key instanceof scala.reflect.Enum enumKey) {
+            if (!(key instanceof EnumValue)) {
+                // A case that carries data has its case's name, which every instance shares:
+                // Circle(1) and Circle(2) would both be written as the field "Circle".
+                throw new SerdeException("Cannot write [" + key + "] as a Map key: an enum case that carries "
+                    + "data has no name of its own, so two such keys would be written as the same field");
+            }
             return ScalaEnums.caseName(enumKey);
         }
         try {

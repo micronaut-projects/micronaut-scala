@@ -58,13 +58,9 @@ public final class ScalaIterableSerde<T> implements CustomizableSerializer<Itera
 
             @Override
             public void serialize(Encoder encoder, EncoderContext encoderContext,
-                                  Argument<? extends Iterable<T>> iterableType, @Nullable Iterable<T> value)
+                                  Argument<? extends Iterable<T>> iterableType, Iterable<T> value)
                 throws IOException {
-                if (value == null) {
-                    // An absent collection, which is not the same document as an empty one.
-                    encoder.encodeNull();
-                    return;
-                }
+                // Never asked to write a null: serialization writes an absent collection itself.
                 Encoder array = encoder.encodeArray(iterableType);
                 int index = 0;
                 scala.collection.Iterator<T> elements = value.iterator();

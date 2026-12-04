@@ -16,10 +16,14 @@
 package io.micronaut.docs.serde
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import io.micronaut.core.annotation.Nullable
+import io.micronaut.core.convert.{MutableConversionService, TypeConverterRegistrar}
 import io.micronaut.serde.annotation.Serdeable
+import jakarta.inject.Singleton
 
 import scala.collection.immutable.SortedSet
 import scala.collection.mutable
+import scala.jdk.CollectionConverters.*
 
 /** An enum that is also a `java.lang.Enum`, which is how the guide says to write one that is
   * bound from configuration. Both Micronaut Serialization's enum support and the Scala one
@@ -72,10 +76,89 @@ case class Concrete(
 @Serdeable
 case class Flags(immutableBits: scala.collection.immutable.BitSet, mutableBits: mutable.BitSet)
 
+/** A map keyed by enum cases that carry data, which no field name can stand for. */
+@Serdeable
+case class ShapeIndex(byShape: Map[Shape, String])
+
+/** An enum whose singleton cases pass arguments to the enum's constructor. */
+enum Planet(val mass: Double):
+  case Mercury extends Planet(0.33)
+  case Earth extends Planet(5.97)
+
+@Serdeable
+case class Orbit(planet: Planet)
+
+/** An enum with a singleton case and a case that carries data. */
+enum Tree:
+  case Leaf
+  @Serdeable case Node(value: Int)
+
+@Serdeable
+case class Forest(trees: List[Tree])
+
+/** An enum member that may be null, as an unknown name is read when configured to. */
+@Serdeable
+case class MaybeTicket(@Nullable priority: Priority)
+
+/** A collection of the application's own: no standard companion builds it, so reading one
+  * back takes a converter the application registers, from the Java list the document decodes
+  * to.
+  */
+final class Tags(val values: List[String]) extends scala.collection.AbstractIterable[String]:
+  override def iterator: Iterator[String] = values.iterator
+  override def equals(other: Any): Boolean = other match
+    case tags: Tags => tags.values == values
+    case _          => false
+  override def hashCode: Int = values.hashCode
+
+@Singleton
+class TagsConverters extends TypeConverterRegistrar:
+  override def register(conversionService: MutableConversionService): Unit =
+    conversionService.addConverter(
+      classOf[java.util.List[?]],
+      classOf[Tags],
+      (list: java.util.List[?]) => Tags(list.asScala.map(String.valueOf).toList)
+    )
+
+@Serdeable
+case class Tagged(tags: Tags)
+
+/** An enum nested in an object, whose class gets no static forwarders for its cases. */
+object Palette:
+  enum Colour:
+    case Red, Green
+
+@Serdeable
+case class Swatch(colour: Palette.Colour)
+
+/** A value no serializer can write: nothing introspects it. */
+final class Opaque
+
+@Serdeable
+case class Loose(items: List[Any], byKey: Map[String, Any])
+
+@Serdeable
+case class Keyed(byKey: Map[String, String])
+
 object EdgeFixtures:
 
   def flags: Flags = Flags(scala.collection.immutable.BitSet(3, 1), mutable.BitSet(2))
 
+  def shapeIndex: ShapeIndex = ShapeIndex(Map(Shape.Circle(1) -> "small", Shape.Circle(2) -> "large"))
+
+  def orbit: Orbit = Orbit(Planet.Earth)
+
+  def forest: Forest = Forest(List(Tree.Leaf, Tree.Node(1)))
+
+  def tagged: Tagged = Tagged(Tags(List("a", "b")))
+
+  def swatch: Swatch = Swatch(Palette.Colour.Green)
+
+  def opaqueElement: Loose = Loose(List("fine", Opaque()), Map.empty)
+
+  def opaqueValue: Loose = Loose(Nil, Map("hidden" -> Opaque()))
+
+  def nullKey: Keyed = Keyed(Map((null: String) -> "x"))
 
   def logging: Logging = Logging(Level.Info)
 

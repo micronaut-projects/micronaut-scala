@@ -132,7 +132,13 @@ public final class ScalaCollectionFactory {
 
     @SuppressWarnings("unchecked")
     private static Ordering<Object> naturalOrdering() {
-        Comparator<Object> natural = (left, right) -> ((Comparable<Object>) left).compareTo(right);
+        Comparator<Object> natural = (left, right) -> {
+            if (left == null || right == null) {
+                // Said here rather than left to a NullPointerException from compareTo.
+                throw new IllegalArgumentException("A sorted collection cannot hold null");
+            }
+            return ((Comparable<Object>) left).compareTo(right);
+        };
         return scala.math.Ordering$.MODULE$.comparatorToOrdering(natural);
     }
 

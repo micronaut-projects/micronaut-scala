@@ -134,8 +134,8 @@ public final class ScalaEnums {
         } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }
-        Map<String, scala.reflect.Enum> byName = new LinkedHashMap<>(cases.length * 2);
-        Map<String, scala.reflect.Enum> byLowerCaseName = new LinkedHashMap<>(cases.length * 2);
+        Map<String, scala.reflect.Enum> byName = LinkedHashMap.newLinkedHashMap(cases.length);
+        Map<String, scala.reflect.Enum> byLowerCaseName = LinkedHashMap.newLinkedHashMap(cases.length);
         for (Object value : cases) {
             scala.reflect.Enum constant = (scala.reflect.Enum) value;
             String name = caseName(constant);
