@@ -1,0 +1,298 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.scala.processing
+
+import dotty.tools.dotc.Main
+import io.micronaut.core.beans.BeanIntrospector
+import io.micronaut.inject.annotation.AbstractAnnotationMetadataBuilder
+import io.micronaut.inject.ast.ClassElement
+import io.micronaut.inject.ast.ElementQuery
+import io.micronaut.inject.visitor.BeanElementVisitor
+import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import io.micronaut.scala.processing.test.ScalaCompiler
+import io.micronaut.scala.processing.test.ScalaPipelineProbeVisitor
+
+import javax.tools.ToolProvider
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.function.Consumer
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+
+/**
+ * Findings of the review of the audit branch, each held against what inject-java does with the
+ * same input.
+ */
+class ScalaPipelineAuditReviewSpec extends AbstractScalaTypeElementSpec {
+
+    private static final String RECORDING_VISITOR = '''
+package reviewvisitor;
+
+import io.micronaut.inject.ast.beans.BeanElement;
+import io.micronaut.inject.visitor.BeanElementVisitor;
+import io.micronaut.inject.visitor.VisitorContext;
+
+public class RecordingBeanElementVisitor implements BeanElementVisitor<jakarta.inject.Singleton> {
+    @Override
+    public BeanElement visitBeanElement(BeanElement beanElement, VisitorContext visitorContext) {
+        System.setProperty("review.visitor.visited", beanElement.getBeanTypes().iterator().next().getName());
+        return beanElement;
+    }
+}
+'''
+
+    void "a bean element visitor core did not load for this compilation is reported, not silently skipped"() {
+        given: '''core's list of bean element visitors already read, as by an earlier compilation in
+                  this JVM: it is a static final list, read once for every compilation to come'''
+        assert BeanElementVisitor.VISITORS != null
+        def visitorDirectory = compileJavaVisitor()
+        System.clearProperty('review.visitor.visited')
+
+        when: 'a compilation has a bean element visitor of its own on its classpath'
+        def warnings = ScalaCompiler.compile([ScalaCompiler.SourceFile.scala('reviewvisit.Bean', '''
+package reviewvisit
+
+@jakarta.inject.Singleton
+class Bean
+''')], [], [visitorDirectory], { ClassElement element -> } as Consumer<ClassElement>).warnings()
+
+        then: 'it cannot be run, and javac would have run it: the build says so'
+        System.getProperty('review.visitor.visited') == null
+        warnings.any { it.contains('reviewvisitor.RecordingBeanElementVisitor') }
+
+        cleanup:
+        System.clearProperty('review.visitor.visited')
+    }
+
+    void 'a package query lists the nested classes of a package, from source and from the classpath alike'() {
+        given:
+        def source = '''
+package nesting
+
+class Outer
+
+object Outer:
+  class Inner
+'''
+        def directory = precompile(ScalaCompiler.SourceFile.scala('nesting.Outer', source))
+        def jar = jarOf(directory)
+
+        expect: 'JavaVisitorContext.populateClassElements recurses into the member types of every class'
+        packageQuery('nesting', [], source).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
+        packageQuery('nesting', [directory], null).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
+        packageQuery('nesting', [jar], null).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
+    }
+
+    void 'a getter and a setter of two type variables erasing alike are not one property'() {
+        when:
+        def element = buildClassElement('pairs.Pair', '''
+package pairs
+
+class Pair[A, B]:
+  private var value: Any = null
+  def first: A = value.asInstanceOf[A]
+  def first_=(v: B): Unit = value = v
+''')
+
+        then: 'A and B both erase to Object, and are still not the same type'
+        !element.beanProperties.any { it.name == 'first' && !it.readOnly }
+    }
+
+    void 'a constructor default of a library is read from the library, not from the consuming compilation'(List<String> libraryOptions, List<String> consumerOptions, boolean defaulted) {
+        given: 'a library compiled on its own, with or without its static forwarders'
+        def library = ScalaCompiler.compileToDirectory([ScalaCompiler.SourceFile.scala('xlib.Target', '''
+package xlib
+
+class Target(val a: String = "from-default")
+''')], libraryOptions)
+
+        when: 'another compilation, with the opposite setting, introspects its class'
+        def loader = ScalaCompiler.compile([ScalaCompiler.SourceFile.scala('xapp.Holder', '''
+package xapp
+
+@io.micronaut.core.annotation.Introspected(classes = Array(classOf[xlib.Target]))
+class Holder
+''')], consumerOptions, [library], { ClassElement element -> } as Consumer<ClassElement>).classLoader()
+        def introspection = BeanIntrospector.forClassLoader(loader).getIntrospection(loader.loadClass('xlib.Target'))
+        def instantiated = null
+        try {
+            instantiated = introspection.instantiate()
+        } catch (io.micronaut.core.reflect.exception.InstantiationException ignored) {
+        }
+
+        then: 'the default is used exactly when the library has the accessor to call'
+        (instantiated != null) == defaulted
+        !defaulted || instantiated.a() == 'from-default'
+
+        where:
+        libraryOptions      | consumerOptions     | defaulted
+        ['-Xno-forwarders'] | []                  | false
+        []                  | ['-Xno-forwarders'] | true
+    }
+
+    void 'a companion creator of a library is taken from the library, not from the consuming compilation'(List<String> libraryOptions, List<String> consumerOptions, String name) {
+        given: 'a library compiled on its own, with or without the static forwarder of its creator'
+        def library = ScalaCompiler.compileToDirectory([ScalaCompiler.SourceFile.scala('xcreator.Widget', '''
+package xcreator
+
+class Widget(val name: String)
+
+object Widget:
+  @io.micronaut.core.annotation.Creator
+  def of(name: String): Widget = Widget(name + "-created")
+''')], libraryOptions)
+
+        when: 'another compilation, with the opposite setting, introspects its class'
+        def loader = ScalaCompiler.compile([ScalaCompiler.SourceFile.scala('xcreatorapp.Holder', '''
+package xcreatorapp
+
+@io.micronaut.core.annotation.Introspected(classes = Array(classOf[xcreator.Widget]))
+class Holder
+''')], consumerOptions, [library], { ClassElement element -> } as Consumer<ClassElement>).classLoader()
+        def introspection = BeanIntrospector.forClassLoader(loader).getIntrospection(loader.loadClass('xcreator.Widget'))
+
+        then: '''the creator is called exactly when the library has its forwarder; otherwise the
+                 constructor, rather than a static method the class does not have'''
+        introspection.instantiate('w').name() == name
+
+        where:
+        libraryOptions      | consumerOptions     | name
+        ['-Xno-forwarders'] | []                  | 'w'
+        []                  | ['-Xno-forwarders'] | 'w-created'
+    }
+
+    void 'an enum whose companion defines a parser of its own is not an enumeration'() {
+        when:
+        def element = buildClassElement('ops.Op', '''
+package ops
+
+enum Op:
+  case Add(a: Int, b: Int)
+  case Neg
+
+object Op:
+  def valueOf(name: String): Option[Op] = if name == "Neg" then Some(Op.Neg) else None
+''')
+
+        then: '''the compiler generates values and valueOf only for an enum of singleton cases; a
+                 valueOf the user wrote does not make this one an enumeration'''
+        !element.isEnum()
+    }
+
+    void "core's static state is cleared even when writing the service descriptors fails"() {
+        given: 'an output directory where the service descriptors cannot be written'
+        AbstractAnnotationMetadataBuilder.clearCaches()
+        def work = Files.createTempDirectory('finish-failure')
+        def output = Files.createDirectories(work.resolve('classes'))
+        Files.createDirectories(output.resolve('META-INF'))
+        Files.writeString(output.resolve('META-INF/services'), 'not a directory')
+        def source = work.resolve('Probe.scala')
+        Files.writeString(source, '''
+package finishing
+
+@io.micronaut.core.annotation.Introspected
+@jakarta.inject.Singleton
+class Probe(val name: String)
+''')
+        def arguments = [
+            '-classpath', System.getProperty('micronaut.scala.test.classpath'),
+            '-d', output.toString(),
+            '-Xplugin:' + System.getProperty('micronaut.scala.plugin.jar'),
+            source.toString()
+        ] as String[]
+
+        when:
+        Integer sizeDuringCompilation = null
+        List<String> problems = []
+        ScalaPipelineProbeVisitor.probing({ element, context ->
+            if (element.name == 'finishing.Probe') {
+                sizeDuringCompilation = annotationDefaults().size()
+                context.visitServiceDescriptor('review.Service', 'review.Impl')
+            }
+        }, {
+            try {
+                def reporter = Main.process(arguments)
+                def errors = reporter.allErrors().iterator()
+                while (errors.hasNext()) {
+                    problems << errors.next().message()
+                }
+            } catch (Throwable e) {
+                problems << String.valueOf(e)
+            }
+        })
+
+        then: 'the compilation used the cache, and failed writing the service files when the context finished'
+        sizeDuringCompilation > 0
+        problems.any { it.contains('service definition files') }
+
+        and: '''BeanDefinitionWriter.finish ran although the finish before it threw: nothing
+                 else would have cleared it for the next compilation in the JVM'''
+        annotationDefaults().isEmpty()
+
+        cleanup:
+        work.toFile().deleteDir()
+    }
+
+    private Set<String> packageQuery(String aPackage, List<Path> classpath, String source) {
+        Set<String> found = null
+        ScalaPipelineProbeVisitor.probing({ element, context ->
+            if (element.name == 'anchor.Anchor') {
+                found = context.getClassElements(aPackage, '*')*.name as Set
+            }
+        }, {
+            def sources = [ScalaCompiler.SourceFile.scala('anchor.Anchor', 'package anchor\n\nclass Anchor\n')]
+            if (source != null) {
+                sources << ScalaCompiler.SourceFile.scala(aPackage + '.Source', source)
+            }
+            ScalaCompiler.compile(sources, [], classpath, { ClassElement element -> } as Consumer<ClassElement>)
+        })
+        assert found != null
+        found
+    }
+
+    private static Path jarOf(Path directory) {
+        def jar = Files.createTempFile('nesting', '.jar')
+        new JarOutputStream(Files.newOutputStream(jar)).withCloseable { out ->
+            Files.walk(directory).filter { Files.isRegularFile(it) }.sorted().each { file ->
+                out.putNextEntry(new JarEntry(directory.relativize(file).toString().replace(File.separatorChar, '/' as char)))
+                out.write(Files.readAllBytes(file))
+                out.closeEntry()
+            }
+        }
+        jar
+    }
+
+    private static Path compileJavaVisitor() {
+        def work = Files.createTempDirectory('review-visitor')
+        def sourceFile = work.resolve('src/reviewvisitor/RecordingBeanElementVisitor.java')
+        Files.createDirectories(sourceFile.parent)
+        Files.writeString(sourceFile, RECORDING_VISITOR)
+        def classes = Files.createDirectories(work.resolve('classes'))
+        int result = ToolProvider.systemJavaCompiler.run(null, null, null,
+            '-classpath', System.getProperty('java.class.path'), '-d', classes.toString(), sourceFile.toString())
+        assert result == 0
+        def services = classes.resolve('META-INF/services/io.micronaut.inject.visitor.BeanElementVisitor')
+        Files.createDirectories(services.parent)
+        Files.writeString(services, 'reviewvisitor.RecordingBeanElementVisitor\n')
+        classes
+    }
+
+    private static Map<?, ?> annotationDefaults() {
+        def field = AbstractAnnotationMetadataBuilder.getDeclaredField('ANNOTATION_DEFAULTS')
+        field.accessible = true
+        (Map<?, ?>) field.get(null)
+    }
+}

@@ -29,6 +29,8 @@ import java.lang.classfile.Signature;
 import java.lang.classfile.TypeAnnotation;
 import java.lang.classfile.attribute.AnnotationDefaultAttribute;
 import java.lang.classfile.attribute.ConstantValueAttribute;
+import java.lang.classfile.attribute.InnerClassInfo;
+import java.lang.classfile.attribute.InnerClassesAttribute;
 import java.lang.classfile.attribute.MethodParametersAttribute;
 import java.lang.classfile.attribute.RuntimeInvisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
@@ -41,8 +43,11 @@ import java.lang.classfile.attribute.RuntimeVisibleTypeAnnotationsAttribute;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * The annotations on the parameters of a Java class file's methods.
@@ -77,8 +82,10 @@ public final class ClassFileParameterAnnotations {
 
     private final Map<String, List<MethodModel>> methodsByName = new LinkedHashMap<>();
     private final Map<String, FieldModel> fieldsByName = new LinkedHashMap<>();
+    private final int constructorLeadingParameters;
 
     private ClassFileParameterAnnotations(ClassModel classModel) {
+        constructorLeadingParameters = constructorLeadingParameters(classModel);
         for (MethodModel method : classModel.methods()) {
             methodsByName.computeIfAbsent(method.methodName().stringValue(), ignored -> new ArrayList<>()).add(method);
         }
@@ -95,6 +102,24 @@ public final class ClassFileParameterAnnotations {
      */
     public static ClassFileParameterAnnotations parse(byte[] bytes) {
         return new ClassFileParameterAnnotations(ClassFile.of().parse(bytes));
+    }
+
+    /**
+     * The names of the static methods a class file declares: how a class compiled elsewhere is
+     * asked whether it has a static forwarder, which the settings of the compilation reading it
+     * cannot say.
+     *
+     * @param bytes The class file
+     * @return The names of its static methods
+     */
+    public static Set<String> staticMethodNames(byte[] bytes) {
+        Set<String> names = new LinkedHashSet<>();
+        for (MethodModel method : ClassFile.of().parse(bytes).methods()) {
+            if (method.flags().has(AccessFlag.STATIC)) {
+                names.add(method.methodName().stringValue());
+            }
+        }
+        return names;
     }
 
     /**
@@ -121,11 +146,23 @@ public final class ClassFileParameterAnnotations {
      */
     public MethodAnnotations forMethod(String name, List<String> erasedParameterTypes) {
         List<MethodModel> candidates = methodsByName.getOrDefault(name, List.of());
-        MethodModel match = matching(candidates, erasedParameterTypes, 0);
-        int skip = 0;
-        if (match == null && CONSTRUCTOR.equals(name)) {
-            match = matching(candidates, erasedParameterTypes, 1);
-            skip = 1;
+        MethodModel match;
+        int skip;
+        if (CONSTRUCTOR.equals(name) && constructorLeadingParameters >= 0) {
+            // Known from the class, and only that: the descriptor of `E()` in an enum is
+            // `(String, int)`, the same as the written parameters of `E(String, int)`, so
+            // trying no leading parameters first matched the wrong constructor.
+            skip = constructorLeadingParameters;
+            match = matching(candidates, erasedParameterTypes, skip);
+        } else {
+            match = matching(candidates, erasedParameterTypes, 0);
+            skip = 0;
+            // A class its attributes do not describe, a local or anonymous one, may still lead
+            // with an enclosing instance.
+            for (int leading = 1; match == null && leading <= 2 && CONSTRUCTOR.equals(name); leading++) {
+                match = matching(candidates, erasedParameterTypes, leading);
+                skip = leading;
+            }
         }
         if (match == null) {
             return MethodAnnotations.NONE;
@@ -166,8 +203,37 @@ public final class ClassFileParameterAnnotations {
                 }
             }
         }
-        MethodAnnotations result = new MethodAnnotations(returnType, parameters);
+        MethodAnnotations result = new MethodAnnotations(returnType, parameters, skip == 0 ? List.of() : parameterNames(match, skip, parameters.size()));
         return result.isEmpty() ? MethodAnnotations.NONE : result;
+    }
+
+    /**
+     * The names of a constructor's written parameters, when its descriptor leads with ones the
+     * language does not show.
+     *
+     * <p>{@code MethodParameters} describes the descriptor's parameters, and the compiler
+     * matches its entries to the method's parameters by position, so where the two differ in
+     * length -- the two an enum constructor takes before its own -- no name lands where it
+     * belongs, and every parameter is left as {@code x$0}, {@code x$1}. javac's model names
+     * them as written.</p>
+     *
+     * @param method The constructor
+     * @param skip The number of leading parameters the descriptor has beyond the written ones
+     * @param count The number of written parameters
+     * @return The names, or empty when the class file does not record them for every parameter
+     */
+    private static List<String> parameterNames(MethodModel method, int skip, int count) {
+        List<String> names = method.findAttribute(Attributes.methodParameters())
+            .map(MethodParametersAttribute::parameters)
+            .map(parameters -> parameters.stream()
+                .map(parameter -> parameter.name().map(entry -> entry.stringValue()).orElse(""))
+                .toList())
+            .orElse(List.of());
+        if (names.size() != skip + count) {
+            return List.of();
+        }
+        List<String> written = names.subList(skip, names.size());
+        return written.contains("") ? List.of() : List.copyOf(written);
     }
 
     /**
@@ -316,6 +382,35 @@ public final class ClassFileParameterAnnotations {
         return result;
     }
 
+    /**
+     * The parameters javac puts in front of a constructor's written ones: the constant's name
+     * and ordinal for an enum, the enclosing instance for an inner (non-static member) class,
+     * none for a top-level or static nested class. {@code -1} when the class file does not say:
+     * a local or anonymous class, whose constructor may or may not take an enclosing instance.
+     *
+     * @param classModel The class
+     * @return The number of leading synthetic parameters, or {@code -1} if unknown
+     */
+    private static int constructorLeadingParameters(ClassModel classModel) {
+        if (classModel.flags().has(AccessFlag.ENUM)
+            && classModel.superclass().map(superclass -> "java/lang/Enum".equals(superclass.asInternalName())).orElse(false)) {
+            return 2;
+        }
+        String thisClass = classModel.thisClass().asInternalName();
+        Optional<InnerClassesAttribute> innerClasses = classModel.findAttribute(Attributes.innerClasses());
+        if (innerClasses.isPresent()) {
+            for (InnerClassInfo inner : innerClasses.get().classes()) {
+                if (inner.innerClass().asInternalName().equals(thisClass)) {
+                    if (inner.outerClass().isEmpty()) {
+                        return -1;
+                    }
+                    return inner.flags().contains(AccessFlag.STATIC) ? 0 : 1;
+                }
+            }
+        }
+        return 0;
+    }
+
     private static @Nullable MethodModel matching(List<MethodModel> candidates, List<String> erasedParameterTypes, int leading) {
         List<MethodModel> byArity = candidates.stream()
             .filter(method -> method.methodTypeSymbol().parameterCount() == erasedParameterTypes.size() + leading)
@@ -430,19 +525,22 @@ public final class ClassFileParameterAnnotations {
      * @param returnType Type annotations on the return type
      * @param parameters Per parameter, in order: its parameter annotations and the type
      *     annotations on its type; empty lists where there are none
+     * @param parameterNames The names of the parameters, where the compiler could not place
+     *     them; empty otherwise
      */
-    public record MethodAnnotations(List<Annotation> returnType, List<List<Annotation>> parameters) {
+    public record MethodAnnotations(List<Annotation> returnType, List<List<Annotation>> parameters, List<String> parameterNames) {
 
         /** A method that was not found, or annotates nothing this reads. */
-        public static final MethodAnnotations NONE = new MethodAnnotations(List.of(), List.of());
+        public static final MethodAnnotations NONE = new MethodAnnotations(List.of(), List.of(), List.of());
 
         /**
-         * Whether this method has any annotations recorded in its class file.
+         * Whether this method has any annotations, or parameter names the compiler could not
+         * place, recorded in its class file.
          *
          * @return Whether anything was read
          */
         public boolean isEmpty() {
-            return returnType.isEmpty() && parameters.stream().allMatch(List::isEmpty);
+            return returnType.isEmpty() && parameters.stream().allMatch(List::isEmpty) && parameterNames.isEmpty();
         }
     }
 

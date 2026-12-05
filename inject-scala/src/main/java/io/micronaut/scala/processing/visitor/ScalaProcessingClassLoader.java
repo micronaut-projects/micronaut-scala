@@ -22,7 +22,8 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.Collections;
 import java.util.Enumeration;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * The classloader a compilation's visitors run in: the compiler's output directory and the
@@ -129,9 +130,19 @@ public final class ScalaProcessingClassLoader extends URLClassLoader {
         if (isSharedWithPlugin(name)) {
             return super.getResources(name);
         }
-        List<URL> resources = Collections.list(findResources(name));
-        resources.addAll(Collections.list(getParent().getResources(name)));
-        return Collections.enumeration(resources);
+        // Each resource once, though both sides may list it. The compilation classpath and the
+        // compiler's own classpath overlap whenever a jar is on both, and a service descriptor
+        // listed twice is a service loaded twice: SoftServiceLoader does not de-duplicate, so
+        // core's BeanElementVisitorLoader started, ran and finished every bean element visitor
+        // twice over.
+        Map<String, URL> resources = new LinkedHashMap<>();
+        for (URL resource : Collections.list(findResources(name))) {
+            resources.putIfAbsent(resource.toExternalForm(), resource);
+        }
+        for (URL resource : Collections.list(getParent().getResources(name))) {
+            resources.putIfAbsent(resource.toExternalForm(), resource);
+        }
+        return Collections.enumeration(resources.values());
     }
 
     @Override

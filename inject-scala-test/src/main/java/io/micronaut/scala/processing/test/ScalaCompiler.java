@@ -340,6 +340,45 @@ public final class ScalaCompiler {
         }
     }
 
+    /**
+     * Compiles several sources in one compiler run and returns every diagnostic the compiler
+     * produced, without failing on errors.
+     *
+     * @param sources The sources
+     * @param compilerOptions The additional compiler options
+     * @return The diagnostics, with the output directory they were compiled into
+     */
+    public static Diagnostics buildAndGetDiagnostics(List<SourceFile> sources, List<String> compilerOptions) {
+        try {
+            Path workDirectory = Files.createTempDirectory("micronaut-scala-test");
+            registerForCleanup(workDirectory);
+            Path sourceDirectory = Files.createDirectories(workDirectory.resolve("src"));
+            Path outputDirectory = Files.createDirectories(workDirectory.resolve("classes"));
+            List<Path> sourceFiles = new ArrayList<>();
+            for (SourceFile source : sources) {
+                Path sourceFile = sourceDirectory.resolve(source.className().replace('.', '/') + source.extension());
+                Files.createDirectories(sourceFile.getParent());
+                Files.writeString(sourceFile, source.source(), StandardCharsets.UTF_8);
+                sourceFiles.add(sourceFile);
+            }
+            return runCompiler(outputDirectory, sourceFiles, compilerOptions, false);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Compiles several sources in one compiler run and returns the output directory.
+     *
+     * @param sources The sources
+     * @param compilerOptions The additional compiler options
+     * @return The output directory
+     */
+    public static Path compileToDirectory(List<SourceFile> sources, List<String> compilerOptions) {
+        return compile(sources, compilerOptions, classElement -> {
+        }).outputDirectory();
+    }
+
     static Compilation compile(String className, String source, Consumer<ClassElement> classElementConsumer) {
         return compile(className, source, List.of(), classElementConsumer);
     }

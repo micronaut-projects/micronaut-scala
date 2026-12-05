@@ -68,15 +68,15 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
         }
         if (type.primitive()) {
             return switch (type.name()) {
-                case "boolean" -> primitiveElement(PrimitiveElement.BOOLEAN, type.arrayDimensions());
-                case "byte" -> primitiveElement(PrimitiveElement.BYTE, type.arrayDimensions());
-                case "char" -> primitiveElement(PrimitiveElement.CHAR, type.arrayDimensions());
-                case "double" -> primitiveElement(PrimitiveElement.DOUBLE, type.arrayDimensions());
-                case "float" -> primitiveElement(PrimitiveElement.FLOAT, type.arrayDimensions());
-                case "int" -> primitiveElement(PrimitiveElement.INT, type.arrayDimensions());
-                case "long" -> primitiveElement(PrimitiveElement.LONG, type.arrayDimensions());
-                case "short" -> primitiveElement(PrimitiveElement.SHORT, type.arrayDimensions());
-                case "void" -> primitiveElement(PrimitiveElement.VOID, type.arrayDimensions());
+                case "boolean" -> primitiveElement(type, PrimitiveElement.BOOLEAN);
+                case "byte" -> primitiveElement(type, PrimitiveElement.BYTE);
+                case "char" -> primitiveElement(type, PrimitiveElement.CHAR);
+                case "double" -> primitiveElement(type, PrimitiveElement.DOUBLE);
+                case "float" -> primitiveElement(type, PrimitiveElement.FLOAT);
+                case "int" -> primitiveElement(type, PrimitiveElement.INT);
+                case "long" -> primitiveElement(type, PrimitiveElement.LONG);
+                case "short" -> primitiveElement(type, PrimitiveElement.SHORT);
+                case "void" -> primitiveElement(type, PrimitiveElement.VOID);
                 default -> new ScalaClassElement(type, visitorContext, visitorContext.annotationMetadata(type));
             };
         }
@@ -99,8 +99,21 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
         return new ScalaClassElement(type, visitorContext, visitorContext.annotationMetadata(type));
     }
 
-    private ClassElement primitiveElement(PrimitiveElement element, int arrayDimensions) {
-        return arrayDimensions == 0 ? element : element.withArrayDimensions(arrayDimensions);
+    /**
+     * A primitive type, or an array of one.
+     *
+     * <p>An array is a reference, so what is written on it is kept: {@code Array[Int] | Null} is
+     * a nullable {@code int[]} as {@code Array[String] | Null} is a nullable {@code String[]}.
+     * The shared constant was returned for both with nothing on it, so the {@code int[]} lost
+     * its nullability while the {@code String[]} kept it.</p>
+     */
+    private ClassElement primitiveElement(ScalaTypeData type, PrimitiveElement element) {
+        int arrayDimensions = type.arrayDimensions();
+        if (arrayDimensions == 0) {
+            return element;
+        }
+        PrimitiveElement array = element.withArrayDimensions(arrayDimensions);
+        return type.annotatedTypeUse() ? array.withAnnotationMetadata(visitorContext.annotationMetadata(type)) : array;
     }
 
     Map<String, ClassElement> typeArguments(ScalaTypeData type) {

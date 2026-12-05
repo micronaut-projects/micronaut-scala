@@ -99,6 +99,19 @@ final class ScalaWildcardElement extends ScalaClassElement implements WildcardEl
     }
 
     /**
+     * Every other copy -- {@code withTypeArguments} among them -- stays a wildcard too, as
+     * {@code JavaWildcardElement}'s does, except an array of one; see
+     * {@link #withAnnotationMetadata}.
+     */
+    @Override
+    ClassElement copy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
+        if (newTypeData.arrayDimensions() > 0) {
+            return super.copy(newTypeData, annotationMetadata);
+        }
+        return new ScalaWildcardElement(newTypeData, visitorContext, annotationMetadata);
+    }
+
+    /**
      * Two wildcards are the same only when their bounds are, so they cannot share the
      * erasure-keyed equality of an ordinary class element.
      */

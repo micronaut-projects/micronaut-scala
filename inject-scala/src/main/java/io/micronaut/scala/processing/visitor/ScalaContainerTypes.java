@@ -42,6 +42,8 @@ import java.util.Map;
 final class ScalaContainerTypes {
 
     private static final String SCALA_COLLECTION_PREFIX = "scala.collection.";
+    private static final String SCALA_ITERABLE = "scala.collection.Iterable";
+    private static final String SCALA_MAP = "scala.collection.Map";
     private static final String ITERABLE = Iterable.class.getName();
     private static final String ITERABLE_PARAMETER = "T";
 
@@ -55,8 +57,27 @@ final class ScalaContainerTypes {
      * @return Whether beans of this type contribute their elements as beans
      */
     static boolean isContainerType(ClassElement element) {
-        String name = element.getName();
-        return DefaultArgument.CONTAINER_TYPES.contains(name) || name.startsWith(SCALA_COLLECTION_PREFIX);
+        return DefaultArgument.CONTAINER_TYPES.contains(element.getName()) || isScalaElementCollection(element);
+    }
+
+    /**
+     * Whether a type is one of Scala's collections of elements: a {@code scala.collection}
+     * type that is a {@code scala.collection.Iterable} and not a {@code scala.collection.Map}.
+     *
+     * <p>The package prefix alone was the test, which made a container of every type in it --
+     * {@code Map}, whose elements are pairs and which {@code java.util.Map} is not in
+     * {@link DefaultArgument#CONTAINER_TYPES} either, and {@code Iterator} and the builders,
+     * which are not collections at all. A {@code View} is a {@code scala.collection.Iterable}
+     * and stays one, as {@code micronaut-runtime-scala} converts it like any other.</p>
+     *
+     * @param element The element
+     * @return Whether it is a Scala collection of elements
+     */
+    static boolean isScalaElementCollection(ClassElement element) {
+        if (element.isArray() || !element.getName().startsWith(SCALA_COLLECTION_PREFIX)) {
+            return false;
+        }
+        return element.isAssignable(SCALA_ITERABLE) && !element.isAssignable(SCALA_MAP);
     }
 
     /**
@@ -80,8 +101,7 @@ final class ScalaContainerTypes {
      * @return Whether to treat the assignment as possible
      */
     static boolean isAssignableToIterable(ClassElement element, String type) {
-        return Iterable.class.getName().equals(type)
-            && element.getName().startsWith(SCALA_COLLECTION_PREFIX);
+        return ITERABLE.equals(type) && isScalaElementCollection(element);
     }
 
     /**
@@ -99,8 +119,7 @@ final class ScalaContainerTypes {
     static Map<String, Map<String, ClassElement>> withIterableTypeArguments(
         ClassElement element,
         Map<String, Map<String, ClassElement>> allTypeArguments) {
-        if (allTypeArguments.containsKey(ITERABLE)
-            || !element.getName().startsWith(SCALA_COLLECTION_PREFIX)) {
+        if (allTypeArguments.containsKey(ITERABLE) || !isScalaElementCollection(element)) {
             return allTypeArguments;
         }
         Map<String, ClassElement> typeArguments = element.getTypeArguments();
