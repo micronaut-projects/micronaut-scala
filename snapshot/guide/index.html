@@ -2140,8 +2140,9 @@ Micronaut and ASM classes it needs because the compiler loads plugins in an
 isolated classloader.</p>
 </div>
 <div class="paragraph">
-<p>Most bundled dependencies are omitted from the published POM to avoid resolving
-them again as separate plugin jars. Keep the compiler plugin on the compiler
+<p>The bundled dependencies are omitted from the published POM to avoid resolving
+them again as separate plugin jars. Its only declared dependency is
+<code>scala3-library_3</code> at the plugin&#8217;s own compiler version. Keep the compiler plugin on the compiler
 plugin configuration: putting it on an application&#8217;s runtime classpath can
 introduce conflicting copies of Micronaut and ASM.</p>
 </div>
@@ -2157,7 +2158,9 @@ present. Include it at runtime when your application uses these features.</p>
 </div>
 <div class="paragraph">
 <p>This artifact has no compiler-version suffix because it does not run inside the
-compiler.</p>
+compiler. It declares <code>scala3-library_3</code> at the oldest supported compiler
+release, so the Scala version your project declares takes precedence and is
+not upgraded.</p>
 </div>
 </div>
 </div>
@@ -2581,7 +2584,8 @@ confirm that the visitor using the option is on the compilation classpath. See
 <li>
 <p><code>inject-scala-compiler</code> publishes the primary compiler plugin, and
 <code>inject-scala-compiler-lts</code> and <code>inject-scala-compiler-latest</code> build the same
-sources for Scala 3.3.9 and 3.10.1 respectively.</p>
+sources for Scala 3.3.9 and 3.10.1 respectively. Each runs a <code>smokeTest</code> that
+compiles and starts a small application with its own compiler and plugin jar.</p>
 </li>
 <li>
 <p><code>inject-scala-test-compiler</code> publishes the test harness and runs the compiler
