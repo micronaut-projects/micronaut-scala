@@ -66,6 +66,9 @@ via IncludeGit (slow the first time; override the branch with
 
 - `./gradlew check` for general validation.
 - `./gradlew verifyCompilerArtifacts` for the packaging and publication guards.
+- The parity suites run only against the primary variant. Each variant's
+  `smokeTest` (part of `check`) compiles `inject-scala-test/src/smokeTest` with
+  that variant's own compiler and plugin jar, then boots it with runtime-scala.
 - `./gradlew publishGuide` (or `pG`) after guide or `toc.yml` changes;
   `./gradlew docs` when Javadoc output matters.
 

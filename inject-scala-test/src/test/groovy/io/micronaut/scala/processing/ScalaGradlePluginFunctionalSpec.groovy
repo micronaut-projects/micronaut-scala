@@ -135,14 +135,19 @@ class Demo {
 
     /** Runs the build again over whatever is currently in the project directory. */
     private String rerun() {
-        def wrapper = new File(System.getProperty('micronaut.scala.repository.root'), 'gradlew')
-        def process = new ProcessBuilder(
-                wrapper.absolutePath,
-                '-p', projectDir.toFile().absolutePath,
-                'compileScala',
-                '--offline',
-                '--stacktrace'
-        ).redirectErrorStream(true).start()
+        def root = System.getProperty('micronaut.scala.repository.root')
+        // `gradlew` is a shell script, which Windows cannot execute; there the wrapper is
+        // `gradlew.bat`, and a batch file is run through cmd.exe rather than directly. It is
+        // named relative to the working directory: cmd.exe strips the outer quotes of a /c
+        // command line that holds more than one quoted argument, so a quoted wrapper path and a
+        // quoted -p path, both with spaces, would be split before Gradle started. This way only
+        // the -p argument can need quotes.
+        boolean windows = System.getProperty('os.name').toLowerCase(Locale.ROOT).startsWith('windows')
+        def command = windows
+            ? ['cmd.exe', '/c', '.\\gradlew.bat']
+            : [new File(root, 'gradlew').absolutePath]
+        command += ['-p', projectDir.toFile().absolutePath, 'compileScala', '--offline', '--stacktrace']
+        def process = new ProcessBuilder(command).directory(new File(root)).redirectErrorStream(true).start()
         String output = process.inputStream.text
         int status = process.waitFor()
         if (status != 0) {

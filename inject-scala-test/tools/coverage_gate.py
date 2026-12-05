@@ -15,7 +15,9 @@ import re
 import sys
 from pathlib import Path
 
-SPEC_DIR = Path.home() / "dev/micronaut/scala/inject-scala-test/src/test/groovy/io/micronaut/scala/processing"
+# Resolved from this file, so the gate reads the checkout (or worktree) it lives in rather
+# than whichever one happens to sit at a fixed path under the home directory.
+SPEC_DIR = Path(__file__).resolve().parents[1] / "src/test/groovy/io/micronaut/scala/processing"
 FEATURE = re.compile(r"^\s*void\s+['\"](.+?)['\"]\s*\(\s*\)", re.M)
 
 
@@ -26,6 +28,10 @@ def specs():
 
 def main(topics):
     corpus = list(specs())
+    if not corpus:
+        # An empty inventory reports every topic as uncovered, which reads as a result
+        # rather than as a broken path.
+        sys.exit(f"no specs found under {SPEC_DIR}")
     total = sum(len(FEATURE.findall(text)) for _, text in corpus)
     print(f"inventory: {len(corpus)} specs, {total} feature methods\n")
     verdict = 0

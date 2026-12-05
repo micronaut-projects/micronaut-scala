@@ -22,12 +22,25 @@ micronautBuild {
 // the plugin jar, and the same package in two jars is a split package.
 dependencies {
     api(libs.micronaut.core)
-    api(libs.scala3.library)
+
+    // This artifact is not crossed by Scala version: one jar serves every compiler variant. It
+    // is Java, so it carries no TASTy and only links against the standard library's classes,
+    // which keep the 2.13 binary API across the Scala 3 lines. It therefore declares the oldest
+    // supported line. Declaring the primary 3.9.0 instead upgraded a Scala 3.3 project's
+    // scala3-library_3 (and, through it, scala-library from 2.13 to 3.9), whose TASTy the 3.3
+    // compiler cannot read, and Gradle's Scala plugin then inferred a 3.9 compiler that the
+    // 3.3 compiler plugin does not load in. The oldest line never wins against a consumer's own
+    // version: Gradle takes the highest, and Maven the nearest.
+    api(libs.scala3.lts.library)
 
     // Serialization support is compiled against but not required at runtime: the beans declare
     // `@Requires(classes = ...)`, so an application that does not serialize never loads them and
     // never needs the dependency.
     compileOnly(platform(libs.test.boms.micronaut.serde))
     compileOnly(libs.micronaut.serde.api)
+    // `@Requires` and `@Singleton` on those beans. They were reaching the compile classpath only
+    // through micronaut-serde-api; any application that loads the beans has a context, and with
+    // it micronaut-inject.
+    compileOnly(libs.micronaut.inject)
     annotationProcessor(libs.micronaut.inject.java)
 }

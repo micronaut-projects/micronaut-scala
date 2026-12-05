@@ -13,187 +13,233 @@ repositories {
 def scalaVersion = libs.versions.scala3.get()
 def scalaPluginProjectPath = ":micronaut-inject-scala-compiler"
 def scalaTestProjectPath = ":micronaut-inject-scala-test-compiler"
-
-// The jar task bundles this configuration, so it is the real input to every
-// packaging question below: what gets shaded in, and which service descriptors
-// collide while it is merged.
 def scalaLtsPluginProjectPath = ":micronaut-inject-scala-compiler-lts"
 def scalaLatestPluginProjectPath = ":micronaut-inject-scala-compiler-latest"
-def pluginBundled = project(scalaPluginProjectPath).configurations.named("bundled")
+def runtimeProjectPath = ":micronaut-runtime-scala"
+def bomProjectPath = ":micronaut-scala-bom"
+
+// Every published compiler-plugin variant, checked identically. The variants are the same code
+// for different compilers, so anything asserted of one is asserted of all of them: a guard that
+// only looked closely at the primary variant is how the LTS check came to iterate over an empty
+// list and pass whatever the LTS artifacts contained.
+def compilerVariants = [
+    [path: scalaPluginProjectPath, scalaVersion: scalaVersion],
+    [path: scalaLtsPluginProjectPath, scalaVersion: libs.versions.scalaLts.get()],
+    [path: scalaLatestPluginProjectPath, scalaVersion: libs.versions.scalaLatest.get()],
+]
 
 tasks.register("verifyCompilerArtifacts") {
+    description = "Checks the published compiler-plugin jars, POMs, module metadata and BOM"
+    group = "verification"
+    compilerVariants.each { variant ->
+        dependsOn(
+            "${variant.path}:jar",
+            "${variant.path}:generatePomFileForMavenPublication",
+            "${variant.path}:generateMetadataFileForMavenPublication"
+        )
+    }
     dependsOn(
-        "${scalaPluginProjectPath}:jar",
-        "${scalaPluginProjectPath}:generatePomFileForMavenPublication",
-        "${scalaLtsPluginProjectPath}:jar",
-        "${scalaLtsPluginProjectPath}:generatePomFileForMavenPublication",
-        "${scalaLatestPluginProjectPath}:jar",
-        "${scalaLatestPluginProjectPath}:generatePomFileForMavenPublication",
         "${scalaTestProjectPath}:jar",
         "${scalaTestProjectPath}:generatePomFileForMavenPublication",
-        ":micronaut-scala-bom:generatePomFileForMavenPublication"
+        "${runtimeProjectPath}:generatePomFileForMavenPublication",
+        "${runtimeProjectPath}:generateMetadataFileForMavenPublication",
+        "${bomProjectPath}:generatePomFileForMavenPublication"
     )
     doLast {
-        def pluginProject = project(scalaPluginProjectPath)
-        def testProject = project(scalaTestProjectPath)
-        def pluginArtifactId = "micronaut-inject-scala_${scalaVersion}"
-        def testArtifactId = "micronaut-inject-scala-test_${scalaVersion}"
-        def pluginJar = pluginProject.layout.buildDirectory.file("libs/${pluginArtifactId}-${project.version}.jar").get().asFile
-        def testJar = testProject.layout.buildDirectory.file("libs/${testArtifactId}-${project.version}.jar").get().asFile
-        def pluginPom = pluginProject.layout.buildDirectory.file("publications/maven/pom-default.xml").get().asFile.text
-        def testPom = testProject.layout.buildDirectory.file("publications/maven/pom-default.xml").get().asFile.text
-        def bomPom = project(":micronaut-scala-bom").layout.buildDirectory.file("publications/maven/pom-default.xml").get().asFile.text
-
-        assert pluginJar.isFile(): "Missing ${pluginJar}"
-        assert testJar.isFile(): "Missing ${testJar}"
-        assert pluginPom.contains("<artifactId>${pluginArtifactId}</artifactId>")
-        assert testPom.contains("<artifactId>${testArtifactId}</artifactId>")
-        assert bomPom.contains("<artifactId>${pluginArtifactId}</artifactId>")
-
-        // Every supported compiler release is published from the same sources as its own
-        // variant, and each has to reach the platform. A variant that builds but is not in
-        // the BOM is a variant nobody can resolve by the managed version.
-        def ltsScalaVersion = libs.versions.scalaLts.get()
-        def ltsArtifactId = "micronaut-inject-scala_${ltsScalaVersion}"
-        def ltsProject = project(scalaLtsPluginProjectPath)
-        def ltsJar = ltsProject.layout.buildDirectory.file("libs/${ltsArtifactId}-${project.version}.jar").get().asFile
-        def ltsPom = ltsProject.layout.buildDirectory.file("publications/maven/pom-default.xml").get().asFile.text
-        assert ltsJar.isFile(): "Missing ${ltsJar}"
-        assert ltsPom.contains("<artifactId>${ltsArtifactId}</artifactId>")
-        assert bomPom.contains("<artifactId>${ltsArtifactId}</artifactId>")
-
-        // The variants are the same code for different compilers; a plugin descriptor missing
-        // from one of them is a variant that silently does nothing.
-        assert !zipTree(ltsJar).matching { include("plugin.properties") }.files.empty:
-            "plugin.properties is missing from the root of ${ltsJar.name}"
-
-        // The two must not resolve to the same compiler.
-        assert ltsScalaVersion != scalaVersion:
-            "The LTS variant is pinned to the same Scala version as the primary one"
-        def ltsScalaJars = ltsProject.configurations.named("bundled").get().resolve()
-            .findAll { it.name.startsWith("scala3-") }
-        assert ltsScalaJars.every { it.name.contains(ltsScalaVersion) }:
-            "${ltsArtifactId} bundles Scala artifacts from another release: ${ltsScalaJars*.name}"
-
-        def latestScalaVersion = libs.versions.scalaLatest.get()
-        def latestArtifactId = "micronaut-inject-scala_${latestScalaVersion}"
-        def latestProject = project(scalaLatestPluginProjectPath)
-        def latestJar = latestProject.layout.buildDirectory.file("libs/${latestArtifactId}-${project.version}.jar").get().asFile
-        def latestPom = latestProject.layout.buildDirectory.file("publications/maven/pom-default.xml").get().asFile.text
-        assert latestJar.isFile(): "Missing ${latestJar}"
-        assert latestPom.contains("<artifactId>${latestArtifactId}</artifactId>")
-        assert bomPom.contains("<artifactId>${latestArtifactId}</artifactId>")
-        assert !zipTree(latestJar).matching { include("plugin.properties") }.files.empty:
-            "plugin.properties is missing from the root of ${latestJar.name}"
-        assert latestScalaVersion != scalaVersion && latestScalaVersion != ltsScalaVersion:
-            "The latest variant must use a distinct Scala version"
-        def latestScalaJars = latestProject.configurations.named("bundled").get().resolve()
-            .findAll { it.name.startsWith("scala3-") }
-        assert latestScalaJars.every { it.name.contains(latestScalaVersion) }:
-            "${latestArtifactId} bundles Scala artifacts from another release: ${latestScalaJars*.name}"
-
-        assert bomPom.contains("<artifactId>${testArtifactId}</artifactId>")
-        assert !bomPom.contains("<artifactId>${scalaPluginProjectPath.substring(1)}</artifactId>")
-        assert !bomPom.contains("<artifactId>${scalaTestProjectPath.substring(1)}</artifactId>")
-
-        // The test artifact must depend on the plugin by its published, crossed
-        // coordinate. Gradle project dependencies serialize to the *project* name by
-        // default, and `micronaut-inject-scala-compiler` resolves for nobody.
-        assert testPom.contains("<artifactId>${pluginArtifactId}</artifactId>"):
-            "${testArtifactId} POM does not depend on ${pluginArtifactId}"
-
-        // The jar bundles these at their original package paths, so a consumer that also
-        // resolved them from the POM would get every class twice with classpath order
-        // deciding the winner -- and, because Gradle turns each resolved
-        // `scalaCompilerPlugins` file into its own `-Xplugin` argument, would hand `dotc`
-        // a pile of jars with no plugin descriptor. They are declared on a `bundled`
-        // configuration that is deliberately not published.
-        ["micronaut-core-processor", "asm"].each { bundledArtifact ->
-            assert !pluginPom.contains("<artifactId>${bundledArtifact}</artifactId>"):
-                "${bundledArtifact} is bundled into ${pluginArtifactId} and must not also be a POM dependency"
+        def publication = { String path, String file ->
+            project(path).layout.buildDirectory.file("publications/maven/${file}").get().asFile
         }
+        def bomPom = new groovy.xml.XmlSlurper().parse(publication(bomProjectPath, "pom-default.xml"))
 
-        // slf4j-api is the one deliberate exception, and it is both bundled and declared.
-        // The convention plugin adds it, and the functional test shows the plugin does not
-        // load without it inside the jar -- the compiler's own classloader does not supply
-        // it. An API-only artifact every application already has is a benign duplicate in a
-        // way that Micronaut and ASM are not.
-        assert pluginPom.contains("<artifactId>slf4j-api</artifactId>")
+        // The supported releases must be distinct: two variants on one compiler would publish
+        // the same code twice under two names and leave a release untested.
+        def scalaVersions = compilerVariants*.scalaVersion
+        assert scalaVersions.unique(false) == scalaVersions:
+            "Two compiler variants are pinned to the same Scala version: ${scalaVersions}"
 
-        // scala3-compiler is `compileOnly`: the host compiler supplies it. Leaking it
-        // into the POM would drag a second compiler onto the user's compile classpath.
-        assert !pluginPom.contains("scala3-compiler_3"):
-            "scala3-compiler_3 leaked into the ${pluginArtifactId} POM"
+        compilerVariants.each { variant ->
+            def variantProject = project(variant.path)
+            def variantScala = variant.scalaVersion
+            def artifactId = "micronaut-inject-scala_${variantScala}"
+            def jar = variantProject.layout.buildDirectory.file("libs/${artifactId}-${project.version}.jar").get().asFile
+            def pomFile = publication(variant.path, "pom-default.xml")
+            def pom = new groovy.xml.XmlSlurper().parse(pomFile)
 
-        // Registering the plugin at all depends on this file being at the jar root;
-        // without it `-Xplugin:` fails with "Missing plugin descriptor".
-        def pluginDescriptor = zipTree(pluginJar).matching { include("plugin.properties") }.files
-        assert !pluginDescriptor.empty: "plugin.properties is missing from the root of ${pluginJar.name}"
+            assert jar.isFile(): "Missing ${jar}"
+            assert pom.artifactId.text() == artifactId: "${pomFile} publishes ${pom.artifactId.text()}, not ${artifactId}"
 
-        // `scala3-library_3-*` and `scala-library-*` were jar *file names*. Inside a jar
-        // the entries are class paths, so those two patterns matched nothing under any
-        // circumstances and the guard only ever tested `scala/**` and `dotty/**`.
-        def forbiddenPluginEntries = zipTree(pluginJar).matching {
-            include("scala/**")
-            include("dotty/**")
-            include("META-INF/versions/*/scala/**")
-            include("META-INF/versions/*/dotty/**")
-        }.files
-        assert forbiddenPluginEntries.empty: "Compiler runtime classes leaked into ${pluginJar.name}: ${forbiddenPluginEntries}"
+            // The POM declares exactly one dependency, scala3-library_3, at this variant's own
+            // compiler release. Everything else the plugin needs is inside the jar at original
+            // package paths, so a consumer that also resolved it from the POM would get every
+            // class twice, with classpath order deciding the winner -- and, because Gradle turns
+            // each resolved `scalaCompilerPlugins` file into its own `-Xplugin` argument, would
+            // hand `dotc` a pile of jars with no plugin descriptor. Asserting the exact set rules
+            // out micronaut-core-processor, asm, slf4j-api and the compileOnly scala3-compiler_3
+            // in one go; asserting the version catches a variant declaring another release's
+            // library, which the host compiler would then be upgraded to.
+            def pomDependencies = pom.dependencies.dependency.collect {
+                "${it.groupId.text()}:${it.artifactId.text()}:${it.version.text()}".toString()
+            }
+            assert pomDependencies == ["org.scala-lang:scala3-library_3:${variantScala}".toString()]:
+                "${artifactId} POM must depend on exactly scala3-library_3:${variantScala}, but declares ${pomDependencies}"
 
-        // scala3-library and scala-library are legitimate `api` dependencies; the jar task
-        // drops them from the bundle by file name because the host compiler provides them.
-        // Whatever survives that filter *is* bundled, so no Scala artifact may remain --
-        // scala3-compiler in particular is `compileOnly` and must never reach here.
-        def bundledJars = pluginBundled.get().resolve().findAll { file ->
-            file.isFile() && file.name.endsWith(".jar") &&
-                !file.name.startsWith("scala3-library_3-") &&
-                !file.name.startsWith("scala-library-")
-        }
-        def bundledScalaJars = bundledJars.findAll { it.name.startsWith("scala3-") || it.name.startsWith("scala-") }
-        assert bundledScalaJars.empty:
-            "Scala artifacts survive the bundling filter and would be packaged into ${pluginArtifactId}: ${bundledScalaJars*.name}"
+            // Gradle consumers read the module metadata, not the POM, so it is held to the same
+            // contract. Platforms are allowed: the Core BOM import is a constraint, not a jar.
+            def module = new groovy.json.JsonSlurper().parse(publication(variant.path, "module.json"))
+            // Both must be there: a variant missing from the metadata would otherwise be skipped
+            // by the filter below and the check would pass over nothing.
+            def checkedVariants = module.variants.findAll { it.name in ["apiElements", "runtimeElements"] }
+            assert checkedVariants*.name.sort() == ["apiElements", "runtimeElements"]:
+                "${artifactId} module metadata must publish apiElements and runtimeElements, but has ${module.variants*.name}"
+            checkedVariants.each { element ->
+                def libraries = (element.dependencies ?: [])
+                    .findAll { it.attributes?.get("org.gradle.category") != "platform" }
+                    .collect { "${it.group}:${it.module}:${it.version?.requires}".toString() }
+                assert libraries == ["org.scala-lang:scala3-library_3:${variantScala}".toString()]:
+                    "${artifactId} module metadata (${element.name}) must depend on exactly " +
+                        "scala3-library_3:${variantScala}, but declares ${libraries}"
+            }
 
-        // The plugin is loaded by whatever JVM runs the user's Scala compiler, so a class
-        // above the supported baseline makes the whole jar unloadable there with
-        // UnsupportedClassVersionError. The Java and Scala halves are compiled by
-        // different tasks, and they did silently diverge -- 23 classes at version 61 and
-        // 64 at version 69 -- so this asserts one version, not a ceiling.
-        def supportedJavaVersion = 25
-        def expectedClassFileVersion = supportedJavaVersion + 44
-        def wrongVersionClassFiles = zipTree(pluginJar).matching { include("io/micronaut/scala/**/*.class") }.files
-            .findAll { classFile ->
+            // Every supported compiler release has to reach the platform. A variant that builds
+            // but is not in the BOM is a variant nobody can resolve by the managed version.
+            assert bomPom.dependencyManagement.dependencies.dependency.any {
+                it.artifactId.text() == artifactId && it.version.text() == project.version.toString()
+            }: "${artifactId}:${project.version} is missing from the BOM"
+
+            def entries = zipTree(jar)
+
+            // Registering the plugin at all depends on this file being at the jar root; without
+            // it `-Xplugin:` fails with "Missing plugin descriptor", and a variant missing it
+            // silently does nothing.
+            assert !entries.matching { include("plugin.properties") }.files.empty:
+                "plugin.properties is missing from the root of ${jar.name}"
+
+            // The host compiler supplies the Scala and dotty classes. Bundling them would shadow
+            // the compiler's own, from whatever release the bundled copy came from.
+            def forbiddenEntries = entries.matching {
+                include("scala/**")
+                include("dotty/**")
+                include("META-INF/versions/*/scala/**")
+                include("META-INF/versions/*/dotty/**")
+            }.files
+            assert forbiddenEntries.empty: "Compiler runtime classes leaked into ${jar.name}: ${forbiddenEntries*.name}"
+
+            // slf4j-api arrives with micronaut-core-processor and is bundled with the rest, and
+            // the plugin does not load without it: the compiler's classloader does not supply it.
+            assert !entries.matching { include("org/slf4j/Logger.class") }.files.empty:
+                "slf4j-api is not bundled into ${jar.name}"
+
+            // The plugin is loaded by whatever JVM runs the user's Scala compiler, so a class
+            // above the supported baseline makes the whole jar unloadable there with
+            // UnsupportedClassVersionError. The Java and Scala halves are compiled by different
+            // tasks, and they did silently diverge -- 23 classes at version 61 and 64 at
+            // version 69 -- so this asserts one version, not a ceiling.
+            def supportedJavaVersion = 25
+            def expectedClassFileVersion = supportedJavaVersion + 44
+            def ownClasses = entries.matching { include("io/micronaut/scala/**/*.class") }.files
+            assert !ownClasses.empty: "${jar.name} contains none of the plugin's own classes"
+            def wrongVersionClassFiles = ownClasses.findAll { classFile ->
                 classFile.withDataInputStream { stream ->
                     stream.readInt() // 0xCAFEBABE
                     stream.readUnsignedShort() // minor
                     stream.readUnsignedShort() != expectedClassFileVersion
                 }
             }
-        assert wrongVersionClassFiles.empty:
-            "${pluginArtifactId} contains classes that are not Java ${supportedJavaVersion} bytecode " +
-                "(class file version ${expectedClassFileVersion}): ${wrongVersionClassFiles*.name}"
+            assert wrongVersionClassFiles.empty:
+                "${jar.name} contains classes that are not Java ${supportedJavaVersion} bytecode " +
+                    "(class file version ${expectedClassFileVersion}): ${wrongVersionClassFiles*.name}"
 
-        // The jar merges every runtime jar with DuplicatesStrategy.EXCLUDE, so when two
-        // inputs declare the same service the first one silently wins and the rest of the
-        // implementations disappear. Visitors are found by ServiceLoader, so a dropped
-        // descriptor is a missing visitor with no build error at all.
-        def declaredServices = [:].withDefault { [] as Set }
-        bundledJars.each { jar ->
-            zipTree(jar).matching { include("META-INF/services/*") }.each { serviceFile ->
+            // What the jar task bundles: the `bundled` configuration minus the Scala libraries,
+            // which it drops by file name because the host compiler provides them. Whatever
+            // survives that filter *is* bundled, so no Scala artifact may remain.
+            def bundledJars = variantProject.configurations.named("bundled").get().resolve().findAll { file ->
+                file.isFile() && file.name.endsWith(".jar") &&
+                    !file.name.startsWith("scala3-library_3-") &&
+                    !file.name.startsWith("scala-library-")
+            }
+            assert !bundledJars.empty: "${variant.path} bundles nothing; the bundled configuration did not resolve"
+            def bundledScalaJars = bundledJars.findAll { it.name.startsWith("scala3-") || it.name.startsWith("scala-") }
+            assert bundledScalaJars.empty:
+                "Scala artifacts survive the bundling filter and would be packaged into ${artifactId}: ${bundledScalaJars*.name}"
+
+            // The jar merges every bundled jar with DuplicatesStrategy.EXCLUDE, so when two inputs
+            // declare the same service the first one silently wins and the rest of the
+            // implementations disappear. Visitors are found by ServiceLoader, so a dropped
+            // descriptor is a missing visitor with no build error at all. The plugin's own
+            // descriptors are inputs to the merge too.
+            def declaredServices = [:].withDefault { [] as Set }
+            def ownServices = file("inject-scala/src/main/resources/META-INF/services")
+            ownServices.listFiles()?.findAll { it.isFile() }?.each { serviceFile ->
                 declaredServices["META-INF/services/${serviceFile.name}"].addAll(serviceEntries(serviceFile.text))
             }
-        }
-        def droppedServices = [:]
-        declaredServices.each { path, expected ->
-            def packagedFiles = zipTree(pluginJar).matching { include(path) }.files
-            def packaged = packagedFiles.empty ? ([] as Set) : serviceEntries(packagedFiles.first().text)
-            def missing = expected - packaged
-            if (!missing.isEmpty()) {
-                droppedServices[path] = missing
+            bundledJars.each { bundledJar ->
+                zipTree(bundledJar).matching { include("META-INF/services/*") }.each { serviceFile ->
+                    declaredServices["META-INF/services/${serviceFile.name}"].addAll(serviceEntries(serviceFile.text))
+                }
             }
+            assert !declaredServices.isEmpty(): "No service descriptors found for ${artifactId}"
+            def droppedServices = [:]
+            declaredServices.each { path, expected ->
+                def packagedFiles = entries.matching { include(path) }.files
+                def packaged = packagedFiles.empty ? ([] as Set) : serviceEntries(packagedFiles.first().text)
+                def missing = expected - packaged
+                if (!missing.isEmpty()) {
+                    droppedServices[path] = missing
+                }
+            }
+            assert droppedServices.isEmpty():
+                "Service implementations were dropped while merging ${jar.name}: ${droppedServices}"
         }
-        assert droppedServices.isEmpty():
-            "Service implementations were dropped while merging ${pluginJar.name}: ${droppedServices}"
+
+        // The test-support artifact, which is published for the primary compiler only.
+        def testArtifactId = "micronaut-inject-scala-test_${scalaVersion}"
+        def pluginArtifactId = "micronaut-inject-scala_${scalaVersion}"
+        def testJar = project(scalaTestProjectPath).layout.buildDirectory
+            .file("libs/${testArtifactId}-${project.version}.jar").get().asFile
+        def testPom = new groovy.xml.XmlSlurper().parse(publication(scalaTestProjectPath, "pom-default.xml"))
+        assert testJar.isFile(): "Missing ${testJar}"
+        assert testPom.artifactId.text() == testArtifactId
+        // The test artifact must depend on the plugin by its published, crossed coordinate.
+        // Gradle project dependencies serialize to the *project* name by default, and
+        // `micronaut-inject-scala-compiler` resolves for nobody.
+        assert testPom.dependencies.dependency.any { it.artifactId.text() == pluginArtifactId }:
+            "${testArtifactId} POM does not depend on ${pluginArtifactId}"
+
+        // runtime-scala is one artifact for every compiler variant, so it declares the oldest
+        // supported scala3-library and lets a consumer's own version win. Declaring a newer one
+        // upgrades an LTS project's standard library to TASTy its compiler cannot read.
+        def runtimePom = new groovy.xml.XmlSlurper().parse(publication(runtimeProjectPath, "pom-default.xml"))
+        def runtimeScala = runtimePom.dependencies.dependency
+            .findAll { it.groupId.text() == "org.scala-lang" }
+            .collect { "${it.artifactId.text()}:${it.version.text()}".toString() }
+        assert runtimeScala == ["scala3-library_3:${libs.versions.scalaLts.get()}".toString()]:
+            "micronaut-runtime-scala must declare scala3-library_3:${libs.versions.scalaLts.get()}, but declares ${runtimeScala}"
+        // Gradle consumers resolve it from the module metadata rather than the POM, and the smoke
+        // tests consume it as a project, so the published variants are held to the same contract.
+        def runtimeModule = new groovy.json.JsonSlurper().parse(publication(runtimeProjectPath, "module.json"))
+        def runtimeVariants = runtimeModule.variants.findAll { it.name in ["apiElements", "runtimeElements"] }
+        assert runtimeVariants*.name.sort() == ["apiElements", "runtimeElements"]:
+            "micronaut-runtime-scala module metadata must publish apiElements and runtimeElements, but has ${runtimeModule.variants*.name}"
+        runtimeVariants.each { element ->
+            def scalaLibraries = (element.dependencies ?: [])
+                .findAll { it.group == "org.scala-lang" }
+                .collect { "${it.module}:${it.version?.requires}".toString() }
+            assert scalaLibraries == ["scala3-library_3:${libs.versions.scalaLts.get()}".toString()]:
+                "micronaut-runtime-scala module metadata (${element.name}) must declare " +
+                    "scala3-library_3:${libs.versions.scalaLts.get()}, but declares ${scalaLibraries}"
+        }
+
+        // The platform manages this repository's published artifacts and nothing else: not the
+        // unpublished source projects, not the project-named compiler projects (which publish
+        // under crossed IDs), and no third-party library, whose version would then override the
+        // one Core's BOM manages for every application importing this platform.
+        def managed = bomPom.dependencyManagement.dependencies.dependency.collect {
+            "${it.groupId.text()}:${it.artifactId.text()}".toString()
+        } as Set
+        def expectedManaged = (compilerVariants.collect { "io.micronaut.scala:micronaut-inject-scala_${it.scalaVersion}".toString() } +
+            ["io.micronaut.scala:${testArtifactId}".toString(), "io.micronaut.scala:micronaut-runtime-scala"]) as Set
+        assert managed == expectedManaged:
+            "The BOM must manage exactly ${expectedManaged.sort()}, but manages ${managed.sort()}"
     }
 }
 
@@ -206,10 +252,17 @@ tasks.register("verifyGuideSnippets") {
     group = "verification"
 
     def guideDir = layout.projectDirectory.dir("src/main/docs/guide")
-    def examplesDir = layout.projectDirectory.dir("test-suite-scala/src/main/scala")
     def repositoryRoot = layout.projectDirectory.asFile
     inputs.dir(guideDir).withPropertyName("guide")
-    inputs.dir(examplesDir).withPropertyName("examples")
+    // Every example project, not only test-suite-scala: `project=` sends snippets into
+    // test-suite-scala-data and -serde too, and with only the first as an input a broken tag
+    // in the others left this task up-to-date and green.
+    def exampleSources = repositoryRoot.listFiles()
+        .findAll { it.directory && it.name.startsWith("test-suite") && new File(it, "src").directory }
+        .collect { new File(it, "src") }
+    inputs.files(exampleSources)
+        .withPropertyName("examples")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.upToDateWhen { true }
 
     doLast {

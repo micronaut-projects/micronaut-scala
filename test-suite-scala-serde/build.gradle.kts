@@ -31,7 +31,7 @@ dependencies {
     compileOnly(libs.micronaut.sourcegen.generator.java)
 
     testImplementation(libs.spock) { exclude(module = "groovy-all") }
-    testImplementation(libs.managed.groovy)
+    testImplementation(libs.groovy.core)
 }
 
 configurations.configureEach {

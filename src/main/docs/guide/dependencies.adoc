@@ -22,8 +22,9 @@ Choose dependencies according to where they run:
 Micronaut and ASM classes it needs because the compiler loads plugins in an
 isolated classloader.
 
-Most bundled dependencies are omitted from the published POM to avoid resolving
-them again as separate plugin jars. Keep the compiler plugin on the compiler
+The bundled dependencies are omitted from the published POM to avoid resolving
+them again as separate plugin jars. Its only declared dependency is
+`scala3-library_3` at the plugin's own compiler version. Keep the compiler plugin on the compiler
 plugin configuration: putting it on an application's runtime classpath can
 introduce conflicting copies of Micronaut and ASM.
 
@@ -34,7 +35,9 @@ It also provides serializers and deserializers when Micronaut Serialization is
 present. Include it at runtime when your application uses these features.
 
 This artifact has no compiler-version suffix because it does not run inside the
-compiler.
+compiler. It declares `scala3-library_3` at the oldest supported compiler
+release, so the Scala version your project declares takes precedence and is
+not upgraded.
 
 == Compile-time visitors
 

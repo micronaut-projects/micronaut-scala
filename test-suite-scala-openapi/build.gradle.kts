@@ -20,7 +20,7 @@ dependencies {
     compileOnly(libs.micronaut.json.schema.processor)
 
     testImplementation(libs.spock) { exclude(module = "groovy-all") }
-    testImplementation(libs.managed.groovy)
+    testImplementation(libs.groovy.core)
 }
 
 configurations.configureEach {
