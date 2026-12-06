@@ -86,14 +86,19 @@ class Outer
 
 object Outer:
   class Inner
+
+  object Group:
+    class Inner
 '''
         def directory = precompile(ScalaCompiler.SourceFile.scala('nesting.Outer', source))
         def jar = jarOf(directory)
+        def expected = ['nesting.Outer', 'nesting.Outer$Inner', 'nesting.Outer$Group$Inner']
 
-        expect: 'JavaVisitorContext.populateClassElements recurses into the member types of every class'
-        packageQuery('nesting', [], source).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
-        packageQuery('nesting', [directory], null).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
-        packageQuery('nesting', [jar], null).containsAll(['nesting.Outer', 'nesting.Outer$Inner'])
+        expect: '''JavaVisitorContext.populateClassElements recurses into the member types of every
+                   class, through an object that is not itself a class element'''
+        packageQuery('nesting', [], source).containsAll(expected)
+        packageQuery('nesting', [directory], null).containsAll(expected)
+        packageQuery('nesting', [jar], null).containsAll(expected)
     }
 
     void 'a getter and a setter of two type variables erasing alike are not one property'() {

@@ -1185,12 +1185,21 @@ private object ScalaModelExtractor:
    * The classes declared inside a class. A Java class's static nested classes live on its
    * module class, and each of them has a module class of its own for *its* statics; those are
    * the compiler's device, not types the class file declares, and are left out.
+   *
+   * A Scala `object` that is not modelled -- one without annotations, as most are; see
+   * [[resolveClasspathClass]] -- stands for the classes declared in it, recursively. javac
+   * reaches `Outer.Group.Inner` through the class `Outer.Group$`, which has no element here,
+   * and a walk over nested types stopped at it.
    */
-  private def nestedClassNames(symbol: ClassSymbol, java: Boolean)(using Context): List[String] =
+  private def nestedClassNames(symbol: ClassSymbol, java: Boolean)(using Context, AnnotationDefaults): List[String] =
     def declaredClasses(owner: Symbol): List[Symbol] =
       owner.info.decls.toList.filter { member =>
         member.isClass && !hasFlag(member, Flags.Synthetic) && !(java && hasFlag(member, Flags.ModuleClass))
       }
+    def throughObjects(member: Symbol): List[Symbol] =
+      if !java && hasFlag(member, Flags.ModuleClass) && (annotations(member).isEmpty || !isStaticObject(member)) then
+        declaredClasses(member).flatMap(throughObjects)
+      else List(member)
     // The classes of a static companion `object` too: their class files name the companion
     // class as their outer class, so javac lists `Outer.Inner` among the members of `Outer`.
     val statics =
@@ -1198,7 +1207,7 @@ private object ScalaModelExtractor:
       else if java || isStaticObject(symbol.companionModule.moduleClass) then
         declaredClasses(symbol.companionModule.moduleClass)
       else Nil
-    (declaredClasses(symbol) ++ statics).map(className).distinct
+    (declaredClasses(symbol) ++ statics).flatMap(throughObjects).map(className).distinct
 
   /**
    * A method or constructor read from its symbol, for a class the compiler read from the
@@ -3856,18 +3865,25 @@ private object ScalaModelExtractor:
    * A nested class is looked up as a member of its enclosing class first. The compiler also
    * enters a Java class file named `Map$Entry` as a top-level class of that name when it lists
    * the package, and that symbol knows nothing of `Map`: an element built from it reported no
-   * enclosing type and a canonical name with the dollar still in it. A name ending in `$` is a
-   * module class and is looked up as written.
+   * enclosing type and a canonical name with the dollar still in it. A top-level module class,
+   * `Outer$`, is looked up as written; a nested one, `Outer$Group$`, as a member like any other.
    */
   private def classSymbolForName(name: String)(using Context): Symbol =
+    val stem = name.stripSuffix("$")
     val nested =
-      if name.contains('$') && !name.endsWith("$") then
+      if stem.contains('$') then
         // A member class of its owner, whatever kind of owner: `Outer$Inner` is found in
-        // `Outer`, `Outer$Companion$Deep` in the module class found in `Outer`. A static path
-        // lookup reaches only static members, and for an inner class of a class it produced a
-        // symbol with no type at all.
-        val split = name.lastIndexOf('$')
-        val owner = classSymbolForName(name.substring(0, split))
+        // `Outer`, `Outer$Companion$Deep` in the module class `Outer$Companion$` found in
+        // `Outer`. A static path lookup reaches only static members, and for an inner class of
+        // a class it produced a symbol with no type at all.
+        val split = stem.lastIndexOf('$')
+        val ownerName = name.substring(0, split)
+        // An `object` with no companion class is no class of that name, only its module class:
+        // `Outer$Group$Inner` for `object Outer { object Group { class Inner } }` is found in
+        // `Outer$Group$`, itself found in `Outer$`.
+        val owner = Some(classSymbolForName(ownerName))
+          .filter(isUsableClass)
+          .getOrElse(if ownerName.endsWith("$") then Symbols.NoSymbol else classSymbolForName(ownerName + "$"))
         if !isUsableClass(owner) then Symbols.NoSymbol else memberClass(owner, name.substring(split + 1))
       else Symbols.NoSymbol
     if isUsableClass(nested) then nested
