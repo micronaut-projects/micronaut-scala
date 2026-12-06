@@ -41,8 +41,6 @@ import io.micronaut.inject.ast.utils.AstBeanPropertiesUtils;
 import org.jspecify.annotations.Nullable;
 
 import java.io.Serializable;
-import java.util.ArrayDeque;
-import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -55,28 +53,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
  * Scala class element backed by compiler plugin model data.
  */
 public class ScalaClassElement extends AbstractScalaElement implements ArrayableClassElement {
-
-    /**
-     * Supertypes every Scala or Java class has, whose members the source path never produces
-     * and which can carry no Micronaut metadata.
-     */
-    private static final Set<String> UNIVERSAL_SUPERTYPES = Set.of(
-        Object.class.getName(),
-        Enum.class.getName(),
-        "java.io.Serializable",
-        "scala.Any",
-        "scala.AnyRef",
-        "scala.Equals",
-        "scala.Product",
-        "scala.Serializable"
-    );
 
     private final ScalaVisitorContext visitorContext;
     private final ScalaTypeData typeData;
@@ -168,12 +150,12 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      *
      * @return The data, substituted where this element is parameterised
      */
-    private @Nullable ScalaClassData data() {
+    @Nullable ScalaClassData data() {
         if (classData == null || typeData.typeArguments().isEmpty()) {
             return classData;
         }
         if (substitutedData == null) {
-            substitutedData = substitute(classData, typeData.typeArguments());
+            substitutedData = ScalaTypeSubstitutor.substitute(classData, typeData.typeArguments());
         }
         return substitutedData;
     }
@@ -252,57 +234,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     private boolean isNameAssignable(String type) {
-        if (getName().equals(type) || Object.class.getName().equals(type)) {
-            return true;
-        }
-        // Whether one class is assignable to another is a fact about the two types for the
-        // run, not about the element asking, and Micronaut asks it constantly -- for every
-        // container check, every injection point, every bean type. Walking the hierarchy each
-        // time was the single largest cost in the plugin once the model itself was cached.
-        return visitorContext.assignable(getName(), type, () -> {
-            if (classData != null) {
-                return isAssignableTo(type, classData, Set.of(getName()));
-            }
-            return isTypeAssignable(type, typeData, Set.of());
-        });
-    }
-
-    private boolean isAssignableTo(String type, ScalaClassData data, Set<String> visited) {
-        if (data.superType() != null && isTypeAssignable(type, data.superType(), visited)) {
-            return true;
-        }
-        for (ScalaTypeData interfaceType : data.interfaces()) {
-            if (isTypeAssignable(type, interfaceType, visited)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean isTypeAssignable(String type, ScalaTypeData candidate, Set<String> visited) {
-        if (type.equals(candidate.name()) || Object.class.getName().equals(type)) {
-            return true;
-        }
-        if (!visited.contains(candidate.name())) {
-            Set<String> nextVisited = new java.util.HashSet<>(visited);
-            nextVisited.add(candidate.name());
-            Optional<ScalaClassElement> sourceElement = visitorContext.sourceClassElement(candidate.name());
-            if (sourceElement.isPresent() && sourceElement.get().classData != null) {
-                return isAssignableTo(type, sourceElement.get().classData, nextVisited);
-            }
-            if (sourceElement.isPresent()) {
-                return false;
-            }
-            if (candidate.superType() != null && isTypeAssignable(type, candidate.superType(), nextVisited)) {
-                return true;
-            }
-            for (ScalaTypeData interfaceType : candidate.interfaces()) {
-                if (isTypeAssignable(type, interfaceType, nextVisited)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return ScalaHierarchyWalker.isNameAssignable(getName(), classData, typeData, type, visitorContext);
     }
 
     @Override
@@ -450,9 +382,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         Map<String, PropertyElement> properties = new LinkedHashMap<>();
         requiredData().properties().stream()
             .map(this::propertyElement)
-            .filter(propertyElement -> matches(propertyElementQuery, propertyElement))
+            .filter(propertyElement -> ScalaElementQueryMatcher.matches(propertyElementQuery, propertyElement))
             .forEach(propertyElement -> properties.put(propertyElement.getName(), propertyElement));
-        collectInheritedProperties(propertyElementQuery, properties, new HashSet<>());
+        ScalaHierarchyWalker.collectInheritedProperties(this, propertyElementQuery, properties, new HashSet<>(), visitorContext);
         AstBeanPropertiesUtils.resolveBeanProperties(
             propertyElementQuery,
             this,
@@ -479,109 +411,6 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     /**
-     * Merges bean properties declared by source supertypes. Scala property accessors are filtered
-     * out of the extracted method list and re-attached as {@link ScalaPropertyData}, so
-     * {@link AstBeanPropertiesUtils} cannot rediscover an inherited property from its getter the
-     * way the Java implementation does. Without this, a property declared on a Scala superclass or
-     * on a trait (including a Scala 3 trait parameter) is invisible on the implementing class.
-     *
-     * <p>A Scala supertype read from the classpath has the same property data as one being
-     * compiled, and is walked the same way: a `var` on a library's base class is a property of
-     * the subclass on the incremental build exactly as on the clean one.</p>
-     *
-     * @param propertyElementQuery The query
-     * @param properties The properties collected so far, keyed by name; declared properties win
-     * @param visited Guards against cycles in the type hierarchy
-     */
-    private void collectInheritedProperties(
-        PropertyElementQuery propertyElementQuery,
-        Map<String, PropertyElement> properties,
-        Set<String> visited) {
-        collectInheritedProperties(propertyElement -> matches(propertyElementQuery, propertyElement), properties, visited, this, Map.of());
-    }
-
-    /**
-     * Collects inherited properties while applying the type arguments bound along the hierarchy.
-     *
-     * @param filter Which inherited properties to collect
-     * @param properties The properties collected so far, keyed by name
-     * @param visited Guards against cycles in the type hierarchy
-     * @param element The element whose supertypes are walked
-     * @param substitutions The type arguments bound so far on the way down to `element`, so
-     *     that a property `Base[T]` declares is reported as `String` through
-     *     `Mid[T] extends Base[T]` and `Child extends Mid[String]`, not only when `Base` is
-     *     the immediate parent
-     */
-    private void collectInheritedProperties(
-        Predicate<PropertyElement> filter,
-        Map<String, PropertyElement> properties,
-        Set<String> visited,
-        ScalaClassElement element,
-        Map<String, ScalaTypeData> substitutions) {
-        ScalaClassData data = element.data();
-        if (data == null) {
-            return;
-        }
-        List<ScalaTypeData> supertypes = new ArrayList<>();
-        if (data.superType() != null) {
-            supertypes.add(substitute(data.superType(), substitutions));
-        }
-        for (ScalaTypeData interfaceType : data.interfaces()) {
-            supertypes.add(substitute(interfaceType, substitutions));
-        }
-        for (ScalaTypeData supertype : supertypes) {
-            if (supertype == null || !visited.add(supertype.name())) {
-                continue;
-            }
-            Optional<ScalaClassElement> supertypeElement = visitorContext.sourceClassElement(supertype.name())
-                .or(() -> classpathElement(supertype.name())
-                    .filter(ScalaClassElement.class::isInstance)
-                    .map(ScalaClassElement.class::cast));
-            if (supertypeElement.isEmpty()) {
-                continue;
-            }
-            ScalaClassElement inherited = supertypeElement.get();
-            ScalaClassData inheritedData = inherited.classData;
-            if (inheritedData == null) {
-                continue;
-            }
-            Map<String, ScalaTypeData> inheritedSubstitutions = supertype.typeArguments();
-            inheritedData.properties().stream()
-                .map(property -> inheritedPropertyElement(inherited, substitute(property, inheritedSubstitutions)))
-                .filter(filter)
-                .forEach(propertyElement -> properties.putIfAbsent(propertyElement.getName(), propertyElement));
-            collectInheritedProperties(filter, properties, visited, inherited, inheritedSubstitutions);
-        }
-    }
-
-    /**
-     * Resolves a supertype's declared property against that supertype's type arguments, so a
-     * property declared as {@code T} on a generic parent is reported with the argument the subclass
-     * supplies. Only the property type is substituted: the accessor methods are re-resolved through
-     * the declaring element, which already substitutes them on the method path.
-     *
-     * @param property The inherited property
-     * @param substitutions The supertype's type arguments
-     * @return The resolved property
-     */
-    private ScalaPropertyData substitute(ScalaPropertyData property, Map<String, ScalaTypeData> substitutions) {
-        ScalaTypeData resolvedType = substitute(property.type(), substitutions);
-        if (substitutions.isEmpty() || resolvedType == null || resolvedType.equals(property.type())) {
-            return property;
-        }
-        return new ScalaPropertyData(
-            property.name(),
-            resolvedType,
-            property.readMethod(),
-            property.writeMethod(),
-            property.field(),
-            property.annotations(),
-            property.modifiers(),
-            property.nativeType()
-        );
-    }
-
-    /**
      * The names of the fields that are Scala properties in their own right.
      *
      * <p>A {@code val} or {@code var} is one declaration that the compiler expands into a private
@@ -597,7 +426,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private Set<String> nativePropertyNames() {
         ScalaClassData data = data();
         if (data == null || data.properties().isEmpty()) {
-            return Collections.emptySet();
+            return new LinkedHashSet<>();
         }
         return data.properties().stream()
             .map(ScalaPropertyData::name)
@@ -617,23 +446,6 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      */
     private List<FieldElement> beanPropertyFields() {
         return getEnclosedElements(ElementQuery.ALL_FIELDS);
-    }
-
-    private static boolean matches(PropertyElementQuery propertyElementQuery, PropertyElement propertyElement) {
-        Set<String> includes = propertyElementQuery.getIncludes();
-        if (!includes.isEmpty() && !includes.contains(propertyElement.getName())) {
-            return false;
-        }
-        if (propertyElementQuery.getExcludes().contains(propertyElement.getName())) {
-            return false;
-        }
-        if (!propertyElementQuery.isAllowStaticProperties() && propertyElement.isStatic()) {
-            return false;
-        }
-        if (propertyElementQuery.getVisibility() == BeanProperties.Visibility.PUBLIC && !propertyElement.isPublic()) {
-            return false;
-        }
-        return propertyElementQuery.getExcludedAnnotations().stream().noneMatch(propertyElement::hasAnnotation);
     }
 
     private @Nullable PropertyElement mapBeanPropertyElement(AstBeanPropertiesUtils.BeanPropertyData value) {
@@ -837,7 +649,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 // defined as `of(ConstructorElement).onlyDeclared()`, so the query without that
                 // flag is asking for the superclass's too. Ignoring the flag made the two
                 // queries answer identically.
-                collectInheritedConstructors(requiredData().superType(), elements, new HashSet<>(Set.of(getName())));
+                ScalaHierarchyWalker.collectInheritedConstructors(requiredData().superType(), elements, new HashSet<>(Set.of(getName())), visitorContext);
             }
         } else if (elementType == MethodElement.class) {
             addMethodElements(result, elements);
@@ -868,7 +680,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         }
         boolean onlyExecutable = executableMethodsOnly && result.getNamePredicates().isEmpty();
         return elements.stream()
-            .filter(element -> matches(result, element))
+            .filter(element -> ScalaElementQueryMatcher.matches(this, result, element))
             .filter(element -> !onlyExecutable
                 || !(element instanceof MethodElement method)
                 || element instanceof ConstructorElement
@@ -914,7 +726,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             // As KotlinClassElement answers the same query: the properties of every supertype
             // too, unless only the declared ones are asked for. The members of a supertype
             // were already listed by a method or field query; its properties were not.
-            collectInheritedProperties(propertyElement -> true, properties, new HashSet<>(), this, Map.of());
+            ScalaHierarchyWalker.collectInheritedProperties(this, propertyElement -> true, properties, new HashSet<>(), this, Map.of(), visitorContext);
         }
         // And what Java's conventions make of the members, merged rather than used only when
         // there is nothing else: a `getNickname()` beside an inherited `var` is a property too.
@@ -954,199 +766,26 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         // `includeOverriddenMethods` asks for every declaration rather than the one that wins,
         // so the signature set that normally hides a supertype's declaration is not shared with
         // the walk. The visited-type set still stops a type being read twice.
-        Set<MethodSignature> signatures = new HashSet<>();
+        Set<ScalaHierarchyWalker.MethodSignature> signatures = new HashSet<>();
         data.methods().forEach(method -> addMethodElement(method, this, signatures, elements));
         if (!result.isOnlyDeclared()) {
-            Set<MethodSignature> inheritedSignatures =
+            Set<ScalaHierarchyWalker.MethodSignature> inheritedSignatures =
                 result.isIncludeOverriddenMethods() ? new HashSet<>() : signatures;
             List<ScalaTypeData> roots = new ArrayList<>();
             if (data.superType() != null) {
                 roots.add(data.superType());
             }
             roots.addAll(data.interfaces());
-            collectInheritedMethods(roots, inheritedSignatures, elements);
+            ScalaHierarchyWalker.collectInheritedMethods(this, roots, inheritedSignatures, elements, visitorContext);
         }
     }
 
-    /**
-     * Constructors of the superclass chain, for a query that did not ask for declared members
-     * only.
-     */
-    private void collectInheritedConstructors(@Nullable ScalaTypeData type, List<Element> elements, Set<String> visited) {
-        if (type == null || !visited.add(type.name())) {
-            return;
-        }
-        Optional<ScalaClassElement> sourceElement = visitorContext.sourceClassElement(type.name());
-        if (sourceElement.isEmpty()) {
-            classpathElement(type.name()).ifPresent(classpathElement ->
-                elements.addAll(classpathElement.getEnclosedElements(ElementQuery.CONSTRUCTORS)));
-            return;
-        }
-        ScalaClassElement inheritedElement = sourceElement.get();
-        ScalaClassData inheritedData = inheritedElement.classData;
-        if (inheritedData == null) {
-            return;
-        }
-        inheritedData.constructors().forEach(constructor -> elements.add(inheritedElement.constructorElement(constructor)));
-        collectInheritedConstructors(inheritedData.superType(), elements, visited);
-    }
-
-    private void collectInheritedMethods(
-        List<ScalaTypeData> roots,
-        Set<MethodSignature> signatures,
-        List<Element> elements) {
-        // Level order, not depth first. A signature is recorded the first time the walk meets
-        // it, so the order decides which declaration of an overridden method is reported. Depth
-        // first descends one parent to the top before looking at the next, so in
-        // `C extends P1, P2` where P2 narrows a method P1 inherits, it reached the base
-        // declaration through P1 before ever reaching P2's override, and reported the widened
-        // return type. Walking by distance instead meets every direct parent before any
-        // grandparent, and an override always sits nearer the queried class than what it
-        // overrides.
-        ArrayDeque<ScalaTypeData> queue = new ArrayDeque<>(roots);
-        Set<String> visited = new HashSet<>();
-        while (!queue.isEmpty()) {
-            ScalaTypeData type = queue.poll();
-            if (type == null || !visited.add(type.name())) {
-                continue;
-            }
-            Optional<ScalaClassElement> sourceElement = visitorContext.sourceClassElement(type.name());
-            if (sourceElement.isEmpty()) {
-                collectClasspathMethods(type, signatures, elements);
-                continue;
-            }
-            ScalaClassElement inheritedElement = sourceElement.get();
-            ScalaClassData inheritedData = inheritedElement.classData;
-            if (inheritedData == null) {
-                continue;
-            }
-            Map<String, ScalaTypeData> substitutions = type.typeArguments();
-            inheritedData.methods().forEach(method ->
-                addMethodElement(substitute(method, substitutions), inheritedElement, signatures, elements));
-            ScalaTypeData superType = substitute(inheritedData.superType(), substitutions);
-            if (superType != null) {
-                queue.add(superType);
-            }
-            inheritedData.interfaces().forEach(interfaceType -> {
-                ScalaTypeData substituted = substitute(interfaceType, substitutions);
-                if (substituted != null) {
-                    queue.add(substituted);
-                }
-            });
-        }
-    }
-
-    /**
-     * Inherited members of a supertype that is not part of this compilation.
-     *
-     * <p>A supertype read from the classpath used to contribute nothing at all, so a class
-     * extending a Java or already-compiled Scala base inherited none of its injectable
-     * members -- no inherited {@code @Inject} method, no inherited bean property. The
-     * classpath element walks its own hierarchy, so this does not recurse further.</p>
-     *
-     * <p>Universal supertypes are skipped. A Scala class on the classpath really does
-     * implement {@code scala.Product}, {@code scala.Equals} and {@code java.io.Serializable},
-     * but the source path never produces their members, and neither can carry Micronaut
-     * metadata -- merging them in would make the two element kinds disagree about what a
-     * class inherits.</p>
-     */
-    /**
-     * Inherited methods of a classpath supertype, with the supertype's type variables bound.
-     *
-     * <p>Only the name used to be passed, so the element was built from the declaration alone and
-     * every inherited signature came back at its erasure: a repository extending
-     * {@code CrudRepository[Book, java.lang.Long]} reported {@code findAll} as
-     * {@code List<Object>}. The source-supertype walk beside this one already substitutes; this
-     * is the same step for a supertype compiled earlier, which is the common case, since the
-     * interfaces worth inheriting from are the ones a library published.</p>
-     *
-     * @param type The supertype reference, carrying whatever it was parameterized with
-     * @param signatures The signatures already collected
-     * @param elements The collected elements
-     */
-    private void collectClasspathMethods(ScalaTypeData type, Set<MethodSignature> signatures, List<Element> elements) {
-        classpathElement(type.name()).map(element -> bindTypeArguments(element, type)).ifPresent(classpathElement -> {
-            for (MethodElement method : classpathElement.getEnclosedElements(ElementQuery.ALL_METHODS)) {
-                if (universalSupertype(method.getDeclaringType().getName())) {
-                    continue;
-                }
-                if (signatures.add(signature(method))) {
-                    elements.add(owned(method));
-                }
-            }
-        });
-    }
-
-    /**
-     * Fields of a classpath supertype, with the reference's type arguments bound as they are
-     * for its methods: an inherited `@Inject var item: T` through `Holder[String]` is an
-     * injection point for a `String`, not for a `T`.
-     */
-    private void collectClasspathFields(ScalaTypeData type, Set<String> fieldNames, List<Element> elements) {
-        classpathElement(type.name()).map(element -> bindTypeArguments(element, type)).ifPresent(classpathElement -> {
-            for (FieldElement field : classpathElement.getEnclosedElements(ElementQuery.ALL_FIELDS)) {
-                if (universalSupertype(field.getDeclaringType().getName())) {
-                    continue;
-                }
-                if (fieldNames.add(field.getName())) {
-                    elements.add(field);
-                }
-            }
-        });
-    }
-
-    /**
-     * Applies a supertype reference's arguments to the element resolved for its declaration.
-     *
-     * @param element The declaration element
-     * @param type The reference, whose arguments are keyed by the declared parameter names
-     * @return The element with its type variables bound, or unchanged when the reference is raw
-     */
-    private ClassElement bindTypeArguments(ClassElement element, ScalaTypeData type) {
-        Map<String, ScalaTypeData> arguments = type.typeArguments();
-        if (arguments.isEmpty()) {
-            return element;
-        }
-        Map<String, ClassElement> resolved = new LinkedHashMap<>(arguments.size());
-        arguments.forEach((name, argument) ->
-            resolved.put(name, visitorContext.getElementFactory().newClassElement(argument)));
-        return element.withTypeArguments(resolved);
-    }
-
-    private Optional<ClassElement> classpathElement(String name) {
-        if (universalSupertype(name)) {
-            return Optional.empty();
-        }
-        return visitorContext.getClassElement(name);
-    }
-
-    private static boolean universalSupertype(String name) {
-        return UNIVERSAL_SUPERTYPES.contains(name);
-    }
-
-    /**
-     * The signature by which an override hides what it overrides, in the parameterisation the
-     * class sees. {@code save(entity: T)} inherited through {@code Repo[String]} and the class's
-     * own {@code save(entity: String)} are one method to the class, whatever the two compile
-     * to -- so the resolved parameter types are compared, not the declared ones.
-     */
-    private MethodSignature signature(MethodElement method) {
-        return new MethodSignature(
-            method.getName(),
-            Arrays.stream(method.getParameters())
-                .map(parameter -> new TypeSignature(
-                    parameter.getGenericType().getName(),
-                    parameter.getGenericType().getArrayDimensions()))
-                .toList()
-        );
-    }
-
-    private void addMethodElement(
+    final void addMethodElement(
         ScalaMethodData method,
         ScalaClassElement declaringElement,
-        Set<MethodSignature> signatures,
+        Set<ScalaHierarchyWalker.MethodSignature> signatures,
         List<Element> elements) {
-        if (signatures.add(signature(method))) {
+        if (signatures.add(ScalaHierarchyWalker.signature(method))) {
             elements.add(declares(declaringElement) ? methodElement(method) : inheritedMethodElement(declaringElement, method));
         }
     }
@@ -1159,221 +798,6 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     @SuppressWarnings("ReferenceEquality")
     private boolean declares(ScalaClassElement declaringElement) {
         return declaringElement == this;
-    }
-
-    /**
-     * An inherited method owned by the class the query was made on, not by the supertype
-     * that declares it.
-     *
-     * <p>{@code getDeclaringType()} answers where a method is declared; {@code
-     * getOwningType()} answers which class it was reached through, and Core's Java module
-     * builds every enclosed element -- inherited ones included -- owned by the queried
-     * class. Both element kinds here kept the supertype as the owner, so anything that
-     * resolves against the owner read the supertype's answer: an inherited accessor of a
-     * {@code @ConfigurationProperties} class took its property prefix from the supertype,
-     * which usually carries none, and bound {@code .host} instead of {@code app.host}.</p>
-     */
-    private MethodElement owned(MethodElement method) {
-        return method.getOwningType().getName().equals(getName()) ? method : method.withNewOwningType(this);
-    }
-
-    private MethodSignature signature(ScalaMethodData method) {
-        return new MethodSignature(
-            method.name(),
-            method.parameters().stream()
-                .map(parameter -> new TypeSignature(parameter.resolvedType().name(), parameter.resolvedType().arrayDimensions()))
-                .toList()
-        );
-    }
-
-    /**
-     * A method with a parameterisation applied.
-     *
-     * <p>The declared types stay what they are, and the bindings go into the generic types.
-     * {@code getType()} is the JVM signature -- what a proxy or adapter that overrides the
-     * method has to declare -- and {@code getGenericType()} is what the caller means by it.
-     * Substituting the declared type made an {@code @Adapter} for
-     * {@code ApplicationEventListener[StartupEvent]} implement
-     * {@code onApplicationEvent(StartupEvent)} and leave the interface's own
-     * {@code onApplicationEvent(Object)} abstract.</p>
-     */
-    private ScalaMethodData substitute(ScalaMethodData method, Map<String, ScalaTypeData> substitutions) {
-        if (substitutions.isEmpty()) {
-            return method;
-        }
-        return new ScalaMethodData(
-            method.name(),
-            method.returnType(),
-            method.parameters().stream()
-                .map(parameter -> substitute(parameter, substitutions))
-                .toList(),
-            method.typeParameters().stream()
-                .map(typeParameter -> substituteBounds(typeParameter, substitutions))
-                .toList(),
-            method.thrownTypes().stream()
-                .map(thrownType -> substitute(thrownType, substitutions))
-                .toList(),
-            method.annotations(),
-            method.modifiers(),
-            method.constructor(),
-            method.nativeType(),
-            method.overriddenMethods(),
-            substitute(method.resolvedReturnType(), substitutions)
-        );
-    }
-
-    /**
-     * A method's own type variable with the parameterisation applied to its bounds only. The
-     * variable stays a variable -- it is what the method declares -- but `S <: E` is bounded by
-     * `String` once `E` is, and is named for it, as the erasure the JVM sees.
-     */
-    private ScalaTypeData substituteBounds(ScalaTypeData typeParameter, Map<String, ScalaTypeData> substitutions) {
-        if (!typeParameter.genericPlaceholder() || substitutions.isEmpty()) {
-            return typeParameter;
-        }
-        List<ScalaTypeData> bounds = substitute(typeParameter.bounds(), substitutions);
-        if (bounds.equals(typeParameter.bounds())) {
-            return typeParameter;
-        }
-        ScalaTypeData primary = bounds.isEmpty() ? typeParameter : bounds.get(0);
-        return new ScalaTypeData(
-            primary.name(),
-            typeParameter.primitive(),
-            typeParameter.arrayDimensions(),
-            primary.interfaceType(),
-            primary.typeArguments(),
-            primary.superType(),
-            primary.interfaces(),
-            typeParameter.annotations(),
-            typeParameter.annotatedTypeUse(),
-            typeParameter.nativeType(),
-            true,
-            typeParameter.variableName(),
-            bounds,
-            typeParameter.wildcard(),
-            typeParameter.upperBounds(),
-            typeParameter.lowerBounds()
-        );
-    }
-
-    private ScalaParameterData substitute(ScalaParameterData parameter, Map<String, ScalaTypeData> substitutions) {
-        return new ScalaParameterData(
-            parameter.name(),
-            parameter.type(),
-            parameter.annotations(),
-            parameter.defaultAccessor(),
-            parameter.defaultAccessorStatic(),
-            parameter.nativeType(),
-            parameter.overriddenParameters(),
-            substitute(parameter.resolvedType(), substitutions)
-        );
-    }
-
-    /**
-     * A type variable's replacement, as the variable was used: {@code T} where {@code T} is
-     * {@code Array[String]} is {@code String[]}, and {@code Array[T]} is {@code String[][]}.
-     * The dimensions add up, as they do for javac's {@code Box<String[]>}. Taking the use
-     * site's dimensions alone stripped the array from {@code T} and lost one from
-     * {@code Array[T]}.
-     */
-    private static ScalaTypeData withAddedArrayDimensions(ScalaTypeData replacement, int useSiteDimensions) {
-        return useSiteDimensions == 0
-            ? replacement
-            : replacement.withArrayDimensions(replacement.arrayDimensions() + useSiteDimensions);
-    }
-
-    private @Nullable ScalaTypeData substitute(@Nullable ScalaTypeData type, Map<String, ScalaTypeData> substitutions) {
-        if (type == null || substitutions.isEmpty()) {
-            return type;
-        }
-        if (type.genericPlaceholder() && type.variableName() != null) {
-            ScalaTypeData replacement = substitutions.get(type.variableName());
-            if (replacement != null) {
-                return withAddedArrayDimensions(replacement, type.arrayDimensions());
-            }
-            // A variable bound by another -- `<S extends E> S save(S)` -- is not itself in the
-            // substitutions, but once E is Book there is nothing S can be but a Book. Only when
-            // following the bound reaches something that was actually bound: a variable of a type
-            // used raw is genuinely unbound, and collapsing it to its bound would rewrite the
-            // signature an adapter is generated against.
-            if (!type.bounds().isEmpty()) {
-                ScalaTypeData bound = type.bounds().get(0);
-                ScalaTypeData resolved = substitute(bound, substitutions);
-                if (resolved != null && !resolved.equals(bound)) {
-                    return withAddedArrayDimensions(resolved, type.arrayDimensions());
-                }
-            }
-        }
-        if (type.wildcard() && !type.upperBounds().isEmpty()) {
-            // `? extends E` is an E once E is known. The bound is what every caller reads --
-            // what the collection holds -- so the resolved bound stands in for the wildcard.
-            ScalaTypeData bound = type.upperBounds().get(0);
-            ScalaTypeData resolved = substitute(bound, substitutions);
-            if (resolved != null && !resolved.equals(bound)) {
-                return resolved;
-            }
-        }
-        Map<String, ScalaTypeData> typeArguments = substitute(type.typeArguments(), substitutions);
-        ScalaTypeData superType = substitute(type.superType(), substitutions);
-        List<ScalaTypeData> interfaces = substitute(type.interfaces(), substitutions);
-        List<ScalaTypeData> bounds = substitute(type.bounds(), substitutions);
-        List<ScalaTypeData> upperBounds = substitute(type.upperBounds(), substitutions);
-        List<ScalaTypeData> lowerBounds = substitute(type.lowerBounds(), substitutions);
-        if (typeArguments.equals(type.typeArguments())
-            && Objects.equals(superType, type.superType())
-            && interfaces.equals(type.interfaces())
-            && bounds.equals(type.bounds())
-            && upperBounds.equals(type.upperBounds())
-            && lowerBounds.equals(type.lowerBounds())) {
-            return type;
-        }
-        return new ScalaTypeData(
-            type.name(),
-            type.primitive(),
-            type.arrayDimensions(),
-            type.interfaceType(),
-            typeArguments,
-            superType,
-            interfaces,
-            type.annotations(),
-            type.annotatedTypeUse(),
-            type.nativeType(),
-            type.genericPlaceholder(),
-            type.variableName(),
-            bounds,
-            type.wildcard(),
-            upperBounds,
-            lowerBounds
-        );
-    }
-
-    private Map<String, ScalaTypeData> substitute(Map<String, ScalaTypeData> types, Map<String, ScalaTypeData> substitutions) {
-        if (types.isEmpty()) {
-            return types;
-        }
-        Map<String, ScalaTypeData> substituted = new LinkedHashMap<>(types.size());
-        boolean changed = false;
-        for (Map.Entry<String, ScalaTypeData> entry : types.entrySet()) {
-            ScalaTypeData original = entry.getValue();
-            ScalaTypeData replacement = substitute(original, substitutions);
-            substituted.put(entry.getKey(), replacement);
-            changed |= !Objects.equals(replacement, original);
-        }
-        return changed ? substituted : types;
-    }
-
-    private List<ScalaTypeData> substitute(List<ScalaTypeData> types, Map<String, ScalaTypeData> substitutions) {
-        if (types.isEmpty()) {
-            return types;
-        }
-        List<ScalaTypeData> substituted = new ArrayList<>(types.size());
-        boolean changed = false;
-        for (ScalaTypeData type : types) {
-            ScalaTypeData replacement = substitute(type, substitutions);
-            substituted.add(replacement);
-            changed |= !Objects.equals(replacement, type);
-        }
-        return changed ? substituted : types;
     }
 
     private <T extends Element> void addFieldElements(ElementQuery.Result<T> result, List<Element> elements) {
@@ -1390,12 +814,13 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             // @ConfigurationProperties state were always missed.
             Set<String> visited = new HashSet<>();
             visited.add(getName());
-            collectInheritedFields(data.superType(), result, fieldNames, elements, visited);
-            data.interfaces().forEach(interfaceType -> collectInheritedFields(interfaceType, result, fieldNames, elements, visited));
+            ScalaHierarchyWalker.collectInheritedFields(this, data.superType(), result, fieldNames, elements, visited, visitorContext);
+            data.interfaces().forEach(interfaceType ->
+                ScalaHierarchyWalker.collectInheritedFields(this, interfaceType, result, fieldNames, elements, visited, visitorContext));
         }
     }
 
-    private <T extends Element> void addDeclaredFieldElements(
+    final <T extends Element> void addDeclaredFieldElements(
         ScalaClassElement declaringElement,
         ScalaClassData data,
         ElementQuery.Result<T> result,
@@ -1413,75 +838,6 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 elements.add(declares(declaringElement) ? fieldElement(field) : inheritedFieldElement(declaringElement, field));
             }
         });
-    }
-
-    private <T extends Element> void collectInheritedFields(
-        @Nullable ScalaTypeData type,
-        ElementQuery.Result<T> result,
-        Set<String> fieldNames,
-        List<Element> elements,
-        Set<String> visited) {
-        if (type == null || !visited.add(type.name())) {
-            return;
-        }
-        Optional<ScalaClassElement> sourceElement = visitorContext.sourceClassElement(type.name());
-        if (sourceElement.isEmpty()) {
-            collectClasspathFields(type, fieldNames, elements);
-            return;
-        }
-        ScalaClassElement inheritedElement = sourceElement.get();
-        ScalaClassData inheritedData = inheritedElement.classData;
-        if (inheritedData == null) {
-            return;
-        }
-        Map<String, ScalaTypeData> substitutions = type.typeArguments();
-        addDeclaredFieldElements(inheritedElement, substitute(inheritedData, substitutions), result, fieldNames, elements);
-        collectInheritedFields(substitute(inheritedData.superType(), substitutions), result, fieldNames, elements, visited);
-        inheritedData.interfaces().forEach(interfaceType ->
-            collectInheritedFields(substitute(interfaceType, substitutions), result, fieldNames, elements, visited));
-    }
-
-    /**
-     * A copy of a class's data with its type variables resolved against a parameterisation,
-     * so an inherited {@code @Inject} field of type {@code T} reports the concrete type at the
-     * injection point, and a method inherited from {@code Repo[E, ID]} through
-     * {@code Repo[Book, Long]} returns {@code Book}.
-     */
-    private ScalaClassData substitute(ScalaClassData data, Map<String, ScalaTypeData> substitutions) {
-        if (substitutions.isEmpty()) {
-            return data;
-        }
-        return new ScalaClassData(
-            data.name(),
-            data.annotations(),
-            data.modifiers(),
-            data.annotationType(),
-            data.interfaceType(),
-            data.enumType(),
-            data.typeParameters(),
-            substitute(data.superType(), substitutions),
-            substitute(data.interfaces(), substitutions),
-            data.constructors().stream().map(constructor -> substitute(constructor, substitutions)).toList(),
-            data.methods().stream().map(method -> substitute(method, substitutions)).toList(),
-            data.fields().stream().map(field -> substitute(field, substitutions)).toList(),
-            data.properties().stream().map(property -> substitute(property, substitutions)).toList(),
-            data.enclosingTypeName(),
-            data.nativeType(),
-            data.nestedTypeNames()
-        );
-    }
-
-    private ScalaFieldData substitute(ScalaFieldData field, Map<String, ScalaTypeData> substitutions) {
-        return new ScalaFieldData(
-            field.name(),
-            field.type(),
-            field.annotations(),
-            field.modifiers(),
-            field.enumConstant(),
-            field.constantValue(),
-            field.nativeType(),
-            substitute(field.resolvedType(), substitutions)
-        );
     }
 
     final ScalaConstructorElement constructorElement(ScalaMethodData constructor) {
@@ -1575,55 +931,6 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         return new ScalaFieldElement(declaringElement, this, field, visitorContext, visitorContext.ownerScope(getName(), field).propertyComponentView());
     }
 
-    private <T extends Element> boolean matches(ElementQuery.Result<T> result, Element element) {
-        if (result.isOnlyAbstract() && !element.isAbstract()) {
-            return false;
-        }
-        if (result.isOnlyConcrete() && element.isAbstract()) {
-            return false;
-        }
-        if (result.isOnlyStatic() && !element.isStatic()) {
-            return false;
-        }
-        if (result.isOnlyInstance() && element.isStatic()) {
-            return false;
-        }
-        if (result.isOnlyAccessible() && element instanceof MemberElement memberElement) {
-            ClassElement fromType = result.getOnlyAccessibleFromType().orElse(this);
-            if (!memberElement.isAccessible(fromType)) {
-                return false;
-            }
-        }
-        for (Predicate<String> predicate : result.getNamePredicates()) {
-            if (!predicate.test(element.getName())) {
-                return false;
-            }
-        }
-        if (element instanceof io.micronaut.inject.ast.TypedElement typedElement) {
-            for (Predicate<ClassElement> predicate : result.getTypePredicates()) {
-                if (!predicate.test(typedElement.getType())) {
-                    return false;
-                }
-            }
-        }
-        for (Predicate<AnnotationMetadata> predicate : result.getAnnotationPredicates()) {
-            if (!predicate.test(element.getAnnotationMetadata())) {
-                return false;
-            }
-        }
-        for (Predicate<Set<ElementModifier>> predicate : result.getModifierPredicates()) {
-            if (!predicate.test(element.getModifiers())) {
-                return false;
-            }
-        }
-        for (Predicate<T> predicate : result.getElementPredicates()) {
-            if (!predicate.test(result.getElementType().cast(element))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     @Override
     public String getPackageName() {
         return NameUtils.getPackageName(getName());
@@ -1653,7 +960,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         }
         String enclosing = visitorContext.sourceClassElement(enclosingTypeName)
             .map(ClassElement.class::cast)
-            .or(() -> classpathElement(enclosingTypeName))
+            .or(() -> ScalaHierarchyWalker.classpathElement(enclosingTypeName, visitorContext))
             .map(ClassElement::getCanonicalName)
             .orElse(enclosingTypeName);
         return enclosing + "." + nestedSimpleName(getName());
@@ -1807,11 +1114,5 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @param arrayDimensions The number of array dimensions
      */
     record ClassElementKey(String name, int arrayDimensions) {
-    }
-
-    private record MethodSignature(String name, List<TypeSignature> parameterTypes) {
-    }
-
-    private record TypeSignature(String name, int arrayDimensions) {
     }
 }
