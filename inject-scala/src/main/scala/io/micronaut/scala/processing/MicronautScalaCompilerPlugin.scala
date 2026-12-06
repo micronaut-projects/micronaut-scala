@@ -1189,9 +1189,11 @@ private object ScalaModelExtractor:
    * A static Scala `object` that is not modelled -- one without annotations, as most are; see
    * [[resolveClasspathClass]] -- stands for the classes declared in it, recursively. javac
    * reaches `Outer.Group.Inner` through the class `Outer.Group$`, which has no element here,
-   * and a walk over nested types stopped at it. An object nested in a class is left as it is:
-   * its classes belong to each instance, and the model of the same class from source does not
-   * list them either.
+   * and a walk over nested types stopped at it. Only an object no class stands for, though: one
+   * with a companion class is reached through that class, whose own members its classes are
+   * (see `statics` below), and flattening it as well listed `Outer.Group.Inner` as a member of
+   * `Outer`. An object nested in a class is left as it is: its classes belong to each instance,
+   * and the model of the same class from source does not list them either.
    */
   private def nestedClassNames(symbol: ClassSymbol, java: Boolean)(using Context, AnnotationDefaults): List[String] =
     def declaredClasses(owner: Symbol): List[Symbol] =
@@ -1199,7 +1201,7 @@ private object ScalaModelExtractor:
         member.isClass && !hasFlag(member, Flags.Synthetic) && !(java && hasFlag(member, Flags.ModuleClass))
       }
     def throughObjects(member: Symbol): List[Symbol] =
-      if !java && isStaticObject(member) && annotations(member).isEmpty then
+      if !java && isStaticObject(member) && annotations(member).isEmpty && !member.linkedClass.exists then
         declaredClasses(member).flatMap(throughObjects)
       else List(member)
     // The classes of a static companion `object` too: their class files name the companion

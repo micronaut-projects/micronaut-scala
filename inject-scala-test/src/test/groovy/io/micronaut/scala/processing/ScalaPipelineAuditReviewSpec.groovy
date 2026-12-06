@@ -325,6 +325,62 @@ class Probe(val name: String)
         work.toFile().deleteDir()
     }
 
+    void 'a class in a companion object is a member of the companion class, and of no class around it'() {
+        given: 'an object with a companion class, inside the companion object of another class'
+        def source = '''
+package grouping
+
+class Outer
+
+object Outer:
+  class Group
+
+  object Group:
+    class Inner
+'''
+        def directory = precompile(ScalaCompiler.SourceFile.scala('grouping.Outer', source))
+        def jar = jarOf(directory)
+        def inner = 'grouping.Outer$Group$Inner'
+
+        when: 'the member classes of each are asked for, from source, a directory and a jar'
+        def fromSource = innerClasses(['grouping.Outer', 'grouping.Outer$Group'], [], source)
+        def fromDirectory = innerClasses(['grouping.Outer', 'grouping.Outer$Group'], [directory], null)
+        def fromJar = innerClasses(['grouping.Outer', 'grouping.Outer$Group'], [jar], null)
+
+        then: 'Inner is listed under Group, which stands for its object, and not under Outer'
+        !fromSource['grouping.Outer'].contains(inner)
+        fromSource['grouping.Outer$Group'].contains(inner)
+        !fromDirectory['grouping.Outer'].contains(inner)
+        fromDirectory['grouping.Outer$Group'].contains(inner)
+        !fromJar['grouping.Outer'].contains(inner)
+        fromJar['grouping.Outer$Group'].contains(inner)
+
+        and: 'a package query still reaches it'
+        packageQuery('grouping', [], source).contains(inner)
+        packageQuery('grouping', [directory], null).contains(inner)
+        packageQuery('grouping', [jar], null).contains(inner)
+    }
+
+    private Map<String, Set<String>> innerClasses(List<String> classNames, List<Path> classpath, String source) {
+        Map<String, Set<String>> found = null
+        ScalaPipelineProbeVisitor.probing({ element, context ->
+            if (element.name == 'anchor.Anchor') {
+                found = classNames.collectEntries { name ->
+                    def type = context.getClassElement(name).orElseThrow()
+                    [(name): type.getEnclosedElements(ElementQuery.ALL_INNER_CLASSES.onlyDeclared())*.name as Set]
+                }
+            }
+        }, {
+            def sources = [ScalaCompiler.SourceFile.scala('anchor.Anchor', 'package anchor\n\nclass Anchor\n')]
+            if (source != null) {
+                sources << ScalaCompiler.SourceFile.scala('grouping.Source', source)
+            }
+            ScalaCompiler.compile(sources, [], classpath, { ClassElement element -> } as Consumer<ClassElement>)
+        })
+        assert found != null
+        found
+    }
+
     private Set<String> packageQuery(String aPackage, List<Path> classpath, String source) {
         Set<String> found = null
         ScalaPipelineProbeVisitor.probing({ element, context ->
