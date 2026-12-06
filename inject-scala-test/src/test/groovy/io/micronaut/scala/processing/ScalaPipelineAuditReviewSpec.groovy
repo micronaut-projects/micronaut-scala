@@ -29,6 +29,7 @@ import io.micronaut.scala.processing.visitor.ScalaProcessingEngine
 import javax.tools.ToolProvider
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.util.function.Consumer
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
@@ -115,6 +116,108 @@ public class VersionedVisitor implements BeanElementVisitor<jakarta.inject.Singl
         cleanup:
         first?.close()
         second?.close()
+    }
+
+    void 'a bean element visitor read again from the same jar is the one core runs, until the jar is rewritten'() {
+        given: '''one provider in a jar, read by two compilations, each with a classloader of its own,
+                  as a daemon gives every compilation'''
+        def source = '''
+package reviewsame;
+
+import io.micronaut.inject.ast.beans.BeanElement;
+import io.micronaut.inject.visitor.BeanElementVisitor;
+import io.micronaut.inject.visitor.VisitorContext;
+
+public class SameVisitor implements BeanElementVisitor<jakarta.inject.Singleton> {
+    public static final int VERSION = %d;
+
+    @Override
+    public BeanElement visitBeanElement(BeanElement beanElement, VisitorContext visitorContext) {
+        return beanElement;
+    }
+}
+'''
+        def jar = jarOf(compileJavaVisitor('reviewsame.SameVisitor', String.format(source, 1)))
+        def first = new URLClassLoader([jar.toUri().toURL()] as URL[], getClass().classLoader)
+        def second = new URLClassLoader([jar.toUri().toURL()] as URL[], getClass().classLoader)
+        def retained = [first.loadClass('reviewsame.SameVisitor').getDeclaredConstructor().newInstance()]
+
+        expect: 'the second compilation has another class of the same artifact: core runs that, so nothing to report'
+        !ScalaProcessingEngine.beanElementVisitorsNotRun(retained, first).contains('reviewsame.SameVisitor')
+        !ScalaProcessingEngine.beanElementVisitorsNotRun(retained, second).contains('reviewsame.SameVisitor')
+
+        when: 'an upgrade is written over the same path'
+        def upgrade = jarOf(compileJavaVisitor('reviewsame.SameVisitor', String.format(source, 2)))
+        Files.move(upgrade, jar, StandardCopyOption.REPLACE_EXISTING)
+        def third = new URLClassLoader([jar.toUri().toURL()] as URL[], getClass().classLoader)
+
+        then: 'its provider is not the one core kept, though the name and the path are'
+        ScalaProcessingEngine.beanElementVisitorsNotRun(retained, third).contains('reviewsame.SameVisitor')
+
+        cleanup:
+        first?.close()
+        second?.close()
+        third?.close()
+    }
+
+    void 'telling which bean element visitors will not run constructs none core kept, and survives one that throws'() {
+        given: 'a retained provider that counts its constructions, and one beside it whose constructor throws'
+        System.clearProperty('review.counting')
+        def counting = '''
+package reviewcount;
+
+import io.micronaut.inject.ast.beans.BeanElement;
+import io.micronaut.inject.visitor.BeanElementVisitor;
+import io.micronaut.inject.visitor.VisitorContext;
+
+public class CountingVisitor implements BeanElementVisitor<jakarta.inject.Singleton> {
+    public CountingVisitor() {
+        System.setProperty("review.counting", String.valueOf(Integer.getInteger("review.counting", 0) + 1));
+    }
+
+    @Override
+    public BeanElement visitBeanElement(BeanElement beanElement, VisitorContext visitorContext) {
+        return beanElement;
+    }
+}
+'''
+        def throwing = '''
+package reviewthrow;
+
+import io.micronaut.inject.ast.beans.BeanElement;
+import io.micronaut.inject.visitor.BeanElementVisitor;
+import io.micronaut.inject.visitor.VisitorContext;
+
+public class ThrowingVisitor implements BeanElementVisitor<jakarta.inject.Singleton> {
+    public ThrowingVisitor() {
+        throw new AssertionError("constructed");
+    }
+
+    @Override
+    public BeanElement visitBeanElement(BeanElement beanElement, VisitorContext visitorContext) {
+        return beanElement;
+    }
+}
+'''
+        def loader = new URLClassLoader([
+            compileJavaVisitor('reviewcount.CountingVisitor', counting).toUri().toURL(),
+            compileJavaVisitor('reviewthrow.ThrowingVisitor', throwing).toUri().toURL()
+        ] as URL[], getClass().classLoader)
+        def retained = [loader.loadClass('reviewcount.CountingVisitor').getDeclaredConstructor().newInstance()]
+        assert Integer.getInteger('review.counting') == 1
+
+        when:
+        def notRun = ScalaProcessingEngine.beanElementVisitorsNotRun(retained, loader)
+
+        then: '''the retained provider is told apart by its class, not constructed again; the one that
+                 throws is skipped, as core skips one it cannot construct'''
+        Integer.getInteger('review.counting') == 1
+        !notRun.contains('reviewcount.CountingVisitor')
+        !notRun.contains('reviewthrow.ThrowingVisitor')
+
+        cleanup:
+        System.clearProperty('review.counting')
+        loader?.close()
     }
 
     void 'a package query lists the nested classes of a package, from source and from the classpath alike'() {

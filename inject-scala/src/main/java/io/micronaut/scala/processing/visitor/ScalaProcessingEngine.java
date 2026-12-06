@@ -51,18 +51,31 @@ import io.micronaut.inject.writer.ByteCodeWriterUtils;
 import io.micronaut.sourcegen.model.ObjectDef;
 import org.jspecify.annotations.Nullable;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.URL;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.security.CodeSource;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
@@ -82,6 +95,12 @@ public final class ScalaProcessingEngine {
     private static final String PROCESSING_LOCK_NAME = "micronaut.scala.processing.lock";
     private static final String MICRONAUT_INTROSPECTIONS_USE_CONTEXT_CLASSLOADER =
         "micronaut.introspections.use.context.classloader";
+    /**
+     * A retained bean element visitor's artifact, by class. Core retains its visitors for the
+     * JVM, so these are kept for as long; reading one again later could find an upgrade written
+     * over it since.
+     */
+    private static final Map<Class<?>, ProviderArtifact> RETAINED_ARTIFACTS = new ConcurrentHashMap<>();
 
     private final File outputDirectory;
     private final Collection<File> classpath;
@@ -439,34 +458,87 @@ public final class ScalaProcessingEngine {
      * The enabled bean element visitors a classloader provides that are not among those core
      * retained.
      *
-     * <p>Told apart by class, not by name: a later compilation in a daemon can bring an upgraded
-     * jar whose provider keeps its class name, and core still runs the instance of the earlier
-     * class it retained.</p>
+     * <p>A provider is core's when it is the class core retained, or the same artifact read
+     * again: each compilation has a classloader of its own, so a later compilation with the same
+     * visitor jar has another class of the same name, and core runs the same implementation.
+     * The same artifact is the same class name from the same location -- the jar or directory of
+     * its code source -- with the same class file bytes. The bytes count because an upgrade can
+     * be written over the same path; a retained provider's are read once, the first time it is
+     * seen, and kept. A change confined to the provider's helper classes is not detected.</p>
+     *
+     * <p>Nothing is constructed for a provider core retained: its class is resolved without
+     * initialising it, and only a provider that will not run is constructed, to ask whether it
+     * is enabled, with anything it throws taken as core takes it -- as a provider that does not
+     * run.</p>
      *
      * @param retained The visitors core runs
      * @param loader The compilation's classloader
      * @return The class names of the visitors that will not run
      */
     static List<String> beanElementVisitorsNotRun(List<? extends BeanElementVisitor<?>> retained, ClassLoader loader) {
-        Set<Class<?>> loaded = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Class<?>> retainedClasses = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<ProviderArtifact> retainedArtifacts = new HashSet<>();
         for (BeanElementVisitor<?> visitor : retained) {
-            loaded.add(visitor.getClass());
+            retainedClasses.add(visitor.getClass());
+            ProviderArtifact artifact = RETAINED_ARTIFACTS.computeIfAbsent(visitor.getClass(), ProviderArtifact::of);
+            if (artifact != null) {
+                retainedArtifacts.add(artifact);
+            }
         }
         List<String> notRun = new ArrayList<>();
-        for (ServiceDefinition<BeanElementVisitor> definition : SoftServiceLoader.load(BeanElementVisitor.class, loader)) {
-            if (!definition.isPresent()) {
+        for (String name : providerNames(loader)) {
+            Class<?> provider;
+            try {
+                provider = Class.forName(name, false, loader);
+            } catch (ClassNotFoundException | LinkageError e) {
+                // One that cannot be loaded would not have run either.
+                continue;
+            }
+            if (!BeanElementVisitor.class.isAssignableFrom(provider)
+                || retainedClasses.contains(provider)
+                || retainedArtifacts.contains(ProviderArtifact.of(provider))) {
                 continue;
             }
             try {
-                BeanElementVisitor<?> visitor = definition.load();
-                if (!loaded.contains(visitor.getClass()) && visitor.isEnabled()) {
-                    notRun.add(definition.getName());
+                if (((BeanElementVisitor<?>) provider.getDeclaredConstructor().newInstance()).isEnabled()) {
+                    notRun.add(name);
                 }
-            } catch (RuntimeException | LinkageError e) {
-                // One that cannot be loaded would not have run either.
+            } catch (VirtualMachineError e) {
+                throw e;
+            } catch (Throwable e) {
+                // Core skips a provider it cannot construct, so this one would not have run either.
             }
         }
         return notRun;
+    }
+
+    /**
+     * The provider names the {@code META-INF/services} files of a classloader list for
+     * {@code BeanElementVisitor}, read as {@link java.util.ServiceLoader} reads them, without
+     * loading anything.
+     *
+     * @param loader The classloader
+     * @return The provider class names
+     */
+    private static Set<String> providerNames(ClassLoader loader) {
+        Set<String> names = new LinkedHashSet<>();
+        try {
+            Enumeration<URL> files = loader.getResources("META-INF/services/" + BeanElementVisitor.class.getName());
+            while (files.hasMoreElements()) {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(files.nextElement().openStream(), StandardCharsets.UTF_8))) {
+                    for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                        int comment = line.indexOf('#');
+                        String name = (comment < 0 ? line : line.substring(0, comment)).trim();
+                        if (!name.isEmpty()) {
+                            names.add(name);
+                        }
+                    }
+                }
+            }
+        } catch (IOException e) {
+            // Nothing that can be read is reported.
+        }
+        return names;
     }
 
     private void generateBeanDefinitions(ScalaVisitorContext context) {
@@ -874,4 +946,38 @@ public final class ScalaProcessingEngine {
         return fallback.getClass().getName() + " at " + stackTrace[0];
     }
 
+    /**
+     * Where a bean element visitor class came from and what it is.
+     *
+     * @param name The class name
+     * @param location The location of its code source
+     * @param digest The SHA-256 of its class file
+     */
+    private record ProviderArtifact(String name, String location, String digest) {
+
+        static @Nullable ProviderArtifact of(Class<?> type) {
+            try {
+                CodeSource codeSource = type.getProtectionDomain().getCodeSource();
+                ClassLoader definingLoader = type.getClassLoader();
+                if (codeSource == null || codeSource.getLocation() == null || definingLoader == null) {
+                    return null;
+                }
+                URL classFile = definingLoader.getResource(type.getName().replace('.', '/') + ".class");
+                if (classFile == null) {
+                    return null;
+                }
+                byte[] bytes;
+                URLConnection connection = classFile.openConnection();
+                // A cached jar would answer with what it read before an upgrade replaced it.
+                connection.setUseCaches(false);
+                try (InputStream in = connection.getInputStream()) {
+                    bytes = in.readAllBytes();
+                }
+                return new ProviderArtifact(type.getName(), codeSource.getLocation().toExternalForm(),
+                    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+            } catch (IOException | NoSuchAlgorithmException | SecurityException e) {
+                return null;
+            }
+        }
+    }
 }
