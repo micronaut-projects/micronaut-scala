@@ -18,6 +18,7 @@ package io.micronaut.docs.serde
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.annotation.BootstrapContextCompatible
 import io.micronaut.core.annotation.AnnotationMetadata
+import io.micronaut.core.beans.exceptions.IntrospectionException
 import io.micronaut.core.type.Argument
 import io.micronaut.inject.annotation.MutableAnnotationMetadata
 import io.micronaut.scala.serde.ScalaCollectionDeserializer
@@ -244,14 +245,18 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
                  the name cannot be looked up'''
         mapper.readValue('{"tree":"Leaf"}', Grove)
 
-        then:
-        thrown(Exception)
+        then: 'it goes to the object deserializer, which has no introspection for the enum itself'
+        def value = thrown(Exception)
+        causes(value).any { it instanceof IntrospectionException && it.message.contains(Tree.name) }
 
         when: 'nor can a map key'
         mapper.readValue('{"byTree":{"Leaf":"x"}}', TreeIndex)
 
-        then:
-        thrown(Exception)
+        then: 'no converter makes the name a Tree'
+        def key = thrown(Exception)
+        causes(key).any {
+            it instanceof SerdeException && it.message.contains('Map key [Leaf]') && it.pathAsString.contains('byTree')
+        }
     }
 
     void "an enum name is matched ignoring case when the configuration asks for it"() {
