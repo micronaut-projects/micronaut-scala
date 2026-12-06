@@ -13,3 +13,4 @@ io.micronaut.scala.processing.test.ScalaVisitorContextCaptureVisitor
 io.micronaut.scala.processing.test.ScalaCyclicFailureVisitor
 io.micronaut.scala.processing.test.ScalaAnnotationDefaultsRecordingVisitor
 io.micronaut.scala.processing.test.ScalaInheritedPropertyMutationVisitor
+io.micronaut.scala.processing.test.ScalaPipelineProbeVisitor

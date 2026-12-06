@@ -42,6 +42,7 @@ import dotty.tools.dotc.core.Types.NoType
 import dotty.tools.dotc.core.Types.OrType
 import dotty.tools.dotc.core.Types.Type
 import dotty.tools.dotc.core.Types.TypeBounds
+import dotty.tools.dotc.core.Types.TypeProxy
 import dotty.tools.dotc.core.Types.TypeRef
 import dotty.tools.dotc.plugins.PluginPhase
 import dotty.tools.dotc.plugins.StandardPlugin
@@ -50,6 +51,8 @@ import dotty.tools.dotc.transform.Pickler
 import dotty.tools.dotc.transform.PostTyper
 import dotty.tools.dotc.util.NoSourcePosition
 import dotty.tools.dotc.util.Property
+import dotty.tools.dotc.util.SourcePosition
+import dotty.tools.dotc.util.Spans.Span
 import dotty.tools.dotc.util.SrcPos
 import io.micronaut.inject.ast.ElementModifier
 import io.micronaut.inject.processing.ProcessingException
@@ -62,6 +65,7 @@ import io.micronaut.scala.processing.visitor.ScalaClassData
 import io.micronaut.scala.processing.visitor.ScalaFieldData
 import io.micronaut.scala.processing.visitor.ScalaMethodData
 import io.micronaut.scala.processing.visitor.ScalaParameterData
+import io.micronaut.scala.processing.visitor.ScalaModuleInstance
 import io.micronaut.scala.processing.visitor.ScalaProcessingEngine
 import io.micronaut.scala.processing.visitor.ScalaPropertyData
 import io.micronaut.scala.processing.visitor.ScalaTypeData
@@ -109,11 +113,19 @@ final class MicronautScalaCompilerPlugin extends StandardPlugin:
          micronaut.processing.use.context.classloader=true|false"""
   )
 
+  /**
+   * The adapter, loaded once for this plugin instance. dotty keeps one plugin instance per
+   * `ContextBase` and calls `init` again for every `Run` of it (`Plugins.addPluginPhases`, from
+   * `Run.compileUnits`) -- a compilation whose macros suspend units runs twice, and an IDE or
+   * REPL driver runs once per edit. Loading the adapter inside `init` built a new class loader,
+   * and a fresh copy of every Micronaut class in it, per run, none of them ever released.
+   */
+  private lazy val delegate: AnyRef = MicronautScalaCompilerPlugin.delegate(getClass)
+
   override def init(options: List[String]): List[PluginPhase] =
     // The adapter is loaded in an isolated class loader so it can use Micronaut's
     // annotation-processing APIs without leaking compiler-plugin implementation
     // classes into the compiler's parent class loader.
-    val delegate = MicronautScalaCompilerPlugin.delegate(getClass)
     val initMethod = delegate.getClass.getMethod("init", classOf[List[?]])
     initMethod.invoke(delegate, options).asInstanceOf[List[PluginPhase]]
 
@@ -226,9 +238,35 @@ private final class ProcessingState(options: JMap[String, String]):
    */
   private val caches = ScalaModelExtractor.ExtractionCaches()
 
-  /** Forgets what an earlier run modelled: symbols and types do not survive a run. */
-  def startRun(): Unit =
+  /**
+   * The run-level context processing uses: the one the phase's `runOn` is given, not the
+   * context of whichever compilation unit happened to be extracted first. That one carries the
+   * first unit as its source, and the reporter keys its duplicate suppression by the
+   * context's source rather than the diagnostic's, so an error at the same offset of a second
+   * file was dropped as a repeat of the first file's.
+   */
+  private var runContext: Context | Null = null
+
+  /**
+   * Starts a run: forgets what an earlier run modelled, since symbols and types do not survive
+   * a run, and everything that run's processing held.
+   *
+   * dotty builds the plugin's phases afresh for every `Run`, so in practice this state is new
+   * each time; resetting here keeps it correct should a state ever be reused.
+   */
+  def startRun()(using ctx: Context): Unit =
     caches.clear()
+    finishRun()
+    engine = null
+    outputReported = false
+    outputUsable = true
+    runContext = ctx
+
+  /** Releases what the run's processing holds open; see `ScalaProcessingEngine.close`. */
+  def finishRun(): Unit =
+    val current = engine
+    if current != null then
+      current.close()
 
   /** The given context with this plugin's caches attached, for extraction and for the visitors. */
   def cachingContext(using ctx: Context): Context =
@@ -237,7 +275,12 @@ private final class ProcessingState(options: JMap[String, String]):
   private var outputReported = false
   private var outputUsable = true
 
+  // Every entry point that would build the engine asks first: building it creates the output
+  // directory, so asking only once the visitors were about to run -- after the first unit's
+  // classes had already been added -- created a directory from a path that is not one.
   def addClasses(classes: List[ScalaClassData])(using ctx: Context): Unit =
+    if !usableOutput then
+      return
     try
       engineInstance.addClasses(classes.asJava)
     catch
@@ -245,7 +288,7 @@ private final class ProcessingState(options: JMap[String, String]):
         reportProcessingException(exception)
 
   def addDocumentation(comments: JMap[Object, String])(using ctx: Context): Unit =
-    if !comments.isEmpty then
+    if !comments.isEmpty && usableOutput then
       try
         engineInstance.addDocumentation(comments)
       catch
@@ -282,12 +325,22 @@ private final class ProcessingState(options: JMap[String, String]):
       // like it says: for `-d out.jar` the setting is a `JarArchive` whose `path` is "/" and
       // whose `isDirectory` is true. The plugin was therefore not writing "into a directory
       // beside the jar" as this was first described -- it was writing to the filesystem root.
-      outputUsable = !value.isInstanceOf[JarArchive]
-      if !outputUsable then
-        report.error(
-          "micronaut-scala cannot write to an archive output. " +
-            "Compile to a directory with -d and package it afterwards."
-        )
+      //
+      // An output with no file behind it -- the `VirtualDirectory` the REPL, worksheets and other
+      // embedded drivers compile to -- is not one either. Its `path` is only its name, so the
+      // generated classes went to a directory of that name under the working directory, which
+      // nothing loads, and the compilation reported success without a single bean.
+      val problem =
+        if value.isInstanceOf[JarArchive] then
+          Some("micronaut-scala cannot write to an archive output. Compile to a directory with -d and package it afterwards.")
+        else if value.file == null then
+          Some(
+            s"micronaut-scala cannot write to an in-memory output ('${value.path}'): generated classes are " +
+              "written as files. Compile to a directory with -d."
+          )
+        else None
+      outputUsable = problem.isEmpty
+      problem.foreach(message => report.error(message))
       outputUsable
 
   def processBeanDefinitions()(using ctx: Context): Unit =
@@ -297,22 +350,37 @@ private final class ProcessingState(options: JMap[String, String]):
       catch
         case exception: ProcessingException =>
           reportProcessingException(exception)
+      finally
+        finishRun()
 
-  private def engineInstance(using ctx: Context): ScalaProcessingEngine =
+  private def engineInstance(using unitContext: Context): ScalaProcessingEngine =
     var current = engine
     if current == null then
+      val run = runContext
+      given ctx: Context = if run == null then unitContext else run
       current = ScalaProcessingEngine(
         outputDirectory,
         classpath.asJava,
         options,
         name => ScalaModelExtractor.resolveAnnotationType(name)(using cachingContext),
         name => ScalaModelExtractor.resolveClasspathClass(name)(using cachingContext),
-        (message, element) => report.inform(message, sourcePosition(element)),
-        (message, element) => report.warning(message, sourcePosition(element)),
-        (message, element) => report.error(message, sourcePosition(element))
+        (message, element) => reportAt(sourcePosition(element))(report.inform(message, _)),
+        (message, element) => reportAt(sourcePosition(element))(report.warning(message, _)),
+        (message, element) => reportAt(sourcePosition(element))(report.error(message, _))
       )
       engine = current
     current
+
+  /**
+   * Reports through a context whose source is the diagnostic's own file. The reporter hides a
+   * diagnostic at a position it has already reported, and looks the position up under the
+   * context's source, so reporting every file's diagnostics through one context made two
+   * files' errors at the same offset look like one repeated error.
+   */
+  private def reportAt(position: SrcPos)(issue: SrcPos => Context ?=> Unit)(using ctx: Context): Unit =
+    val source = position.sourcePos.source
+    if source.exists then issue(position)(using ctx.withSource(source))
+    else issue(position)
 
   /** The directory generated classes are written to; see `usableOutput`. */
   private def outputDirectory(using ctx: Context): File =
@@ -329,10 +397,8 @@ private final class ProcessingState(options: JMap[String, String]):
   private def reportProcessingException(exception: ProcessingException)(using Context): Unit =
     val message = exception.getMessage
     val position = sourcePosition(exception.getOriginatingElement)
-    if message != null && !message.isBlank then
-      report.error(message, position)
-    else
-      report.error(processingExceptionMessage(exception), position)
+    val text = if message != null && !message.isBlank then message else processingExceptionMessage(exception)
+    reportAt(position)(report.error(text, _))
 
   // Every extracted record keeps the dotty tree or symbol it came from as its native
   // type, and both `Positioned` and `Symbol` are already `SrcPos`. Without this the
@@ -402,6 +468,10 @@ private final class TypeVisitorPhase(state: ProcessingState) extends PluginPhase
     state.startRun()
     val processed = super.runOn(units)
     state.processTypeVisitors()(using state.cachingContext)
+    // With errors reported, dotty runs no later phase (`Phase.isRunnable`), so the bean
+    // definition phase that would otherwise release the run's resources never comes.
+    if summon[Context].reporter.hasErrors then
+      state.finishRun()
     processed
 
 private object BeanDefinitionPhase:
@@ -486,6 +556,7 @@ private object ScalaModelExtractor:
     "void" -> classOf[java.lang.Void].getName
   )
 
+  private val BoxedUnitName = "scala.runtime.BoxedUnit"
   private val VoidTypeData = ScalaTypeData("void", primitive = true, arrayDimensions = 0, interfaceType = false, java.util.Map.of())
 
   private case class AnnotationMemberType(
@@ -522,8 +593,17 @@ private object ScalaModelExtractor:
      * result is the shortened form and must not be remembered as the type.
      */
     val cuts: scala.collection.mutable.ArrayBuffer[String] = scala.collection.mutable.ArrayBuffer()
+    /**
+     * The annotation defaults harvested from this run's trees, for the lookups the engine makes
+     * by name outside any unit's extraction: an annotation a visitor adds, or one a classpath
+     * class carries. Those were modelled with no defaults at all, so a source annotation that
+     * reached the model only that way -- `@MyAnn` added by a visitor, with `MyAnn` declared in
+     * the compilation -- reported none of its declared defaults.
+     */
+    var harvestedDefaults: Map[String, Map[String, Object]] = Map.empty
 
     def clear(): Unit =
+      harvestedDefaults = Map.empty
       classNames.clear()
       annotationTypes.clear()
       topLevelTypes.clear()
@@ -540,12 +620,24 @@ private object ScalaModelExtractor:
 
   private def caches(using Context): Option[ExtractionCaches] = summon[Context].property(ExtractionCachesKey)
 
+  private def harvestedDefaults(using Context): Map[String, Map[String, Object]] =
+    caches.map(_.harvestedDefaults).getOrElse(Map.empty)
+
   /**
    * The context of one extraction: the annotation defaults harvested from this compilation's
    * trees, and the run's caches, looked up once here rather than from the compiler context at
    * every type -- a property lookup walks a list, and this is the hottest path there is.
    */
-  private case class AnnotationDefaults(values: Map[String, Map[String, Object]], runCaches: Option[ExtractionCaches])
+  private case class AnnotationDefaults(
+      values: Map[String, Map[String, Object]],
+      runCaches: Option[ExtractionCaches],
+      // Whether an annotation value the model cannot hold is dropped without an error. Set while
+      // modelling a declaration for the sake of another one -- the members an override
+      // inherits from -- since the declaration's own modelling, if it is compiled here at all,
+      // is where such a value is reported, and a classpath declaration has no source to report
+      // it against.
+      lenient: Boolean = false
+  )
 
   private object AnnotationDefaults:
     def apply(values: Map[String, Map[String, Object]])(using Context): AnnotationDefaults =
@@ -623,6 +715,7 @@ private object ScalaModelExtractor:
       case _ => None
 
   def collect(unit: CompilationUnit, defaults: Map[String, Map[String, Object]])(using Context): List[ScalaClassData] =
+    caches.foreach(_.harvestedDefaults = defaults)
     given AnnotationDefaults = AnnotationDefaults(defaults)
     val classes = ListBuffer.empty[ScalaClassData]
     collectTree(unit.tpdTree, classes, null)
@@ -710,9 +803,19 @@ private object ScalaModelExtractor:
   private val FactoryAnnotationName = "io.micronaut.context.annotation.Factory"
   private val BeanAnnotationName = "io.micronaut.context.annotation.Bean"
   private val ModuleInstanceFieldName = "MODULE$"
+  private val ExecutableAnnotationName = "io.micronaut.context.annotation.Executable"
 
-  /** The native identity of an object's synthetic instance field; see `moduleClassData`. */
-  private final case class ModuleInstance(module: Symbol)
+  /**
+   * The native identity of an object's synthetic instance field; see `moduleClassData`.
+   *
+   * A position as well, the object's own: a diagnostic reported against the field is placed by
+   * its native type, and an identity that was not one put every error about an `object` bean's
+   * instance at no position at all.
+   */
+  private final case class ModuleInstance(module: Symbol, executableMethodsOnly: Boolean)
+      extends SrcPos, ScalaModuleInstance:
+    def sourcePos(using Context): SourcePosition = module.sourcePos
+    def span: Span = module.span
 
   private def syntheticAnnotation(name: String)(using Context, AnnotationDefaults): ScalaAnnotationData =
     val symbol = classSymbolForName(name)
@@ -724,15 +827,27 @@ private object ScalaModelExtractor:
    * `MODULE$` holding the single instance, so Micronaut cannot instantiate it the way it
    * instantiates a class. It is modelled instead as a factory that produces that field:
    * the synthetic `MODULE$` field carries the object's own annotations, so the bean keeps
-   * its scope and qualifiers, and the class carries only `@Factory` -- annotating the
-   * class itself would make Micronaut try to construct the private constructor.
+   * its scope and qualifiers, and the class carries `@Factory` and the object's requirements
+   * -- annotating the class with its scope or qualifiers would make the class itself a bean,
+   * built through the private constructor.
+   *
+   * The requirements stay on the class as well as the field. They are what conditions the
+   * factory, and a factory's requirements are what condition the beans it produces: with them
+   * moved to the field alone, `@Factory @Requires(property = "x") object F` produced its
+   * `@Bean` methods' beans whether or not `x` was set.
    */
   private def moduleClassData(data: ScalaClassData, symbol: Symbol)(using Context, AnnotationDefaults): ScalaClassData =
     val instanceType = ScalaTypeData(data.name(), primitive = false, arrayDimensions = 0, interfaceType = false, java.util.Map.of())
+    val instanceAnnotations = data.annotations().asScala.toList :+ syntheticAnnotation(BeanAnnotationName)
+    // Executable as a whole, as `@Executable` on a class makes every method of a Java bean
+    // executable; otherwise only the methods that are executable themselves.
+    val executableMethodsOnly =
+      !instanceAnnotations.exists(hasStereotype(_, ExecutableAnnotationName, Set.empty)) && hasExecutableMethods(data, symbol)
     val instanceField = ScalaFieldData(
       ModuleInstanceFieldName,
       instanceType,
-      (data.annotations().asScala.toList :+ syntheticAnnotation(BeanAnnotationName)).asJava,
+      (if executableMethodsOnly then instanceAnnotations :+ syntheticAnnotation(ExecutableAnnotationName)
+       else instanceAnnotations).asJava,
       java.util.Set.of(ElementModifier.PUBLIC, ElementModifier.STATIC, ElementModifier.FINAL),
       false,
       null,
@@ -740,11 +855,11 @@ private object ScalaModelExtractor:
       // object an element was built from, and a classpath class is itself keyed by its symbol,
       // so the field shared the class's metadata and reported `@Factory` instead of its own
       // `@Bean`; a source class is keyed by its tree, which is why it never showed there.
-      ModuleInstance(symbol)
+      ModuleInstance(symbol, executableMethodsOnly)
     )
     ScalaClassData(
       data.name(),
-      List(syntheticAnnotation(FactoryAnnotationName)).asJava,
+      (syntheticAnnotation(FactoryAnnotationName) :: data.annotations().asScala.toList.filter(isRequirement(_, Set.empty))).asJava,
       data.modifiers(),
       data.annotationType(),
       data.interfaceType(),
@@ -760,9 +875,79 @@ private object ScalaModelExtractor:
       data.nativeType()
     )
 
+  /**
+   * Whether an object that is not itself a factory declares methods that are executable -- a
+   * `@Controller object`'s `@Get` methods, an `@EventListener`, a `@Scheduled` job.
+   *
+   * The object is a bean produced from its `MODULE$` field, and core gives a produced bean
+   * executable methods only when the producing element is itself `@Executable`: the methods'
+   * own stereotypes are read for a declared bean, never for a produced one. So a controller
+   * object had no routes -- every request was a 404 -- and nothing said why. Marking the
+   * instance field `@Executable` is what a Java factory field has to say for the same bean,
+   * and it is said only where there is an executable method to serve.
+   *
+   * A method the object inherits counts as one it declares: `object Api extends Routes` serves
+   * the `@Get` of its trait as a class extending the trait does.
+   */
+  private def hasExecutableMethods(data: ScalaClassData, symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
+    !data.annotations().asScala.exists(_.name() == FactoryAnnotationName)
+      && (data.methods().asScala.exists(method =>
+        !method.constructor() && method.annotations().asScala.exists(hasStereotype(_, ExecutableAnnotationName, Set.empty)))
+        || inheritsExecutableMethods(symbol))
+
+  private def inheritsExecutableMethods(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
+    symbol.isClass && symbol.asClass.baseClasses.drop(1).exists { base =>
+      base != Symbols.defn.ObjectClass && base != Symbols.defn.AnyClass
+        && base.info.decls.toList.exists(member =>
+          member.is(Flags.Method) && !member.isConstructor
+            && annotations(member).exists(hasStereotype(_, ExecutableAnnotationName, Set.empty)))
+    }
+
+  /** Whether an annotation is the named one or carries it as a stereotype. */
+  private def hasStereotype(annotation: ScalaAnnotationData, name: String, visited: Set[String]): Boolean =
+    annotation.name() == name
+      || (!visited.contains(annotation.name())
+        && annotation.annotationType() != null
+        && annotation.annotationType().annotations().asScala.exists(hasStereotype(_, name, visited + annotation.name())))
+
+  private val RequiresAnnotationName = "io.micronaut.context.annotation.Requires"
+  private val RequirementsAnnotationName = "io.micronaut.context.annotation.Requirements"
+
+  /** Whether an annotation is `@Requires`, its container, or a stereotype of either. */
+  private def isRequirement(annotation: ScalaAnnotationData, visited: Set[String]): Boolean =
+    annotation.name() == RequiresAnnotationName
+      || annotation.name() == RequirementsAnnotationName
+      || (!visited.contains(annotation.name())
+        && annotation.annotationType() != null
+        && annotation.annotationType().annotations().asScala.exists(isRequirement(_, visited + annotation.name())))
+
+  /**
+   * An `object` with a static instance: one at the top level or nested in another `object`. An
+   * `object` nested in a class is a member of each instance of that class, with no static
+   * `MODULE$` to produce it from, so it cannot be a bean at all.
+   */
+  private def isStaticObject(symbol: Symbol)(using Context): Boolean =
+    hasFlag(symbol, Flags.ModuleClass) && symbol.isStatic
+
+  /**
+   * An annotated `object` that is not static is reported and left out: modelling it as a
+   * factory of `MODULE$` like a static one generated a bean that failed when the context first
+   * created it, because the class has no such field.
+   */
+  private def isUnusableObject(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
+    if hasFlag(symbol, Flags.ModuleClass) && !isStaticObject(symbol) && annotations(symbol).nonEmpty then
+      report.warning(
+        s"micronaut-scala ignores the annotations of object ${symbol.name.stripModuleClassSuffix}: an object " +
+          "nested in a class has no static instance, so Micronaut cannot use it. Declare it at the top " +
+          "level or inside another object.",
+        symbol.srcPos
+      )
+      true
+    else false
+
   private def toClassData(typeDef: tpd.TypeDef, enclosingTypeName: String | Null)(using Context, AnnotationDefaults): Option[ScalaClassData] =
     val symbol = typeDef.symbol
-    if skipClass(symbol) then
+    if skipClass(symbol) || isUnusableObject(symbol) then
       None
     else
       typeDef.rhs match
@@ -781,7 +966,7 @@ private object ScalaModelExtractor:
             .filterNot((method, _) => skipMethod(method.symbol))
             .map((_, data) => data)
           val enumMethods =
-            if hasFlag(symbol, Flags.Enum) then List(enumValueOfMethodData(symbol))
+            if isEnumType(symbol) && !hasFlag(symbol, Flags.JavaDefined) then List(enumValueOfMethodData(symbol))
             else Nil
           val companionCreators = companionStaticCreators(symbol)
           val fields = template.body.collect {
@@ -813,7 +998,7 @@ private object ScalaModelExtractor:
             modifiers(symbol).asJava,
             isAnnotationSymbol(symbol),
             isInterfaceSymbol(symbol),
-            hasFlag(symbol, Flags.Enum),
+            isEnumType(symbol),
             typeParameters(symbol).asJava,
             superType,
             interfaces.asJava,
@@ -866,7 +1051,8 @@ private object ScalaModelExtractor:
     declarations.foreach { declaration =>
       val declarationName = declaration.name.toString
       if isPropertyDeclaration(declaration, declarationName) || isPropertySetterDeclaration(declaration, declarationName) then
-        methodByName.put(declarationName, withParameterAnnotations(methodData(declaration), parameterAnnotations))
+        methodByName.put(declarationName, withParameterAnnotations(
+          methodData(declaration, constructor = false, owner = declaration.owner), parameterAnnotations))
     }
     methodByName
 
@@ -894,14 +1080,14 @@ private object ScalaModelExtractor:
    * see [[ClassFileParameterAnnotations]]. Nothing is loaded for any of it.
    */
   def resolveClasspathClass(name: String)(using Context): ScalaClassData | Null =
-    given AnnotationDefaults = AnnotationDefaults(Map.empty)
+    given AnnotationDefaults = AnnotationDefaults(harvestedDefaults)
     val symbol = classSymbolForName(name)
     if symbol == Symbols.NoSymbol || !symbol.isClass || hasFlag(symbol, Flags.PackageClass) then
       null
     // The same rule as for a source class: an annotated `object` is a bean factory, and an
     // unannotated one -- the ordinary companion of a class -- is not modelled at all. Modelling
     // it made every library's companion object a `@Factory` `@Singleton`.
-    else if hasFlag(symbol, Flags.ModuleClass) && annotations(symbol).isEmpty then
+    else if hasFlag(symbol, Flags.ModuleClass) && (annotations(symbol).isEmpty || !isStaticObject(symbol)) then
       null
     else
       classpathClassData(symbol.asClass)
@@ -940,7 +1126,7 @@ private object ScalaModelExtractor:
     // A Java enum has real `values` and `valueOf` statics, and a Java class's statics are
     // already its own; the two companion-object devices are Scala's.
     val enumMethods =
-      if hasFlag(symbol, Flags.Enum) && !java then List(enumValueOfMethodData(symbol))
+      if isEnumType(symbol) && !java then List(enumValueOfMethodData(symbol))
       else Nil
     val companionCreators = if java then Nil else companionStaticCreators(symbol)
     // The compiler enters a Java class's nested classes with a module val each, for their
@@ -981,7 +1167,7 @@ private object ScalaModelExtractor:
       modifiers(symbol).asJava,
       isAnnotationSymbol(symbol),
       isInterfaceSymbol(symbol),
-      hasFlag(symbol, Flags.Enum),
+      isEnumType(symbol),
       typeParameters(symbol).asJava,
       superType,
       interfaces.asJava,
@@ -999,16 +1185,33 @@ private object ScalaModelExtractor:
    * The classes declared inside a class. A Java class's static nested classes live on its
    * module class, and each of them has a module class of its own for *its* statics; those are
    * the compiler's device, not types the class file declares, and are left out.
+   *
+   * A static Scala `object` that is not modelled -- one without annotations, as most are; see
+   * [[resolveClasspathClass]] -- stands for the classes declared in it, recursively. javac
+   * reaches `Outer.Group.Inner` through the class `Outer.Group$`, which has no element here,
+   * and a walk over nested types stopped at it. Only an object no class stands for, though: one
+   * with a companion class is reached through that class, whose own members its classes are
+   * (see `statics` below), and flattening it as well listed `Outer.Group.Inner` as a member of
+   * `Outer`. An object nested in a class is left as it is: its classes belong to each instance,
+   * and the model of the same class from source does not list them either.
    */
-  private def nestedClassNames(symbol: ClassSymbol, java: Boolean)(using Context): List[String] =
+  private def nestedClassNames(symbol: ClassSymbol, java: Boolean)(using Context, AnnotationDefaults): List[String] =
     def declaredClasses(owner: Symbol): List[Symbol] =
       owner.info.decls.toList.filter { member =>
         member.isClass && !hasFlag(member, Flags.Synthetic) && !(java && hasFlag(member, Flags.ModuleClass))
       }
+    def throughObjects(member: Symbol): List[Symbol] =
+      if !java && isStaticObject(member) && annotations(member).isEmpty && !member.linkedClass.exists then
+        declaredClasses(member).flatMap(throughObjects)
+      else List(member)
+    // The classes of a static companion `object` too: their class files name the companion
+    // class as their outer class, so javac lists `Outer.Inner` among the members of `Outer`.
     val statics =
-      if java && symbol.companionModule != Symbols.NoSymbol then declaredClasses(symbol.companionModule.moduleClass)
+      if symbol.companionModule == Symbols.NoSymbol then Nil
+      else if java || isStaticObject(symbol.companionModule.moduleClass) then
+        declaredClasses(symbol.companionModule.moduleClass)
       else Nil
-    (declaredClasses(symbol) ++ statics).map(className).distinct
+    (declaredClasses(symbol) ++ statics).flatMap(throughObjects).map(className).distinct
 
   /**
    * A method or constructor read from its symbol, for a class the compiler read from the
@@ -1019,7 +1222,8 @@ private object ScalaModelExtractor:
       symbol: Symbol,
       constructor: Boolean,
       owner: Symbol,
-      classFile: ClassFileAnnotations = ClassFileAnnotations.None
+      classFile: ClassFileAnnotations = ClassFileAnnotations.None,
+      overridden: Boolean = true
   )(using Context, AnnotationDefaults): ScalaMethodData =
     val returnType =
       if constructor then
@@ -1028,11 +1232,14 @@ private object ScalaModelExtractor:
         methodReturnType(symbol.name.toString, symbol.info.finalResultType)
     val declared = annotations(symbol) ++ typeUseNullabilityAnnotations(returnType)
     val methodAnnotations = declared ++ newAnnotations(declared, classFile.returnType)
-    val parameters = symbol.paramSymss.flatten.filter(_.isTerm).map(parameterData)
+    val parameters = symbol.paramSymss.flatten.filter(_.isTerm)
+      .map(parameter => if overridden then parameterData(parameter) else overriddenParameterData(parameter))
       .zipAll(classFile.parameters, null, Nil)
       .collect { case (parameter, fromClassFile) if parameter != null => withAnnotations(parameter, fromClassFile) }
+      .zipAll(classFile.parameterNames, null, null)
+      .collect { case (parameter, name) if parameter != null => if name == null then parameter else withName(parameter, name) }
     ScalaMethodData(
-      if constructor then "<init>" else methodName(symbol.name.toString),
+      if constructor then "<init>" else methodName(symbol.name),
       returnType,
       parameters.asJava,
       (if constructor then Nil else methodTypeParameters(symbol)).asJava,
@@ -1041,7 +1248,7 @@ private object ScalaModelExtractor:
       modifiers(symbol).asJava,
       constructor,
       symbol,
-      (if constructor then Nil else overriddenMethods(symbol)).asJava
+      (if constructor || !overridden then Nil else overriddenMethods(symbol)).asJava
     )
 
   /**
@@ -1293,7 +1500,7 @@ private object ScalaModelExtractor:
         if writeMethod != null
           && !writeMethod.modifiers().contains(ElementModifier.PRIVATE)
           && writeMethod.parameters().size == 1
-          && writeMethod.parameters().get(0).`type`().name() == readMethod.returnType().name() then
+          && sameType(writeMethod.parameters().get(0).`type`(), readMethod.returnType()) then
           properties += ScalaPropertyData(
             name,
             readMethod.returnType(),
@@ -1307,6 +1514,20 @@ private object ScalaModelExtractor:
           added.add(name)
     }
     properties.toList
+
+  /**
+   * Whether two modelled types are the same type: the same class, the same array dimensions and
+   * the same type arguments. Comparing the name alone paired `def xs: Array[Int]` with
+   * `def xs_=(v: Int)`, whose types share the component name `int` and nothing else.
+   */
+  private def sameType(left: ScalaTypeData, right: ScalaTypeData): Boolean =
+    left.name() == right.name()
+      // `A` and `B` both erase to their bound, and are still two types.
+      && left.genericPlaceholder() == right.genericPlaceholder()
+      && java.util.Objects.equals(left.variableName(), right.variableName())
+      && left.arrayDimensions() == right.arrayDimensions()
+      && left.typeArguments().keySet() == right.typeArguments().keySet()
+      && left.typeArguments().asScala.forall { (key, argument) => sameType(argument, right.typeArguments().get(key)) }
 
   private def isPropertyDeclaration(symbol: Symbol, name: String)(using Context): Boolean =
     name.nonEmpty &&
@@ -1357,7 +1578,7 @@ private object ScalaModelExtractor:
         methodReturnType(method.name.toString, method.tpt)
     val methodAnnotations = annotations(method.symbol) ++ typeUseNullabilityAnnotations(returnType)
     ScalaMethodData(
-      if constructor then "<init>" else methodName(method.name.toString),
+      if constructor then "<init>" else methodName(method.name),
       returnType,
       method.termParamss.flatten.map(parameterData).asJava,
       (if constructor then Nil else typeParameters(method)).asJava,
@@ -1388,59 +1609,67 @@ private object ScalaModelExtractor:
     if symbol == Symbols.NoSymbol || !symbol.isTerm then
       Nil
     else
-      symbol.allOverriddenSymbols
-        .filter(overridden =>
-          overridden != Symbols.NoSymbol &&
-            overridden.isTerm &&
-            // Only declarations being compiled here. A classpath declaration's annotations reach
-            // an implementation through the loaded-element path instead, and modelling one from
-            // this side means reading annotation values the model has no representation for --
-            // a `@throws[Exception]` on an overridden library method reported four errors and
-            // failed the compilation outright.
-            overridden.owner.denot.symbol.source.exists &&
-            overridden.owner.denot.symbol.source == symbol.owner.denot.symbol.source)
-        .map(methodData)
-        .toList
-        .reverse
+      leniently {
+        overriddenDeclarations(symbol)
+          .map(overridden => methodData(
+            overridden,
+            constructor = false,
+            owner = overridden.owner,
+            classFile = overriddenClassFileAnnotations(overridden),
+            overridden = false
+          ))
+          .reverse
+      }
 
-  private def methodData(symbol: Symbol)(using Context, AnnotationDefaults): ScalaMethodData =
-    symbol.info match
-      case methodType: MethodType =>
-        val returnType = methodReturnType(symbol.name.toString, methodType.resultType)
-        val methodAnnotations = annotations(symbol) ++ typeUseNullabilityAnnotations(returnType)
-        ScalaMethodData(
-          methodName(symbol.name.toString),
-          returnType,
-          methodType.paramNames.zip(methodType.paramInfos)
-            .map { case (name, info) => parameterData(name.toString, info, symbol) }
-            .asJava,
-          typeParameters(symbol).asJava,
-          thrownTypes(symbol).asJava,
-          methodAnnotations.asJava,
-          modifiers(symbol).asJava,
-          constructor = false,
-          symbol
-        )
-      case info =>
-        val returnType = methodReturnType(symbol.name.toString, info)
-        val methodAnnotations = annotations(symbol) ++ typeUseNullabilityAnnotations(returnType)
-        ScalaMethodData(
-          methodName(symbol.name.toString),
-          returnType,
-          java.util.List.of(),
-          typeParameters(symbol).asJava,
-          thrownTypes(symbol).asJava,
-          methodAnnotations.asJava,
-          modifiers(symbol).asJava,
-          constructor = false,
-          symbol
-        )
+  /**
+   * Runs `body` with annotation defaults that drop a value the model cannot hold rather than
+   * report it; see `overriddenDeclarations`.
+   *
+   * A helper rather than a local `given AnnotationDefaults = summon[AnnotationDefaults].copy(...)`:
+   * Scala 3.3 resolves the `summon` in such a given to the given itself, and the LTS plugin
+   * overflowed the stack on the first override it modelled. Later compilers skip the given being
+   * defined, which is why only the LTS variant failed.
+   */
+  private def leniently[T](body: AnnotationDefaults ?=> T)(using defaults: AnnotationDefaults): T =
+    body(using defaults.copy(lenient = true))
 
-  private def methodName(name: String): String =
-    if name.endsWith("_=") then
-      name.stripSuffix("_=") + "_$eq"
+  /**
+   * The declarations a member overrides, wherever they are declared.
+   *
+   * These were once restricted to declarations in the same source file as the override, which
+   * was how a `@throws[Exception]` on an overridden library method -- an annotation whose
+   * argument no annotation value can hold -- stopped failing the compilation. `@throws` is no
+   * longer read as an annotation at all (see `annotations`), and a value the model cannot hold
+   * is dropped rather than reported while an override's inheritance is being modelled. The
+   * restriction remained, and it removed exactly the shape Scala code is organised in: a trait
+   * in one file and its implementation in another, or a trait in a library. `@Executable` on
+   * `trait Api` reached no `class Impl extends Api` compiled from another file, and neither did a
+   * parameter's `@Named`.
+   */
+  private def overriddenDeclarations(symbol: Symbol)(using Context): List[Symbol] =
+    symbol.allOverriddenSymbols
+      .filter(overridden => overridden != Symbols.NoSymbol && overridden.isTerm)
+      .toList
+
+  /**
+   * A Java declaration's annotations as its class file has them, for the parameters dotty does
+   * not read; see [[ClassFileParameterAnnotations]].
+   */
+  private def overriddenClassFileAnnotations(overridden: Symbol)(using Context, AnnotationDefaults): ClassFileAnnotations =
+    val owner = overridden.owner
+    if owner.isClass && hasFlag(owner, Flags.JavaDefined) then
+      classFileAnnotations(classFileParameterAnnotations(owner.asClass), overridden)
     else
-      name
+      ClassFileAnnotations.None
+
+  /**
+   * A method's name as the class file spells it. Scala encodes every operator character of a
+   * name -- `x_=` is `x_$eq`, `+` is `$plus`, a backticked `my-name` is `my$minusname` -- and a
+   * generated call has to name the method the JVM has. Encoding only the setter suffix left
+   * `def +(x: Int)` modelled as `+`, and invoking it failed with a NoSuchMethodError.
+   */
+  private def methodName(name: Names.Name): String =
+    name.mangledString
 
   private def methodReturnType(name: String, tpe: Type)(using Context, AnnotationDefaults): ScalaTypeData =
     if name.endsWith("_=") then
@@ -1521,8 +1750,12 @@ private object ScalaModelExtractor:
   // here rather than in `ScalaFieldElement` because it is a fact about how the compiler
   // emits *these* declarations, not about fields in general -- a synthetic field the
   // extractor builds itself keeps the modifiers it was given.
+  //
+  // A `val`'s field is final as well -- `val name: String` compiles to `private final String
+  // name` -- and only a `var`'s is not.
   private def backingFieldModifiers(symbol: Symbol)(using Context): Set[ElementModifier] =
-    modifiers(symbol) - ElementModifier.PUBLIC - ElementModifier.PROTECTED + ElementModifier.PRIVATE
+    val fieldModifiers = modifiers(symbol) - ElementModifier.PUBLIC - ElementModifier.PROTECTED + ElementModifier.PRIVATE
+    if hasFlag(symbol, Flags.Mutable) then fieldModifiers else fieldModifiers + ElementModifier.FINAL
 
   private def fieldData(field: tpd.ValDef)(using Context, AnnotationDefaults): ScalaFieldData =
     val fieldType = typeData(field.tpt)
@@ -1565,12 +1798,12 @@ private object ScalaModelExtractor:
    * when the companion object is static (top level, or nested in another object -- not inside
    * a class), the member is a public, concrete, non-constructor method that is not inherited
    * from `Object` and carries no expanded (private-mangled) name, no term member of the class
-   * shares its name, and `-Xno-forwarders` is not set.
+   * shares its name, and the class was compiled without `-Xno-forwarders` -- which, for a class
+   * from the classpath, its class file answers; see [[hasStaticForwarder]].
    */
   private def companionStaticCreators(symbol: Symbol)(using Context, AnnotationDefaults): List[ScalaMethodData] =
     val companion = symbol.companionModule
     if hasFlag(symbol, Flags.ModuleClass)
-      || summon[Context].settings.XnoForwarders.value
       || companion == Symbols.NoSymbol
       || !companion.is(Flags.Module)
       || !companion.isStatic then
@@ -1582,8 +1815,14 @@ private object ScalaModelExtractor:
       companion.moduleClass.info.decls.toList
         .filter(member => member.is(Flags.Method))
         .filter(member => forwardedCreator(member, conflicting))
-        .map(methodData)
-        .map(data => staticMethodData(data))
+        .filter(member => hasStaticForwarder(symbol, methodName(member.name)))
+        // Modelled like any other method read from its symbol: every parameter list, the type
+        // parameters, and each parameter's own annotations and default. The reduced form this
+        // once went through read only the first parameter list of a `MethodType`, so a creator
+        // with a type parameter -- a `PolyType` -- had no parameters at all and was not taken as
+        // the creator, and every parameter lost its annotations, `@Named` among them.
+        .map(member => methodData(member, constructor = false, owner = member.owner))
+        .map(data => staticMethodData(data, conflicting))
 
   private def forwardedCreator(member: Symbol, conflicting: Set[String])(using Context, AnnotationDefaults): Boolean =
     !member.isType
@@ -1595,11 +1834,36 @@ private object ScalaModelExtractor:
       && member.accessBoundary(Symbols.defn.RootClass) == Symbols.defn.RootClass
       && annotations(member).exists(annotation => annotation.name() == CreatorAnnotationName)
 
-  private def staticMethodData(data: ScalaMethodData): ScalaMethodData =
+  /**
+   * A companion method as the static forwarder the backend emits for it on the class.
+   *
+   * Its defaults are forwarded too: a default getter is an ordinary public method of the
+   * companion, `of$default$1()`, and gets a static forwarder by the same rules as `of` itself.
+   * Reported as an instance accessor -- what it is on the companion -- it was a call core
+   * cannot make, since a static creator has no receiver, and the default was never applied.
+   */
+  private def staticMethodData(data: ScalaMethodData, conflicting: Set[String]): ScalaMethodData =
+    val parameters = data.parameters().asScala.toList.map { parameter =>
+      val accessor = parameter.defaultAccessor()
+      if accessor == null || parameter.defaultAccessorStatic() || conflicting.contains(accessor) then parameter
+      else
+        ScalaParameterData(
+          parameter.name(),
+          parameter.`type`(),
+          parameter.annotations().asScala.toList.map { annotation =>
+            if annotation.name() == DefaultAccessorAnnotationName then defaultAccessorAnnotation(accessor, static = true)
+            else annotation
+          }.asJava,
+          accessor,
+          true,
+          parameter.nativeType(),
+          parameter.overriddenParameters()
+        )
+    }
     ScalaMethodData(
       data.name(),
       data.returnType(),
-      data.parameters(),
+      parameters.asJava,
       data.typeParameters(),
       data.thrownTypes(),
       data.annotations(),
@@ -1625,6 +1889,23 @@ private object ScalaModelExtractor:
 
   private def fieldConstantValue(field: tpd.ValDef)(using Context): Object | Null =
     if hasFlag(field.symbol, Flags.Mutable) then null else constantValue(field.rhs)
+
+  /**
+   * A parameter with the name its class file gives it, where the compiler could not place that
+   * name; see `ClassFileParameterAnnotations.MethodAnnotations.parameterNames`.
+   */
+  private def withName(parameter: ScalaParameterData, name: String): ScalaParameterData =
+    if parameter.name() == name then parameter
+    else ScalaParameterData(
+      name,
+      parameter.`type`(),
+      parameter.annotations(),
+      parameter.defaultAccessor(),
+      parameter.defaultAccessorStatic(),
+      parameter.nativeType(),
+      parameter.overriddenParameters(),
+      parameter.genericType()
+    )
 
   private def withAnnotations(parameter: ScalaParameterData, added: List[ScalaAnnotationData]): ScalaParameterData =
     val fresh = newAnnotations(parameter.annotations().asScala.toList, added)
@@ -1664,7 +1945,11 @@ private object ScalaModelExtractor:
         parsed
 
   /** A method's annotations read from its class file, in the model's terms. */
-  private final case class ClassFileAnnotations(returnType: List[ScalaAnnotationData], parameters: List[List[ScalaAnnotationData]])
+  private final case class ClassFileAnnotations(
+      returnType: List[ScalaAnnotationData],
+      parameters: List[List[ScalaAnnotationData]],
+      parameterNames: List[String] = Nil
+  )
 
   private object ClassFileAnnotations:
     val None: ClassFileAnnotations = ClassFileAnnotations(Nil, Nil)
@@ -1681,7 +1966,8 @@ private object ScalaModelExtractor:
         val read = reader.forMethod(name, parameters.map(parameter => erasedBinaryName(parameter.info)).asJava)
         ClassFileAnnotations(
           read.returnType.asScala.toList.flatMap(annotation => Option(classFileAnnotationData(annotation))),
-          read.parameters.asScala.toList.map(_.asScala.toList.flatMap(annotation => Option(classFileAnnotationData(annotation))))
+          read.parameters.asScala.toList.map(_.asScala.toList.flatMap(annotation => Option(classFileAnnotationData(annotation)))),
+          read.parameterNames.asScala.toList
         )
 
   private def classFileFieldAnnotations(
@@ -1974,7 +2260,7 @@ private object ScalaModelExtractor:
       case _ => null
 
   private def enumConstantSymbols(symbol: Symbol)(using Context): List[Symbol] =
-    val symbols = if hasFlag(symbol, Flags.Enum) then
+    val symbols = if isEnumType(symbol) then
       val companion = symbol.companionModule
       if companion == Symbols.NoSymbol then symbol.info.decls.toList else companion.info.decls.toList
     else
@@ -2028,13 +2314,7 @@ private object ScalaModelExtractor:
     // is not the plugin's isolated one, so an `instanceof` check against this plugin's own
     // element type is false even though the class names match. Metadata is data rather than a
     // type, so it crosses that boundary.
-    val defaultAnnotations = accessor.map { case (name, isStatic) =>
-      ScalaAnnotationData(
-        DefaultAccessorAnnotationName,
-        java.util.Map.of[CharSequence, Object]("accessor", name, "static", java.lang.Boolean.valueOf(isStatic)),
-        null
-      )
-    }
+    val defaultAnnotations = accessor.map { case (name, isStatic) => defaultAccessorAnnotation(name, isStatic) }
     ScalaParameterData(
       symbol.name.toString,
       parameterType,
@@ -2069,29 +2349,27 @@ private object ScalaModelExtractor:
       if index < 0 then
         Nil
       else
-        owner.allOverriddenSymbols
-          .filter(overridden =>
-            overridden != Symbols.NoSymbol &&
-              overridden.isTerm &&
-              // Same scope as the method walk: only declarations being compiled here, since
-              // modelling a classpath one means reading annotation values the model cannot
-              // represent.
-              overridden.owner.denot.symbol.source.exists &&
-              overridden.owner.denot.symbol.source == owner.owner.denot.symbol.source)
-          .flatMap { overridden =>
-            val overriddenParams = overridden.paramSymss.flatten.filter(_.isTerm)
-            if overriddenParams.size > index then Some(overriddenParameterData(overriddenParams(index)))
-            else None
-          }
-          .toList
-          .reverse
+        // Every overridden declaration, wherever it is declared; see `overriddenDeclarations`.
+        leniently {
+          overriddenDeclarations(owner)
+            .flatMap { overridden =>
+              val overriddenParams = overridden.paramSymss.flatten.filter(_.isTerm)
+              if overriddenParams.size > index then
+                val fromClassFile = overriddenClassFileAnnotations(overridden).parameters.lift(index).getOrElse(Nil)
+                Some(withAnnotations(overriddenParameterData(overriddenParams(index)), fromClassFile))
+              else None
+            }
+            .reverse
+        }
 
   /**
    * An overridden parameter, without the parameters it in turn overrides: `allOverriddenSymbols`
    * is already transitive, and recursing would rebuild the same declarations once per level.
    */
   private def overriddenParameterData(parameterSymbol: Symbol)(using Context, AnnotationDefaults): ScalaParameterData =
-    val parameterType = byNameTypeData(parameterSymbol.info).getOrElse(typeData(parameterSymbol.info))
+    val parameterType = byNameTypeData(parameterSymbol.info)
+      .orElse(javaVarargsTypeData(parameterSymbol))
+      .getOrElse(typeData(parameterSymbol.info))
     ScalaParameterData(
       parameterSymbol.name.toString,
       parameterType,
@@ -2114,29 +2392,67 @@ private object ScalaModelExtractor:
    * inside another class the accessor is an instance method on the inner companion and is
    * not reachable from a call site, so no default is reported and the parameter stays
    * required -- which is the current behaviour, and better than emitting a call to a method
-   * that does not exist or silently injecting a type default.
+   * that does not exist or silently injecting a type default. `-Xno-forwarders` suppresses the
+   * forwarder for every class, and with it every constructor default.
+   *
+   * Only a parameter with no parameters before its own list has a zero-argument accessor. The
+   * accessor for a later list takes every list before it, so that the default can refer to them --
+   * `class Pair(a: String)(b: String = a)` emits `$lessinit$greater$default$2(String)` -- and
+   * the caller-side call, which passes nothing, failed with a NoSuchMethodError.
    */
   private def defaultAccessor(symbol: Symbol)(using Context): Option[(String, Boolean)] =
     if !hasFlag(symbol, Flags.HasDefault) then
       None
     else
       val owner = symbol.owner
-      val index = owner.info.paramNamess.flatten.indexWhere(_ == symbol.name) + 1
-      if index <= 0 then
+      val clauses = owner.info.paramNamess
+      val index = clauses.flatten.indexWhere(_ == symbol.name) + 1
+      val clause = clauses.indexWhere(_.contains(symbol.name))
+      val precedingParameters = clauses.take(clause).map(_.size).sum
+      if index <= 0 || precedingParameters > 0 then
         None
       else if owner.denot.isConstructor then
         val cls = owner.owner
-        Option.when(cls.isStatic)((s"$$lessinit$$greater$$default$$$index", true))
+        val accessor = s"$$lessinit$$greater$$default$$$index"
+        Option.when(cls.isStatic && hasStaticForwarder(cls, accessor))((accessor, true))
       else
-        Some((s"${methodName(owner.name.toString)}$$default$$$index", false))
+        Some((s"${methodName(owner.name)}$$default$$$index", false))
 
-  private def parameterData(name: String, tpe: Type, nativeType: Object)(using Context, AnnotationDefaults): ScalaParameterData =
-    val parameterType = byNameTypeData(tpe).getOrElse(typeData(tpe))
-    ScalaParameterData(
-      name,
-      parameterType,
-      typeUseNullabilityAnnotations(parameterType).asJava,
-      nativeType
+  /**
+   * Whether a class has the static forwarder of the given member of its companion.
+   *
+   * For a class compiled in this run that is whatever this run's `-Xno-forwarders` says. A class
+   * read from the classpath was compiled by another run, with settings of its own: a library
+   * built with `-Xno-forwarders` has no forwarders whatever its consumer is built with, and one
+   * built without has them. Its class file is asked instead; when it cannot be read, the
+   * forwarder is assumed absent, since a call to a missing method fails at run time and a
+   * missing default only makes an argument required.
+   */
+  private def hasStaticForwarder(cls: Symbol, member: String)(using Context): Boolean =
+    if cls.isDefinedInCurrentRun then !summon[Context].settings.XnoForwarders.value
+    else classFileStaticMethods(cls).contains(member)
+
+  /**
+   * The static methods of a classpath class, read from its class file.
+   *
+   * The class file is found by binary name on the compilation's classpath, which is where the
+   * compiler found the class. Its symbol's `associatedFile` is no guide: for a Scala class it is
+   * the TASTy file, for a class nested in an object that of the top-level owner, and on 3.3 the
+   * entry of a jar has no `container` to look a sibling up in -- `VirtualFile.container` is
+   * `NoAbstractFile` there -- so a library jar's forwarders were never found.
+   */
+  private def classFileStaticMethods(cls: Symbol)(using Context): Set[String] =
+    summon[Context].platform.classPath.findClassFile(className(cls)) match
+      case Some(classFile) =>
+        try ClassFileParameterAnnotations.staticMethodNames(classFile.toByteArray).asScala.toSet
+        catch case _: Exception => Set.empty
+      case None => Set.empty
+
+  private def defaultAccessorAnnotation(accessor: String, static: Boolean): ScalaAnnotationData =
+    ScalaAnnotationData(
+      DefaultAccessorAnnotationName,
+      java.util.Map.of[CharSequence, Object]("accessor", accessor, "static", java.lang.Boolean.valueOf(static)),
+      null
     )
 
   // A Scala by-name parameter `x: => T` carries an `ExprType`, and `widenDealias` reduces that to
@@ -2217,12 +2533,12 @@ private object ScalaModelExtractor:
         typeParameterData(widenedSymbol, allTypeAnnotations, explicitNullable, visitedTypeParameters)
       else widened match
         case applied: AppliedType if typeName(applied.tycon) == "scala.Array" && applied.args.nonEmpty =>
-          // An array component is a nested position: `Array[UserId]` really is `UserId[]`.
-          given TypePosition = TypePosition.Nested
-          val componentType = typeTree.flatMap(appliedTypeArguments).flatMap(_.headOption) match
-            case Some(componentTree) => typeData(componentTree, visitedTypes)
-            case None => typeData(applied.args.head, visitedTypes)
-          componentType.withArrayDimensions(componentType.arrayDimensions + 1).asInstanceOf[ScalaTypeData]
+          arrayTypeData(applied.args.head, typeTree.flatMap(appliedTypeArguments).flatMap(_.headOption),
+            visitedTypes, visitedTypeParameters, allTypeAnnotations, explicitNullable)
+        // The erasure of an array union or intersection -- `Array[String] & Serializable` -- is
+        // the JVM's own array type rather than an application of `scala.Array`.
+        case JavaArrayType(component) =>
+          arrayTypeData(component, None, visitedTypes, visitedTypeParameters, allTypeAnnotations, explicitNullable)
         case applied: AppliedType =>
           val rawName = typeName(applied.tycon)
           val primitiveName = ScalaPrimitiveNames.get(rawName)
@@ -2239,6 +2555,81 @@ private object ScalaModelExtractor:
           val interfaceType = isInterfaceSymbol(symbol)
           val hierarchy = typeHierarchy(widened, symbol, name, primitiveName.isDefined, visitedTypes, visitedTypeParameters)
           ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, java.util.Map.of(), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol)
+
+  /**
+   * An array, from its component. An array component is a nested position: `Array[UserId]`
+   * really is `UserId[]`.
+   *
+   * What is written on the array itself stays on it: `Array[String] | Null` and
+   * `Array[String] @Nullable` are nullable arrays. The component's model was returned with one
+   * more dimension and nothing else, so both lost their nullability, and a method returning one
+   * did not report `@Nullable`. The component is built with the visited type parameters carried
+   * in, as everywhere else a type is reached from inside another.
+   */
+  private def arrayTypeData(
+      component: Type,
+      componentTree: Option[tpd.Tree],
+      visitedTypes: Set[String],
+      visitedTypeParameters: Map[String, Int],
+      typeAnnotations: List[Annotation],
+      explicitNullable: Boolean
+  )(using Context, AnnotationDefaults): ScalaTypeData =
+    given TypePosition = TypePosition.Nested
+    val componentType = componentTree match
+      case Some(tree) if containsAnnotatedType(tree) =>
+        val (baseTree, treeAnnotations) = annotatedTree(tree)
+        typeData(baseTree.tpe, visitedTypes, visitedTypeParameters, Some(baseTree), treeAnnotations)
+      case Some(tree) => typeData(tree.tpe, visitedTypes, visitedTypeParameters, None, Nil)
+      case None => typeData(component, visitedTypes, visitedTypeParameters, None, Nil)
+    // An array of Unit is an array of BoxedUnit in the class file (TypeErasure.eraseArray erases
+    // the element as a value, not as a result type), never the `void[]` the JVM has no class for.
+    val elementType =
+      if componentType.primitive() && componentType.arrayDimensions == 0 && componentType.name() == "void" then
+        // Boxed, but still the element that was written: `Array[Unit @Tag]` keeps its `@Tag`.
+        val boxed = typeData(Symbols.defn.BoxedUnitClass.typeRef, visitedTypes, visitedTypeParameters, None, Nil)
+        ScalaTypeData(
+          boxed.name(),
+          boxed.primitive(),
+          boxed.arrayDimensions(),
+          boxed.interfaceType(),
+          boxed.typeArguments(),
+          boxed.superType(),
+          boxed.interfaces(),
+          componentType.annotations(),
+          componentType.annotatedTypeUse(),
+          boxed.nativeType(),
+          boxed.genericPlaceholder(),
+          boxed.variableName(),
+          boxed.bounds(),
+          boxed.wildcard(),
+          boxed.upperBounds(),
+          boxed.lowerBounds()
+        )
+      else componentType
+    val array = elementType.withArrayDimensions(elementType.arrayDimensions + 1)
+    if typeAnnotations.isEmpty && !explicitNullable then
+      array
+    else
+      val written = typeAnnotationsFor(Symbols.NoSymbol, typeAnnotations, explicitNullable)
+      val writtenNames = written.map(_.name()).toSet
+      ScalaTypeData(
+        array.name(),
+        array.primitive(),
+        array.arrayDimensions(),
+        array.interfaceType(),
+        array.typeArguments(),
+        array.superType(),
+        array.interfaces(),
+        (written ++ array.annotations().asScala.filterNot(annotation => writtenNames.contains(annotation.name()))).asJava,
+        true,
+        array.nativeType(),
+        array.genericPlaceholder(),
+        array.variableName(),
+        array.bounds(),
+        array.wildcard(),
+        array.upperBounds(),
+        array.lowerBounds()
+      )
 
   private def containsAnnotatedType(tree: tpd.Tree)(using Context): Boolean =
     tree match
@@ -2314,6 +2705,12 @@ private object ScalaModelExtractor:
       // stop being modelled as a wildcard at all.
       case _: TypeBounds => tpe
       case _: OrType | _: AndType => TypeErasure.erasure(tpe)
+      // An opaque type is its alias in every signature it appears in: `opaque type Id = String`
+      // compiles `def f(id: Id)` to `f(java.lang.String)`. Outside its scope the compiler sees
+      // only the opaque type's bounds, and the class of an unbounded one is `Any`, so the model
+      // reported `scala.Any` -- not a class at all.
+      case proxy: TypeProxy if proxy.typeSymbol.isOpaqueAlias && !(proxy.translucentSuperType.widenDealias eq tpe) =>
+        jvmModelledType(proxy.translucentSuperType.widenDealias)
       case _ =>
         val symbol = tpe.typeSymbol
         if symbol == Symbols.defn.AnyClass
@@ -2599,21 +2996,38 @@ private object ScalaModelExtractor:
 
   private def upperBounds(bounds: TypeBounds, visitedTypeParameters: Map[String, Int])(using Context, AnnotationDefaults): List[ScalaTypeData] =
     val upperBound = bounds.hi.widenDealias
-    val upperBoundTypes = upperBoundTypesFor(upperBound)
+    val upperBoundTypes = erasedBoundFirst(upperBound, upperBoundTypesFor(upperBound))
     if upperBoundTypes.isEmpty then
       List(objectTypeData)
     else
       upperBoundTypes.map(typeData(_, Set.empty, visitedTypeParameters, None, Nil))
 
-  private def upperBoundTypesFor(tpe: Type)(using Context): List[Type] =
-    val bounds = intersectionTypes(tpe)
-    if tpe.widenDealias.isInstanceOf[AndType] then
-      // Micronaut's generic metadata needs a JVM type, not a Scala intersection
-      // display name such as Number & Comparable[T]. The first bound is the
-      // primary bound Scala emits for Java-style bounded wildcards.
-      bounds.take(1)
+  /**
+   * The conjuncts of an upper bound with the one the parameter erases to first, since the first
+   * bound is the one a placeholder is named and annotated after.
+   *
+   * Java's syntax makes the class bound come first, and javac erases to the first bound. Scala
+   * writes an intersection in any order and erases it to its class: `T <: Marker & Plain` is a
+   * `Plain` on the JVM. Taking the first conjunct as written reported the parameter as a
+   * `Marker`, with `Marker`'s annotations rather than `Plain`'s, and a definition written from
+   * that model named a method descriptor the class does not have.
+   */
+  private def erasedBoundFirst(upperBound: Type, conjuncts: List[Type])(using Context): List[Type] =
+    if conjuncts.sizeIs < 2 then conjuncts
     else
-      bounds
+      val erased = TypeErasure.erasure(upperBound).classSymbol
+      conjuncts.indexWhere(_.classSymbol == erased) match
+        case index if index > 0 => conjuncts(index) :: conjuncts.patch(index, Nil, 1)
+        case _ => conjuncts
+
+  /**
+   * The bounds of an upper bound, one per conjunct: `T <: Number & Comparable[T]` is bounded by
+   * `Number` and by `Comparable[T]`, as `<T extends Number & Comparable<T>>` is in the Java
+   * model. The first is the primary bound, the one the parameter erases to. Keeping only that
+   * one, as this once did, lost every other bound of the parameter.
+   */
+  private def upperBoundTypesFor(tpe: Type)(using Context): List[Type] =
+    intersectionTypes(tpe)
 
   private def intersectionTypes(tpe: Type)(using Context): List[Type] =
     tpe.widenDealias match
@@ -2704,14 +3118,22 @@ private object ScalaModelExtractor:
       // `@throws` is a declaration of thrown types, which `thrownTypes` models, not an
       // annotation on the member -- javac reports a `throws` clause the same way. Its argument
       // is a type reference in one of its spellings, which no annotation value can hold.
-      declaredAnnotations(symbol)
-        .filterNot(annotation => className(annotation.symbol).startsWith(InternalAnnotationPrefix))
-        // This is a compiler optimization hint, not bean metadata. Its arguments are the
-        // Specializable enum values, which are intentionally not annotation constants in
-        // Scala 3 and cannot be represented in Micronaut's annotation model.
-        .filterNot(annotation => className(annotation.symbol) == SpecializedAnnotationName)
-        .filterNot(isThrowsAnnotation)
-        .map(annotationData(_, Set.empty))
+      modelledAnnotations(symbol).map(annotationData(_, Set.empty))
+
+  /**
+   * The annotations of a symbol that belong in the model; see `annotations`. An annotation type's
+   * own meta-annotations go through the same filter: reading them unfiltered put dotty's
+   * `scala.annotation.internal.SourceFile` among the stereotypes of every element carrying an
+   * annotation declared in Scala.
+   */
+  private def modelledAnnotations(symbol: Symbol)(using Context): List[Annotation] =
+    declaredAnnotations(symbol)
+      .filterNot(annotation => className(annotation.symbol).startsWith(InternalAnnotationPrefix))
+      // This is a compiler optimization hint, not bean metadata. Its arguments are the
+      // Specializable enum values, which are intentionally not annotation constants in
+      // Scala 3 and cannot be represented in Micronaut's annotation model.
+      .filterNot(annotation => className(annotation.symbol) == SpecializedAnnotationName)
+      .filterNot(isThrowsAnnotation)
 
   /**
    * A symbol's annotations in the order they were written.
@@ -2744,11 +3166,11 @@ private object ScalaModelExtractor:
    * file. Without this the metadata builder has no mirror for such an annotation and
    * silently resolves none of its meta-annotations.
    *
-   * Member defaults are not available here: they are harvested per compilation unit (A10),
-   * and this type may not be in the compilation at all.
+   * Member defaults are the ones harvested from this run's trees, for an annotation declared in
+   * the compilation, and otherwise the class file's.
    */
   def resolveAnnotationType(name: String)(using Context): ScalaAnnotationTypeData | Null =
-    given AnnotationDefaults = AnnotationDefaults(Map.empty)
+    given AnnotationDefaults = AnnotationDefaults(harvestedDefaults)
     val symbol = classSymbolForName(name)
     if isAnnotationSymbol(symbol) then annotationTypeData(symbol, Set.empty) else null
 
@@ -2773,7 +3195,7 @@ private object ScalaModelExtractor:
         ScalaAnnotationTypeData(name, java.util.List.of(), java.util.Map.of(), null, null, hasFlag(symbol, Flags.JavaDefined), symbol)
       else
         val nextVisited = visitedAnnotationTypes + name
-        val annotations = declaredAnnotations(symbol)
+        val annotations = modelledAnnotations(symbol)
           .filterNot(annotation => className(annotation.symbol) == name)
           .map(annotationData(_, nextVisited))
         val members = annotationMembers(symbol)
@@ -2877,7 +3299,7 @@ private object ScalaModelExtractor:
           name,
           array,
           name == classOf[Class[?]].getName,
-          symbol != Symbols.NoSymbol && hasFlag(symbol, Flags.Enum),
+          symbol != Symbols.NoSymbol && isEnumType(symbol),
           isAnnotationSymbol(symbol)
         )
 
@@ -3026,6 +3448,8 @@ private object ScalaModelExtractor:
             null
           case ident: tpd.Ident if isEnumConstant(ident.symbol) =>
             ident.name.toString
+          case _ if summon[AnnotationDefaults].lenient =>
+            null
           case _ =>
             // Previously this stored the compiler's *display string* for the argument, so
             // `@Value(Foo.BAR)` -- where `BAR` is a plain `val`, which in Scala 3 has no
@@ -3066,7 +3490,9 @@ private object ScalaModelExtractor:
       }
 
   private def constantTypeValue(tpe: Type)(using Context, AnnotationDefaults): Option[Object] =
-    tpe match
+    // Dealiased: a `final val` declared with an alias of a literal type, `final val X: Lit = "a"`
+    // for `type Lit = "a"`, holds its constant behind the alias.
+    tpe.dealias match
       case constant: ConstantType =>
         annotationConstantValue(constant.value.value)
       case method: MethodType =>
@@ -3088,28 +3514,87 @@ private object ScalaModelExtractor:
       case value: java.lang.Character => Some(value)
       case _ => None
 
+  /**
+   * An array written as an annotation argument: `Array(...)`, `Array.empty[T]`, or the sequence
+   * literal a repeated argument is passed as.
+   *
+   * Only those trees. Descending into every application looked for a sequence literal anywhere
+   * below the argument, so in `@Outer(new Inner(Array("a", "b")))` the array inside `Inner`'s
+   * arguments was taken as `Outer`'s value and the nested annotation was lost. And the elements
+   * are every argument of the factory, not the first sequence found: `Array(1, 2, 3)` resolves to
+   * the primitive overload `Array.apply(x: Int, xs: Int*)`, whose first element is an argument of
+   * its own beside the `SeqLiteral` of the rest, so taking the sequence alone read `[2, 3]`.
+   */
   private def arrayLiteralValues(tree: tpd.Tree)(using Context, AnnotationDefaults): Option[Object] =
     tree match
       case seq: tpd.SeqLiteral =>
-        Some(annotationArray(seq.elems.map(annotationValue).filter(_ != null)))
+        Some(annotationArray(seq.elems.map(annotationValue).filter(_ != null), seq.elemtpt.tpe))
       case typed: tpd.Typed =>
         arrayLiteralValues(typed.expr)
-      case apply: tpd.Apply =>
-        apply.args.iterator.map(arrayLiteralValues).collectFirst { case Some(values) => values }
-          .orElse(arrayLiteralValues(apply.fun))
-      case typeApply: tpd.TypeApply =>
-        arrayLiteralValues(typeApply.fun)
+      case _: tpd.Apply | _: tpd.TypeApply if isArrayFactory(tree.symbol) =>
+        val elements =
+          if tree.symbol.name.toString == "empty" then Nil
+          // The first argument list holds the elements; a second is the `ClassTag` a generic
+          // array is built with.
+          else valueArgumentLists(tree).headOption.getOrElse(Nil).flatMap(arrayElementTrees)
+        Some(annotationArray(elements.map(annotationValue).filter(_ != null), arrayElementType(tree.tpe)))
       case _ =>
         None
 
-  private def annotationArray(values: List[Object])(using Context, AnnotationDefaults): Object =
-    val normalized = values
-    if normalized.forall(_.isInstanceOf[String]) then
-      normalized.map(_.asInstanceOf[String]).toArray[String]
-    else if normalized.forall(_.isInstanceOf[ScalaAnnotationData]) then
-      normalized.map(_.asInstanceOf[ScalaAnnotationData]).toArray[ScalaAnnotationData]
+  private def isArrayFactory(symbol: Symbol)(using Context): Boolean =
+    symbol != Symbols.NoSymbol
+      && symbol.owner == Symbols.defn.ArrayModuleClass
+      && (symbol.name.toString == "apply" || symbol.name.toString == "empty")
+
+  private def valueArgumentLists(tree: tpd.Tree): List[List[tpd.Tree]] =
+    tree match
+      case apply: tpd.Apply => valueArgumentLists(apply.fun) :+ apply.args
+      case typeApply: tpd.TypeApply => valueArgumentLists(typeApply.fun)
+      case _ => Nil
+
+  /** The elements an argument of an array factory stands for: a repeated argument is several. */
+  private def arrayElementTrees(tree: tpd.Tree): List[tpd.Tree] =
+    tree match
+      case typed: tpd.Typed => arrayElementTrees(typed.expr)
+      case seq: tpd.SeqLiteral => seq.elems
+      case other => List(other)
+
+  private def arrayElementType(tpe: Type)(using Context): Type =
+    tpe.widenDealias match
+      case applied: AppliedType if applied.tycon.typeSymbol == Symbols.defn.ArrayClass && applied.args.nonEmpty =>
+        applied.args.head
+      case _ => NoType
+
+  /**
+   * The JVM array for an annotation's array value, typed by its element type where that is known:
+   * an `Array[Int]` member is an `int[]`, as the Java builder reads one, and an empty one is an
+   * empty `int[]` rather than an empty `String[]`.
+   */
+  private def annotationArray(values: List[Object], elementType: Type = NoType)(using Context, AnnotationDefaults): Object =
+    val elementName = if elementType.exists then ScalaPrimitiveNames.get(typeName(elementType.widenDealias)) else None
+    val primitive = elementName.flatMap(primitiveAnnotationArray(values, _))
+    if primitive.isDefined then
+      primitive.get
+    else if values.forall(_.isInstanceOf[String]) then
+      values.map(_.asInstanceOf[String]).toArray[String]
+    else if values.forall(_.isInstanceOf[ScalaAnnotationData]) then
+      values.map(_.asInstanceOf[ScalaAnnotationData]).toArray[ScalaAnnotationData]
     else
-      normalized.toArray
+      values.toArray
+
+  private def primitiveAnnotationArray(values: List[Object], primitiveName: String): Option[Object] =
+    try
+      primitiveName match
+        case "int" => Some(values.map(_.asInstanceOf[java.lang.Integer].intValue).toArray)
+        case "long" => Some(values.map(_.asInstanceOf[java.lang.Long].longValue).toArray)
+        case "short" => Some(values.map(_.asInstanceOf[java.lang.Short].shortValue).toArray)
+        case "byte" => Some(values.map(_.asInstanceOf[java.lang.Byte].byteValue).toArray)
+        case "char" => Some(values.map(_.asInstanceOf[java.lang.Character].charValue).toArray)
+        case "boolean" => Some(values.map(_.asInstanceOf[java.lang.Boolean].booleanValue).toArray)
+        case "float" => Some(values.map(_.asInstanceOf[java.lang.Float].floatValue).toArray)
+        case "double" => Some(values.map(_.asInstanceOf[java.lang.Double].doubleValue).toArray)
+        case _ => None
+    catch case _: ClassCastException => None
 
   private def nestedAnnotationValue(tree: tpd.Tree)(using Context, AnnotationDefaults): Option[ScalaAnnotationData] =
     tree match
@@ -3172,14 +3657,52 @@ private object ScalaModelExtractor:
 
   private def classLiteralValue(tree: tpd.Tree)(using Context, AnnotationDefaults): Option[ScalaClassValueData] =
     classConstantType(tree.tpe)
-      .map(referenced => classValueData(classLiteralTypeName(referenced), referenced.classSymbol))
+      .map(referencedClassValue)
       .orElse(classLiteralValueFromTree(tree))
+
+  /**
+   * The class a class literal names. An array class is named as `Class.getName` names it --
+   * `[Ljava.lang.String;`, `[I` -- which is how the Java builder records `String[].class`; its
+   * class symbol is `scala.Array` whatever the component, so naming it by symbol recorded every
+   * array class literal as the unloadable `scala.Array`.
+   */
+  private def referencedClassValue(referenced: Type)(using Context, AnnotationDefaults): ScalaClassValueData =
+    arrayClassLiteralName(referenced) match
+      case Some(arrayName) => ScalaClassValueData(arrayName, null)
+      case None => classValueData(classLiteralTypeName(referenced), referenced.classSymbol)
+
+  private def arrayClassLiteralName(tpe: Type)(using Context): Option[String] =
+    tpe.widenDealias match
+      case applied: AppliedType if applied.tycon.typeSymbol == Symbols.defn.ArrayClass && applied.args.nonEmpty =>
+        val component = applied.args.head.widenDealias
+        arrayClassLiteralName(component) match
+          case Some(nested) => Some("[" + nested)
+          case None =>
+            val name = typeName(component)
+            ScalaPrimitiveNames.get(name) match
+              // Dotty erases an array's Unit element to BoxedUnit, not to `void`: there is no
+              // `[V`, and Class.forName fails on it.
+              case Some("void") => Some(s"[L${BoxedUnitName};")
+              case Some(primitive) => Some("[" + primitiveDescriptor(primitive))
+              case None => Some(s"[L${erasedBinaryName(component)};")
+      case _ => None
+
+  private def primitiveDescriptor(primitive: String): String =
+    primitive match
+      case "boolean" => "Z"
+      case "byte" => "B"
+      case "char" => "C"
+      case "double" => "D"
+      case "float" => "F"
+      case "int" => "I"
+      case "long" => "J"
+      case "short" => "S"
+      case other => throw IllegalArgumentException(s"No array descriptor for the primitive $other")
 
   private def classLiteralValueFromTree(tree: tpd.Tree)(using Context, AnnotationDefaults): Option[ScalaClassValueData] =
     tree match
       case typeApply: tpd.TypeApply if isClassOf(typeApply) =>
-        val name = classLiteralTypeName(typeApply.args.head.tpe)
-        Some(classValueData(name, typeApply.args.head.tpe.classSymbol))
+        Some(referencedClassValue(typeApply.args.head.tpe))
       case typed: tpd.Typed =>
         classLiteralValue(typed.expr)
       case apply: tpd.Apply =>
@@ -3264,10 +3787,13 @@ private object ScalaModelExtractor:
     // Reporting them as protected made Micronaut refuse to inject or introspect members it
     // could legally call. A Java-defined member really is JVM-protected.
     if hasFlag(symbol, Flags.Protected) && hasFlag(symbol, Flags.JavaDefined) then modifiers.add(ElementModifier.PROTECTED)
-    if hasFlag(symbol, Flags.Deferred) || hasFlag(symbol, Flags.Abstract) then modifiers.add(ElementModifier.ABSTRACT)
+    // A trait is abstract as a Java interface is, which javac reports as `abstract` too. The
+    // compiler marks it `Trait` without `Abstract`, so a trait reported none.
+    if hasFlag(symbol, Flags.Deferred) || hasFlag(symbol, Flags.Abstract) || (symbol.isClass && hasFlag(symbol, Flags.Trait)) then
+      modifiers.add(ElementModifier.ABSTRACT)
     if hasFlag(symbol, Flags.Final) then modifiers.add(ElementModifier.FINAL)
     if symbol.isClass && hasFlag(symbol, Flags.Sealed) then modifiers.add(ElementModifier.SEALED)
-    if hasFlag(symbol, Flags.JavaStatic) || hasFlag(symbol, Flags.Module) then modifiers.add(ElementModifier.STATIC)
+    if hasFlag(symbol, Flags.JavaStatic) || isStaticNestedClass(symbol) then modifiers.add(ElementModifier.STATIC)
     // The compiler keeps a Java member's `transient`, `volatile` and `native` as annotations
     // of its own; Scala spells the same three the same way.
     if symbol.hasAnnotation(Symbols.defn.TransientAnnot) then modifiers.add(ElementModifier.TRANSIENT)
@@ -3283,6 +3809,48 @@ private object ScalaModelExtractor:
       modifiers.add(ElementModifier.PUBLIC)
     modifiers.asScala.toSet
 
+  /**
+   * Whether a Scala class compiles to a static nested class: one declared in an `object`, whose
+   * instances need no enclosing instance, as `static` means in Java. Every `object` was reported
+   * static for being one, which said of a top-level `object` what javac says of no top-level
+   * class, and of an `object` nested in a class -- an inner class reached through an instance of
+   * its outer one, with no static `MODULE$` -- the opposite of what it is.
+   */
+  private def isStaticNestedClass(symbol: Symbol)(using Context): Boolean =
+    symbol.isClass
+      && !hasFlag(symbol, Flags.JavaDefined)
+      && symbol.owner.isClass
+      && !hasFlag(symbol.owner, Flags.PackageClass)
+      && symbol.isStatic
+
+  /**
+   * Whether a class is an enumeration: a Java enum, or a Scala `enum` whose cases are all
+   * singletons -- the only kind whose companion the compiler gives `values` and `valueOf`.
+   *
+   * The `Enum` flag alone says much less. The compiler puts it on every class an `enum`
+   * declares, so a parameterised case, `case Add(a: Int, b: Int)` -- a case class, flagged
+   * `Case | Enum` -- was modelled as an enum with a static `valueOf(String)` it does not have,
+   * and so was the parent of an ADT-style `enum` whose class cases rule that method out.
+   */
+  private def isEnumType(symbol: Symbol)(using Context): Boolean =
+    symbol != Symbols.NoSymbol
+      && symbol.isClass
+      && hasFlag(symbol, Flags.Enum)
+      && !hasFlag(symbol, Flags.Case)
+      && (hasFlag(symbol, Flags.JavaDefined) || hasEnumValueOf(symbol))
+
+  private def hasEnumValueOf(symbol: Symbol)(using Context): Boolean =
+    val companion = symbol.companionModule
+    companion != Symbols.NoSymbol
+      && companion.moduleClass.info.decls.lookupAll(Names.termName("valueOf")).exists { member =>
+        // The one `DesugarEnums.enumScaffolding` generates, which is synthetic. An enum with a
+        // class case has none, and may define a `valueOf(String)` of its own -- a parser
+        // returning `Option[Op]` -- which says nothing about whether it is an enumeration.
+        hasFlag(member, Flags.Synthetic) && (member.paramSymss.flatten.filter(_.isTerm) match
+          case parameter :: Nil => parameter.info.widenDealias.typeSymbol == Symbols.defn.StringClass
+          case _ => false)
+      }
+
   private def isAnnotationSymbol(symbol: Symbol)(using Context): Boolean =
     symbol != Symbols.NoSymbol &&
       (symbol.denot.isAnnotation || hasFlag(symbol, Flags.JavaAnnotation))
@@ -3297,18 +3865,25 @@ private object ScalaModelExtractor:
    * A nested class is looked up as a member of its enclosing class first. The compiler also
    * enters a Java class file named `Map$Entry` as a top-level class of that name when it lists
    * the package, and that symbol knows nothing of `Map`: an element built from it reported no
-   * enclosing type and a canonical name with the dollar still in it. A name ending in `$` is a
-   * module class and is looked up as written.
+   * enclosing type and a canonical name with the dollar still in it. A top-level module class,
+   * `Outer$`, is looked up as written; a nested one, `Outer$Group$`, as a member like any other.
    */
   private def classSymbolForName(name: String)(using Context): Symbol =
+    val stem = name.stripSuffix("$")
     val nested =
-      if name.contains('$') && !name.endsWith("$") then
+      if stem.contains('$') then
         // A member class of its owner, whatever kind of owner: `Outer$Inner` is found in
-        // `Outer`, `Outer$Companion$Deep` in the module class found in `Outer`. A static path
-        // lookup reaches only static members, and for an inner class of a class it produced a
-        // symbol with no type at all.
-        val split = name.lastIndexOf('$')
-        val owner = classSymbolForName(name.substring(0, split))
+        // `Outer`, `Outer$Companion$Deep` in the module class `Outer$Companion$` found in
+        // `Outer`. A static path lookup reaches only static members, and for an inner class of
+        // a class it produced a symbol with no type at all.
+        val split = stem.lastIndexOf('$')
+        val ownerName = name.substring(0, split)
+        // An `object` with no companion class is no class of that name, only its module class:
+        // `Outer$Group$Inner` for `object Outer { object Group { class Inner } }` is found in
+        // `Outer$Group$`, itself found in `Outer$`.
+        val owner = Some(classSymbolForName(ownerName))
+          .filter(isUsableClass)
+          .getOrElse(if ownerName.endsWith("$") then Symbols.NoSymbol else classSymbolForName(ownerName + "$"))
         if !isUsableClass(owner) then Symbols.NoSymbol else memberClass(owner, name.substring(split + 1))
       else Symbols.NoSymbol
     if isUsableClass(nested) then nested
@@ -3352,8 +3927,18 @@ private object ScalaModelExtractor:
       hasFlag(symbol, Flags.Synthetic) ||
       hasFlag(symbol, Flags.Artifact)
 
+  /**
+   * Whether a `val`-shaped declaration has no field of its own. A nested `object` is a module
+   * val in the tree and a class of its own in the class file; an abstract `val` is an abstract
+   * accessor and nothing else; and a `lazy val` is stored in a field the compiler names for
+   * itself, `name$lzy1`, behind the accessor that initialises it. Modelling any of them as a field
+   * named for the declaration described a member the class does not have.
+   */
   private def skipField(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
     symbol == Symbols.NoSymbol ||
+      hasFlag(symbol, Flags.Module) ||
+      hasFlag(symbol, Flags.Deferred) ||
+      hasFlag(symbol, Flags.Lazy) ||
       ((hasFlag(symbol, Flags.Synthetic) || hasFlag(symbol, Flags.Artifact)) && annotations(symbol).isEmpty)
 
   private def hasFlag(symbol: Symbol, flag: Flags.FlagSet)(using Context): Boolean =

@@ -16,6 +16,7 @@
 package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.context.annotation.BeanProperties;
+import io.micronaut.context.annotation.Executable;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationUtil;
 import io.micronaut.core.annotation.Creator;
@@ -95,6 +96,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private final IdentityHashMap<ScalaFieldData, ScalaEnumConstantElement> enumConstantElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaPropertyData, ScalaPropertyElement> propertyElements = new IdentityHashMap<>();
     private @Nullable Map<String, ClassElement> typeArgumentElements;
+    // Set on the type of an object's MODULE$ field only; see withExecutableMethodsOnly.
+    private boolean executableMethodsOnly;
 
     ScalaClassElement(ScalaClassData classData, ScalaVisitorContext visitorContext) {
         this(classData, visitorContext, visitorContext.annotationMetadata(classData));
@@ -329,8 +332,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (classData == null || classData.enclosingTypeName() == null) {
             return Optional.empty();
         }
-        return visitorContext.sourceClassElement(classData.enclosingTypeName())
-            .map(ClassElement.class::cast);
+        // Through the context, not only the compilation's own classes: a classpath inner class
+        // answered isInner() and then had no enclosing type.
+        return visitorContext.getClassElement(classData.enclosingTypeName());
     }
 
     @Override
@@ -493,12 +497,15 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         PropertyElementQuery propertyElementQuery,
         Map<String, PropertyElement> properties,
         Set<String> visited) {
-        collectInheritedProperties(propertyElementQuery, properties, visited, this, Map.of());
+        collectInheritedProperties(propertyElement -> matches(propertyElementQuery, propertyElement), properties, visited, this, Map.of());
     }
 
     /**
      * Collects inherited properties while applying the type arguments bound along the hierarchy.
      *
+     * @param filter Which inherited properties to collect
+     * @param properties The properties collected so far, keyed by name
+     * @param visited Guards against cycles in the type hierarchy
      * @param element The element whose supertypes are walked
      * @param substitutions The type arguments bound so far on the way down to `element`, so
      *     that a property `Base[T]` declares is reported as `String` through
@@ -506,7 +513,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      *     the immediate parent
      */
     private void collectInheritedProperties(
-        PropertyElementQuery propertyElementQuery,
+        Predicate<PropertyElement> filter,
         Map<String, PropertyElement> properties,
         Set<String> visited,
         ScalaClassElement element,
@@ -541,9 +548,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             Map<String, ScalaTypeData> inheritedSubstitutions = supertype.typeArguments();
             inheritedData.properties().stream()
                 .map(property -> inheritedPropertyElement(inherited, substitute(property, inheritedSubstitutions)))
-                .filter(propertyElement -> matches(propertyElementQuery, propertyElement))
+                .filter(filter)
                 .forEach(propertyElement -> properties.putIfAbsent(propertyElement.getName(), propertyElement));
-            collectInheritedProperties(propertyElementQuery, properties, visited, inherited, inheritedSubstitutions);
+            collectInheritedProperties(filter, properties, visited, inherited, inheritedSubstitutions);
         }
     }
 
@@ -675,20 +682,29 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             ClassElement declaration = declaration();
             return declaration == null ? Optional.empty() : declaration.getPrimaryConstructor();
         }
-        if (requiredData().constructors().isEmpty()) {
-            return Optional.empty();
-        }
         if (classData.enumType()) {
-            return enumValueOfMethod();
+            return requiredData().constructors().isEmpty() ? Optional.empty() : enumValueOfMethod();
         }
-        // As in core's own default: a static `@Creator` wins over any constructor. For Scala
-        // that is the companion object's factory method, surfaced as a static method of this
-        // class because the backend emits a static forwarder for it.
+        // As in core's own default: a static `@Creator` wins over any constructor, and is asked
+        // for first -- a trait declares no constructor at all and is still created through its
+        // companion's. For Scala that is the companion object's factory method, surfaced as a
+        // static method of this class because the backend emits a static forwarder for it.
         Optional<MethodElement> staticCreator = findStaticCreator();
         if (staticCreator.isPresent()) {
             return staticCreator;
         }
-        List<ScalaMethodData> constructors = requiredData().constructors();
+        // Accessible constructors only, as core's default has it, when there are any: a private
+        // primary constructor behind a public auxiliary one is not the one to call. A class whose
+        // constructors are all private keeps the earlier answer, so that what is reported about
+        // it is still the constructor it declares.
+        List<ScalaMethodData> declaredConstructors = requiredData().constructors();
+        if (declaredConstructors.isEmpty()) {
+            return Optional.empty();
+        }
+        List<ScalaMethodData> accessible = declaredConstructors.stream()
+            .filter(constructor -> !constructor.modifiers().contains(ElementModifier.PRIVATE))
+            .toList();
+        List<ScalaMethodData> constructors = accessible.isEmpty() ? declaredConstructors : accessible;
         if (constructors.size() == 1) {
             return Optional.of(constructorElement(constructors.get(0)));
         }
@@ -828,38 +844,106 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         } else if (elementType == FieldElement.class) {
             addFieldElements(result, elements);
         } else if (elementType == PropertyElement.class) {
-            elements.addAll(propertyElements());
+            elements.addAll(propertyElements(result));
         } else if (elementType == ClassElement.class) {
-            elements.addAll(visitorContext.sourceClassElementsEnclosedBy(getName()));
+            // A source nested class is both enclosed by this one in the compilation and named
+            // among its nested types, and was listed once for each.
+            Set<String> nestedNames = new HashSet<>();
+            for (ScalaClassElement nested : visitorContext.sourceClassElementsEnclosedBy(getName())) {
+                if (nestedNames.add(nested.getName())) {
+                    elements.add(nested);
+                }
+            }
             for (String nested : requiredData().nestedTypeNames()) {
-                visitorContext.getClassElement(nested).ifPresent(elements::add);
+                if (nestedNames.add(nested)) {
+                    visitorContext.getClassElement(nested).ifPresent(elements::add);
+                }
             }
         } else if (elementType == MemberElement.class) {
             addFieldElements(result, elements);
             addMethodElements(result, elements);
             if (!result.isExcludePropertyElements()) {
-                elements.addAll(propertyElements());
+                elements.addAll(propertyElements(result));
             }
         }
+        boolean onlyExecutable = executableMethodsOnly && result.getNamePredicates().isEmpty();
         return elements.stream()
             .filter(element -> matches(result, element))
+            .filter(element -> !onlyExecutable
+                || !(element instanceof MethodElement method)
+                || element instanceof ConstructorElement
+                // The method's own metadata: its full metadata reads through to its type's, and
+                // this type's carries the producing field's @Executable. Not only what it
+                // declares either: an override without @Get serves the @Get of the trait method
+                // it implements, as a class's does.
+                || method.getMethodAnnotationMetadata().hasStereotype(Executable.class))
             .map(elementType::cast)
             .toList();
     }
 
     /**
+     * This type as the bean an {@code object}'s {@code MODULE$} field produces, listing of its
+     * methods only those that are executable themselves; see {@link ScalaModuleInstance}. A
+     * method asked for by name is still found, as core asks for a {@code preDestroy} method.
+     *
+     * @return The view
+     */
+    ScalaClassElement withExecutableMethodsOnly() {
+        ScalaClassElement view = (ScalaClassElement) copy(typeData, getAnnotationMetadata());
+        view.executableMethodsOnly = true;
+        return view;
+    }
+
+    /**
      * The properties a query for {@code PropertyElement} answers with.
      *
-     * <p>A Scala class declares its properties, and those are the answer. A Java class has
-     * none in that sense -- what it has are getters and setters -- and for it the answer is
-     * what Java's conventions make of its members, which is what core's own model answers.</p>
+     * <p>A Scala class declares its properties, and those come first. What Java's conventions
+     * make of the members -- getters and setters, which is all a Java class has -- is merged
+     * in after them, as core's own model answers. Only the declared ones of each when only
+     * the declared ones are asked for.</p>
+     *
+     * @param result The query
+     * @return The properties
      */
-    private List<PropertyElement> propertyElements() {
-        List<ScalaPropertyData> declared = requiredData().properties();
-        if (declared.isEmpty()) {
-            return getBeanProperties();
+    private List<PropertyElement> propertyElements(ElementQuery.Result<?> result) {
+        Map<String, PropertyElement> properties = new LinkedHashMap<>();
+        requiredData().properties().stream()
+            .map(this::propertyElement)
+            .forEach(propertyElement -> properties.put(propertyElement.getName(), propertyElement));
+        if (!result.isOnlyDeclared()) {
+            // As KotlinClassElement answers the same query: the properties of every supertype
+            // too, unless only the declared ones are asked for. The members of a supertype
+            // were already listed by a method or field query; its properties were not.
+            collectInheritedProperties(propertyElement -> true, properties, new HashSet<>(), this, Map.of());
         }
-        return declared.stream().map(this::propertyElement).map(PropertyElement.class::cast).toList();
+        // And what Java's conventions make of the members, merged rather than used only when
+        // there is nothing else: a `getNickname()` beside an inherited `var` is a property too.
+        for (PropertyElement beanProperty : getBeanProperties()) {
+            if (!result.isOnlyDeclared() || declaredHere(beanProperty)) {
+                properties.putIfAbsent(beanProperty.getName(), beanProperty);
+            }
+        }
+        return List.copyOf(properties.values());
+    }
+
+    /**
+     * Whether this class declares a property, judged by its accessors and field. A property
+     * {@code getBeanProperties} derives from an inherited getter reports this class as its
+     * declaring type, since that is the type it was resolved for; the getter itself still
+     * names the parent.
+     *
+     * @param propertyElement The property
+     * @return Whether one of its members is declared by this class
+     */
+    private boolean declaredHere(PropertyElement propertyElement) {
+        List<MemberElement> members = new ArrayList<>(3);
+        propertyElement.getReadMethod().ifPresent(members::add);
+        propertyElement.getWriteMethod().ifPresent(members::add);
+        propertyElement.getField().ifPresent(members::add);
+        if (members.isEmpty()) {
+            return propertyElement.getDeclaringType().getName().equals(getName());
+        }
+        return members.stream().anyMatch(member -> member.getDeclaringType().getName().equals(getName()));
     }
 
     private <T extends Element> void addMethodElements(ElementQuery.Result<T> result, List<Element> elements) {
@@ -1185,6 +1269,19 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         );
     }
 
+    /**
+     * A type variable's replacement, as the variable was used: {@code T} where {@code T} is
+     * {@code Array[String]} is {@code String[]}, and {@code Array[T]} is {@code String[][]}.
+     * The dimensions add up, as they do for javac's {@code Box<String[]>}. Taking the use
+     * site's dimensions alone stripped the array from {@code T} and lost one from
+     * {@code Array[T]}.
+     */
+    private static ScalaTypeData withAddedArrayDimensions(ScalaTypeData replacement, int useSiteDimensions) {
+        return useSiteDimensions == 0
+            ? replacement
+            : replacement.withArrayDimensions(replacement.arrayDimensions() + useSiteDimensions);
+    }
+
     private @Nullable ScalaTypeData substitute(@Nullable ScalaTypeData type, Map<String, ScalaTypeData> substitutions) {
         if (type == null || substitutions.isEmpty()) {
             return type;
@@ -1192,9 +1289,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (type.genericPlaceholder() && type.variableName() != null) {
             ScalaTypeData replacement = substitutions.get(type.variableName());
             if (replacement != null) {
-                return type.arrayDimensions() == replacement.arrayDimensions()
-                    ? replacement
-                    : replacement.withArrayDimensions(type.arrayDimensions());
+                return withAddedArrayDimensions(replacement, type.arrayDimensions());
             }
             // A variable bound by another -- `<S extends E> S save(S)` -- is not itself in the
             // substitutions, but once E is Book there is nothing S can be but a Book. Only when
@@ -1205,9 +1300,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 ScalaTypeData bound = type.bounds().get(0);
                 ScalaTypeData resolved = substitute(bound, substitutions);
                 if (resolved != null && !resolved.equals(bound)) {
-                    return type.arrayDimensions() == resolved.arrayDimensions()
-                        ? resolved
-                        : resolved.withArrayDimensions(type.arrayDimensions());
+                    return withAddedArrayDimensions(resolved, type.arrayDimensions());
                 }
             }
         }
@@ -1454,7 +1547,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The field as read through this class
      */
     final ScalaFieldElement inheritedFieldElement(ScalaClassElement declaringElement, ScalaFieldData field) {
-        return new ScalaFieldElement(declaringElement, field, visitorContext, visitorContext.ownerScope(getName(), field).memberView());
+        return new ScalaFieldElement(declaringElement, this, field, visitorContext, visitorContext.ownerScope(getName(), field).memberView());
     }
 
     /**
@@ -1479,7 +1572,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The field as a component of the property
      */
     final ScalaFieldElement propertyFieldElement(ScalaClassElement declaringElement, ScalaFieldData field) {
-        return new ScalaFieldElement(declaringElement, field, visitorContext, visitorContext.ownerScope(getName(), field).propertyComponentView());
+        return new ScalaFieldElement(declaringElement, this, field, visitorContext, visitorContext.ownerScope(getName(), field).propertyComponentView());
     }
 
     private <T extends Element> boolean matches(ElementQuery.Result<T> result, Element element) {
@@ -1546,6 +1639,14 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      */
     @Override
     public String getCanonicalName() {
+        if (classData == null && getName().indexOf('$') > 0 && typeData.arrayDimensions() == 0 && !typeData.primitive()) {
+            // A reference -- `Outer.Box[String]` -- has no class data of its own, and fell back
+            // to the binary name. It names the declaration, so it has the declaration's name.
+            ClassElement declaration = declaration();
+            if (declaration != null && declaration != this) {
+                return declaration.getCanonicalName();
+            }
+        }
         String enclosingTypeName = classData == null ? null : classData.enclosingTypeName();
         if (enclosingTypeName == null) {
             return defaultCanonicalName();
@@ -1625,10 +1726,12 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * still produced. Every {@code with...} goes through here.
      */
     ClassElement copy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
-        if (classData == null) {
-            return new ScalaClassElement(newTypeData, visitorContext, annotationMetadata);
-        }
-        return new ScalaClassElement(classData, newTypeData, visitorContext, annotationMetadata);
+        ScalaClassElement copied = classData == null
+            ? new ScalaClassElement(newTypeData, visitorContext, annotationMetadata)
+            : new ScalaClassElement(classData, newTypeData, visitorContext, annotationMetadata);
+        // Core re-annotates the produced type of a factory before reading its methods.
+        copied.executableMethodsOnly = executableMethodsOnly;
+        return copied;
     }
 
     /**

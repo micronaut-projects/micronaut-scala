@@ -53,16 +53,26 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.net.URLConnection;
+import java.security.CodeSource;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ServiceConfigurationError;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
@@ -82,6 +92,12 @@ public final class ScalaProcessingEngine {
     private static final String PROCESSING_LOCK_NAME = "micronaut.scala.processing.lock";
     private static final String MICRONAUT_INTROSPECTIONS_USE_CONTEXT_CLASSLOADER =
         "micronaut.introspections.use.context.classloader";
+    /**
+     * A retained bean element visitor's artifact, by class. Core retains its visitors for the
+     * JVM, so these are kept for as long; reading one again later could find an upgrade written
+     * over it since.
+     */
+    private static final Map<Class<?>, ProviderArtifact> RETAINED_ARTIFACTS = new ConcurrentHashMap<>();
 
     private final File outputDirectory;
     private final Collection<File> classpath;
@@ -97,6 +113,7 @@ public final class ScalaProcessingEngine {
     private final Set<String> visitedTypes = new HashSet<>();
     private boolean typeVisitorsProcessed;
     private boolean beanDefinitionsProcessed;
+    private boolean closed;
     private @Nullable ScalaVisitorContext visitorContext;
 
     /**
@@ -162,7 +179,7 @@ public final class ScalaProcessingEngine {
      * Processes type element visitors once all source classes have been collected.
      */
     public void processTypeVisitors() {
-        if (typeVisitorsProcessed) {
+        if (typeVisitorsProcessed || closed) {
             return;
         }
         typeVisitorsProcessed = true;
@@ -337,7 +354,7 @@ public final class ScalaProcessingEngine {
      * Generates bean definitions for collected source classes.
      */
     public void processBeanDefinitions() {
-        if (beanDefinitionsProcessed) {
+        if (beanDefinitionsProcessed || closed) {
             return;
         }
         beanDefinitionsProcessed = true;
@@ -348,15 +365,171 @@ public final class ScalaProcessingEngine {
         processTypeVisitors();
         ScalaVisitorContext context = visitorContext();
         synchronized (processingLock()) {
-            try {
-                withProcessingClassLoader(context, () -> generateBeanDefinitions(context));
-            } finally {
-                // Always, even if generation threw. Service descriptors are written here, and a
-                // definition on disk without its descriptor is a bean the runtime cannot see.
-                context.finish();
+            // With the options as system properties, as for the visitors: inject-java's
+            // BeanDefinitionInjectProcessor keeps them in place "until the bean element
+            // visitors are finished", and both the bean element visitors and core's writers
+            // read `micronaut.*` switches from there.
+            withMicronautOptionsAsSystemProperties(() -> {
+                try {
+                    withProcessingClassLoader(context, () -> generateBeanDefinitions(context));
+                } finally {
+                    // Always, even if generation threw. Service descriptors are written here, and a
+                    // definition on disk without its descriptor is a bean the runtime cannot see.
+                    try {
+                        context.finish();
+                    } finally {
+                        // Even if writing them threw: close() leaves this to here once the
+                        // definitions were processed, so nothing else would clear core's caches.
+                        BeanDefinitionWriter.finish();
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * Ends processing for the compilation run and releases what it holds open. Nothing is
+     * processed after this.
+     */
+    public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        ScalaVisitorContext context = visitorContext;
+        // Under the lock, as processing is: the state cleared here is JVM-global, and another
+        // compilation that took the lock when this one's visitors released it is using it.
+        synchronized (processingLock()) {
+            if (!beanDefinitionsProcessed) {
+                // Core's caches are static, so they outlive the compilation unless something clears
+                // them: generating the bean definitions does, and a run whose errors stopped it
+                // before that left the annotation defaults of every type it had read in place for
+                // the next compilation in the same JVM -- a daemon, an IDE, a test suite. javac's
+                // BeanDefinitionInjectProcessor clears them in its final round, which runs whether
+                // or not an earlier round reported errors.
                 BeanDefinitionWriter.finish();
             }
+            if (context != null) {
+                CoreAnnotationTypeRegistry.forgetTypesLoadedBy(context.getProcessingClassLoader());
+            }
         }
+        if (context != null) {
+            // Not the loader a bean element visitor core keeps came from: core reads its bean
+            // element visitors once, into a static list, and runs those instances for every
+            // compilation in the JVM after this one.
+            context.close(!(beanDefinitionsProcessed && definesBeanElementVisitor(context.getProcessingClassLoader())));
+        }
+    }
+
+    private static boolean definesBeanElementVisitor(ClassLoader loader) {
+        for (BeanElementVisitor<?> visitor : BeanElementVisitor.VISITORS) {
+            for (ClassLoader current = visitor.getClass().getClassLoader(); current != null; current = current.getParent()) {
+                if (current == loader) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Reports a bean element visitor of this compilation's classpath that core will not run.
+     *
+     * <p>{@code BeanElementVisitor.VISITORS} is a static final list, read once from whichever
+     * classloader is current when it is first used and kept for every compilation after. javac
+     * loads core afresh with the processors of each compilation, so it reads them for each.
+     * Here core is loaded with the plugin, and a compiler daemon keeps the plugin's classloader:
+     * a later compilation with a bean element visitor of its own cannot have it run, and before
+     * this nothing said so.</p>
+     */
+    private void reportBeanElementVisitorsNotLoaded(ScalaVisitorContext context) {
+        for (String name : beanElementVisitorsNotRun(BeanElementVisitor.VISITORS, context.getProcessingClassLoader())) {
+            warningReporter.accept("micronaut-scala cannot run the bean element visitor " + name
+                + " on the compilation classpath: Micronaut reads its bean element visitors once for the JVM, and"
+                + " an earlier compilation in this one read them without it, or with another version of it."
+                + " Restart the compiler daemon to run it.", null);
+        }
+    }
+
+    /**
+     * The enabled bean element visitors a classloader provides that are not among those core
+     * retained.
+     *
+     * <p>A provider is core's when it is the class core retained, or the same artifact read
+     * again: each compilation has a classloader of its own, so a later compilation with the same
+     * visitor jar has another class of the same name, and core runs the same implementation.
+     * The same artifact is the same class name from the same location -- the jar or directory of
+     * its code source -- with the same class file bytes. The bytes count because an upgrade can
+     * be written over the same path; a retained provider's are read once, the first time it is
+     * seen, and kept. A change confined to the provider's helper classes is not detected.</p>
+     *
+     * <p>Nothing is constructed for a provider core retained: its class is resolved without
+     * initialising it, and only a provider that will not run is constructed, to ask whether it
+     * is enabled, with anything it throws taken as core takes it -- as a provider that does not
+     * run.</p>
+     *
+     * @param retained The visitors core runs
+     * @param loader The compilation's classloader
+     * @return The class names of the visitors that will not run
+     */
+    static List<String> beanElementVisitorsNotRun(List<? extends BeanElementVisitor<?>> retained, ClassLoader loader) {
+        Set<Class<?>> retainedClasses = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<ProviderArtifact> retainedArtifacts = new HashSet<>();
+        for (BeanElementVisitor<?> visitor : retained) {
+            retainedClasses.add(visitor.getClass());
+            ProviderArtifact artifact = RETAINED_ARTIFACTS.computeIfAbsent(visitor.getClass(), ProviderArtifact::of);
+            if (artifact != null) {
+                retainedArtifacts.add(artifact);
+            }
+        }
+        List<String> notRun = new ArrayList<>();
+        for (String name : providerNames(loader)) {
+            Class<?> provider;
+            try {
+                provider = Class.forName(name, false, loader);
+            } catch (ClassNotFoundException | LinkageError e) {
+                // One that cannot be loaded would not have run either.
+                continue;
+            }
+            if (!BeanElementVisitor.class.isAssignableFrom(provider)
+                || retainedClasses.contains(provider)
+                || retainedArtifacts.contains(ProviderArtifact.of(provider))) {
+                continue;
+            }
+            try {
+                if (((BeanElementVisitor<?>) provider.getDeclaredConstructor().newInstance()).isEnabled()) {
+                    notRun.add(name);
+                }
+            } catch (VirtualMachineError e) {
+                throw e;
+            } catch (Throwable e) {
+                // Core skips a provider it cannot construct, so this one would not have run either.
+            }
+        }
+        return notRun;
+    }
+
+    /**
+     * The {@code BeanElementVisitor} provider names of a classloader, found as core finds the
+     * ones it loads: {@link SoftServiceLoader} reads {@code META-INF/services} files and the
+     * entries under {@code META-INF/micronaut/<service>/}, and reads a jar afresh rather than
+     * through the JDK's cache of opened jars, which answers for a jar replaced at the same path
+     * with what it read before. Iterating its definitions resolves each class without
+     * initialising it, and constructs nothing.
+     *
+     * @param loader The classloader
+     * @return The provider class names
+     */
+    private static Set<String> providerNames(ClassLoader loader) {
+        Set<String> names = new LinkedHashSet<>();
+        try {
+            for (ServiceDefinition<BeanElementVisitor> definition : SoftServiceLoader.load(BeanElementVisitor.class, loader).disableFork()) {
+                names.add(definition.getName());
+            }
+        } catch (ServiceConfigurationError e) {
+            // Nothing that can be read is reported.
+        }
+        return names;
     }
 
     private void generateBeanDefinitions(ScalaVisitorContext context) {
@@ -599,16 +772,6 @@ public final class ScalaProcessingEngine {
     }
 
     /**
-     * Promotes `micronaut.*` options to system properties for the duration of processing,
-     * restoring what was there before.
-     *
-     * <p>They used to be set and left. A Scala compile daemon is shared between projects, so
-     * one project's `micronaut.processing.*` settings leaked into every later compile in that
-     * daemon and raced between concurrent ones.</p>
-     *
-     * @param work The processing to run with the properties in place
-     */
-    /**
      * Runs processing with the compilation classpath as the thread's context classloader, and
      * with the two switches that tell Micronaut to use it.
      *
@@ -622,6 +785,10 @@ public final class ScalaProcessingEngine {
      * where Java generated {@code DELETE FROM `book`} -- valid JPA-QL, and not something any
      * SQL database will accept.</p>
      *
+     * <p>A switch the build sets itself is left as the build set it: it is a documented
+     * option, and {@link #withMicronautOptionsAsSystemProperties} has already promoted it, as
+     * inject-java does. Overriding it here made an explicit {@code false} impossible.</p>
+     *
      * @param context The visitor context, which owns the compilation classpath
      * @param work The processing to run
      */
@@ -630,13 +797,13 @@ public final class ScalaProcessingEngine {
         ClassLoader previousClassLoader = thread.getContextClassLoader();
         thread.setContextClassLoader(context.getProcessingClassLoader());
         try {
-            withSystemProperties(
-                Map.of(
-                    VisitorContext.MICRONAUT_PROCESSING_USE_CONTEXT_CLASSLOADER, "true",
-                    MICRONAUT_INTROSPECTIONS_USE_CONTEXT_CLASSLOADER, "true"
-                ),
-                work
-            );
+            Map<String, String> switches = new LinkedHashMap<>();
+            for (String name : List.of(VisitorContext.MICRONAUT_PROCESSING_USE_CONTEXT_CLASSLOADER, MICRONAUT_INTROSPECTIONS_USE_CONTEXT_CLASSLOADER)) {
+                if (!options.containsKey(name)) {
+                    switches.put(name, "true");
+                }
+            }
+            withSystemProperties(switches, work);
         } finally {
             thread.setContextClassLoader(previousClassLoader);
         }
@@ -662,6 +829,16 @@ public final class ScalaProcessingEngine {
         }
     }
 
+    /**
+     * Promotes `micronaut.*` options to system properties for the duration of processing,
+     * restoring what was there before.
+     *
+     * <p>They used to be set and left. A Scala compile daemon is shared between projects, so
+     * one project's `micronaut.processing.*` settings leaked into every later compile in that
+     * daemon and raced between concurrent ones.</p>
+     *
+     * @param work The processing to run with the properties in place
+     */
     private void withMicronautOptionsAsSystemProperties(Runnable work) {
         Map<String, String> previous = new LinkedHashMap<>();
         List<String> added = new ArrayList<>();
@@ -685,6 +862,7 @@ public final class ScalaProcessingEngine {
     }
 
     private void startBeanElementVisitors(ScalaVisitorContext context) {
+        reportBeanElementVisitorsNotLoaded(context);
         for (BeanElementVisitor<?> visitor : BeanElementVisitor.VISITORS) {
             if (visitor.isEnabled()) {
                 try {
@@ -759,4 +937,38 @@ public final class ScalaProcessingEngine {
         return fallback.getClass().getName() + " at " + stackTrace[0];
     }
 
+    /**
+     * Where a bean element visitor class came from and what it is.
+     *
+     * @param name The class name
+     * @param location The location of its code source
+     * @param digest The SHA-256 of its class file
+     */
+    private record ProviderArtifact(String name, String location, String digest) {
+
+        static @Nullable ProviderArtifact of(Class<?> type) {
+            try {
+                CodeSource codeSource = type.getProtectionDomain().getCodeSource();
+                ClassLoader definingLoader = type.getClassLoader();
+                if (codeSource == null || codeSource.getLocation() == null || definingLoader == null) {
+                    return null;
+                }
+                URL classFile = definingLoader.getResource(type.getName().replace('.', '/') + ".class");
+                if (classFile == null) {
+                    return null;
+                }
+                byte[] bytes;
+                URLConnection connection = classFile.openConnection();
+                // A cached jar would answer with what it read before an upgrade replaced it.
+                connection.setUseCaches(false);
+                try (InputStream in = connection.getInputStream()) {
+                    bytes = in.readAllBytes();
+                }
+                return new ProviderArtifact(type.getName(), codeSource.getLocation().toExternalForm(),
+                    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+            } catch (IOException | NoSuchAlgorithmException | SecurityException e) {
+                return null;
+            }
+        }
+    }
 }
