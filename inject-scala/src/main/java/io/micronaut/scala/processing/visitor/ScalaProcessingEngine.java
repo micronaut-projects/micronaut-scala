@@ -427,24 +427,46 @@ public final class ScalaProcessingEngine {
      * this nothing said so.</p>
      */
     private void reportBeanElementVisitorsNotLoaded(ScalaVisitorContext context) {
-        Set<String> loaded = new HashSet<>();
-        for (BeanElementVisitor<?> visitor : BeanElementVisitor.VISITORS) {
-            loaded.add(visitor.getClass().getName());
+        for (String name : beanElementVisitorsNotRun(BeanElementVisitor.VISITORS, context.getProcessingClassLoader())) {
+            warningReporter.accept("micronaut-scala cannot run the bean element visitor " + name
+                + " on the compilation classpath: Micronaut reads its bean element visitors once for the JVM, and"
+                + " an earlier compilation in this one read them without it, or with another version of it."
+                + " Restart the compiler daemon to run it.", null);
         }
-        for (ServiceDefinition<BeanElementVisitor> definition : SoftServiceLoader.load(BeanElementVisitor.class, context.getProcessingClassLoader())) {
-            if (loaded.contains(definition.getName()) || !definition.isPresent()) {
+    }
+
+    /**
+     * The enabled bean element visitors a classloader provides that are not among those core
+     * retained.
+     *
+     * <p>Told apart by class, not by name: a later compilation in a daemon can bring an upgraded
+     * jar whose provider keeps its class name, and core still runs the instance of the earlier
+     * class it retained.</p>
+     *
+     * @param retained The visitors core runs
+     * @param loader The compilation's classloader
+     * @return The class names of the visitors that will not run
+     */
+    static List<String> beanElementVisitorsNotRun(List<? extends BeanElementVisitor<?>> retained, ClassLoader loader) {
+        Set<Class<?>> loaded = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (BeanElementVisitor<?> visitor : retained) {
+            loaded.add(visitor.getClass());
+        }
+        List<String> notRun = new ArrayList<>();
+        for (ServiceDefinition<BeanElementVisitor> definition : SoftServiceLoader.load(BeanElementVisitor.class, loader)) {
+            if (!definition.isPresent()) {
                 continue;
             }
             try {
-                if (definition.load().isEnabled()) {
-                    warningReporter.accept("micronaut-scala cannot run the bean element visitor " + definition.getName()
-                        + " on the compilation classpath: Micronaut reads its bean element visitors once for the JVM, and"
-                        + " an earlier compilation in this one read them without it. Restart the compiler daemon to run it.", null);
+                BeanElementVisitor<?> visitor = definition.load();
+                if (!loaded.contains(visitor.getClass()) && visitor.isEnabled()) {
+                    notRun.add(definition.getName());
                 }
             } catch (RuntimeException | LinkageError e) {
                 // One that cannot be loaded would not have run either.
             }
         }
+        return notRun;
     }
 
     private void generateBeanDefinitions(ScalaVisitorContext context) {

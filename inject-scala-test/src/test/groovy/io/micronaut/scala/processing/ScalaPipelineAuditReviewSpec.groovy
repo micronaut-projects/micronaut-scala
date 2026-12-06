@@ -24,6 +24,7 @@ import io.micronaut.inject.visitor.BeanElementVisitor
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import io.micronaut.scala.processing.test.ScalaCompiler
 import io.micronaut.scala.processing.test.ScalaPipelineProbeVisitor
+import io.micronaut.scala.processing.visitor.ScalaProcessingEngine
 
 import javax.tools.ToolProvider
 import java.nio.file.Files
@@ -75,6 +76,45 @@ class Bean
 
         cleanup:
         System.clearProperty('review.visitor.visited')
+    }
+
+    void 'a bean element visitor upgraded on the classpath is reported, though core keeps a provider of the same name'() {
+        given: 'two versions of one provider, as a daemon sees when a later compilation upgrades its jar'
+        def source = '''
+package reviewversion;
+
+import io.micronaut.inject.ast.beans.BeanElement;
+import io.micronaut.inject.visitor.BeanElementVisitor;
+import io.micronaut.inject.visitor.VisitorContext;
+
+public class VersionedVisitor implements BeanElementVisitor<jakarta.inject.Singleton> {
+    public static final int VERSION = %d;
+
+    @Override
+    public BeanElement visitBeanElement(BeanElement beanElement, VisitorContext visitorContext) {
+        return beanElement;
+    }
+}
+'''
+        def first = new URLClassLoader([compileJavaVisitor('reviewversion.VersionedVisitor', String.format(source, 1)).toUri().toURL()] as URL[], getClass().classLoader)
+        def second = new URLClassLoader([compileJavaVisitor('reviewversion.VersionedVisitor', String.format(source, 2)).toUri().toURL()] as URL[], getClass().classLoader)
+
+        and: 'core retaining the first, read by an earlier compilation'
+        def retained = [first.loadClass('reviewversion.VersionedVisitor').getDeclaredConstructor().newInstance()]
+
+        expect: 'the compilation with the first runs it'
+        !ScalaProcessingEngine.beanElementVisitorsNotRun(retained, first).contains('reviewversion.VersionedVisitor')
+
+        and: '''the compilation with the second does not, though the name is the same: core runs the
+                instance it kept, of the first'''
+        ScalaProcessingEngine.beanElementVisitorsNotRun(retained, second).contains('reviewversion.VersionedVisitor')
+
+        and: 'one core never read is reported as before'
+        ScalaProcessingEngine.beanElementVisitorsNotRun([], second).contains('reviewversion.VersionedVisitor')
+
+        cleanup:
+        first?.close()
+        second?.close()
     }
 
     void 'a package query lists the nested classes of a package, from source and from the classpath alike'() {
@@ -314,18 +354,18 @@ class Probe(val name: String)
         jar
     }
 
-    private static Path compileJavaVisitor() {
+    private static Path compileJavaVisitor(String className = 'reviewvisitor.RecordingBeanElementVisitor', String source = RECORDING_VISITOR) {
         def work = Files.createTempDirectory('review-visitor')
-        def sourceFile = work.resolve('src/reviewvisitor/RecordingBeanElementVisitor.java')
+        def sourceFile = work.resolve('src/' + className.replace('.', '/') + '.java')
         Files.createDirectories(sourceFile.parent)
-        Files.writeString(sourceFile, RECORDING_VISITOR)
+        Files.writeString(sourceFile, source)
         def classes = Files.createDirectories(work.resolve('classes'))
         int result = ToolProvider.systemJavaCompiler.run(null, null, null,
             '-classpath', System.getProperty('java.class.path'), '-d', classes.toString(), sourceFile.toString())
         assert result == 0
         def services = classes.resolve('META-INF/services/io.micronaut.inject.visitor.BeanElementVisitor')
         Files.createDirectories(services.parent)
-        Files.writeString(services, 'reviewvisitor.RecordingBeanElementVisitor\n')
+        Files.writeString(services, className + '\n')
         classes
     }
 
