@@ -2428,25 +2428,21 @@ private object ScalaModelExtractor:
     if cls.isDefinedInCurrentRun then !summon[Context].settings.XnoForwarders.value
     else classFileStaticMethods(cls).contains(member)
 
+  /**
+   * The static methods of a classpath class, read from its class file.
+   *
+   * The class file is found by binary name on the compilation's classpath, which is where the
+   * compiler found the class. Its symbol's `associatedFile` is no guide: for a Scala class it is
+   * the TASTy file, for a class nested in an object that of the top-level owner, and on 3.3 the
+   * entry of a jar has no `container` to look a sibling up in -- `VirtualFile.container` is
+   * `NoAbstractFile` there -- so a library jar's forwarders were never found.
+   */
   private def classFileStaticMethods(cls: Symbol)(using Context): Set[String] =
-    val file = cls.associatedFile
-    if file == null then Set.empty
-    else
-      val binaryName = className(cls)
-      val simpleName = binaryName.substring(binaryName.lastIndexOf('.') + 1)
-      val classFile =
-        if file.name == simpleName + ".class" then file
-        else
-          // `container` is an `AbstractFile` up to 3.9 and an `Option` of one from 3.10, and
-          // `resolveSibling` is not in 3.3; matched as `Any` this compiles against all three.
-          (file.container: Any) match
-            case directory: dotty.tools.io.AbstractFile => directory.lookupName(simpleName + ".class", false)
-            case Some(directory: dotty.tools.io.AbstractFile) => directory.lookupName(simpleName + ".class", false)
-            case _ => null
-      if classFile == null then Set.empty
-      else
+    summon[Context].platform.classPath.findClassFile(className(cls)) match
+      case Some(classFile) =>
         try ClassFileParameterAnnotations.staticMethodNames(classFile.toByteArray).asScala.toSet
         catch case _: Exception => Set.empty
+      case None => Set.empty
 
   private def defaultAccessorAnnotation(accessor: String, static: Boolean): ScalaAnnotationData =
     ScalaAnnotationData(

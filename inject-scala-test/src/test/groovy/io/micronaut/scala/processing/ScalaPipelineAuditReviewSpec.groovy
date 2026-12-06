@@ -148,6 +148,40 @@ class Holder
         []                  | ['-Xno-forwarders'] | true
     }
 
+    void 'a constructor default of a class nested in a library object is read from the library jar'(List<String> libraryOptions, List<String> consumerOptions, boolean defaulted) {
+        given: '''a library jar whose class is nested in an object: the compiler's symbol for it
+                  points at the file of its top-level owner, not at its own class file'''
+        def library = jarOf(ScalaCompiler.compileToDirectory([ScalaCompiler.SourceFile.scala('xnest.Outer', '''
+package xnest
+
+object Outer:
+  class Target(val a: String = "from-default")
+''')], libraryOptions))
+
+        when: 'another compilation, with the opposite setting, introspects the nested class'
+        def loader = ScalaCompiler.compile([ScalaCompiler.SourceFile.scala('xnestapp.Holder', '''
+package xnestapp
+
+@io.micronaut.core.annotation.Introspected(classes = Array(classOf[xnest.Outer.Target]))
+class Holder
+''')], consumerOptions, [library], { ClassElement element -> } as Consumer<ClassElement>).classLoader()
+        def introspection = BeanIntrospector.forClassLoader(loader).getIntrospection(loader.loadClass('xnest.Outer$Target'))
+        def instantiated = null
+        try {
+            instantiated = introspection.instantiate()
+        } catch (io.micronaut.core.reflect.exception.InstantiationException ignored) {
+        }
+
+        then: 'the default is used exactly when the library has the accessor to call'
+        (instantiated != null) == defaulted
+        !defaulted || instantiated.a() == 'from-default'
+
+        where:
+        libraryOptions      | consumerOptions     | defaulted
+        ['-Xno-forwarders'] | []                  | false
+        []                  | ['-Xno-forwarders'] | true
+    }
+
     void 'a companion creator of a library is taken from the library, not from the consuming compilation'(List<String> libraryOptions, List<String> consumerOptions, String name) {
         given: 'a library compiled on its own, with or without the static forwarder of its creator'
         def library = ScalaCompiler.compileToDirectory([ScalaCompiler.SourceFile.scala('xcreator.Widget', '''
