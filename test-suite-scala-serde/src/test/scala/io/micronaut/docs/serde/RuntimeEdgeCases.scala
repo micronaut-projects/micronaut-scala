@@ -15,7 +15,7 @@
  */
 package io.micronaut.docs.serde
 
-import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.annotation.{JsonIgnoreProperties, JsonInclude}
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.core.convert.{MutableConversionService, TypeConverterRegistrar}
 import io.micronaut.serde.annotation.Serdeable
@@ -96,6 +96,17 @@ enum Tree:
 @Serdeable
 case class Forest(trees: List[Tree])
 
+/** Properties that ask for a property of their value to be left out: one declared as the enum,
+  * whose value is a case that carries data, one declared as that case, and one that asks for
+  * nothing.
+  */
+@Serdeable
+case class Framed(
+    @JsonIgnoreProperties(Array("radius")) shape: Shape,
+    @JsonIgnoreProperties(Array("radius")) circle: Shape.Circle,
+    plain: Shape
+)
+
 /** An enum member that may be null, as an unknown name is read when configured to. */
 @Serdeable
 case class MaybeTicket(@Nullable priority: Priority)
@@ -149,6 +160,8 @@ object EdgeFixtures:
   def orbit: Orbit = Orbit(Planet.Earth)
 
   def forest: Forest = Forest(List(Tree.Leaf, Tree.Node(1)))
+
+  def framed: Framed = Framed(Shape.Circle(1.0), Shape.Circle(2.0), Shape.Circle(3.0))
 
   def tagged: Tagged = Tagged(Tags(List("a", "b")))
 

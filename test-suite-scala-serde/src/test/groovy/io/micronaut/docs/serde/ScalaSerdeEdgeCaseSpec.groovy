@@ -17,13 +17,16 @@ package io.micronaut.docs.serde
 
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.annotation.BootstrapContextCompatible
+import io.micronaut.core.annotation.AnnotationMetadata
 import io.micronaut.core.type.Argument
+import io.micronaut.inject.annotation.MutableAnnotationMetadata
 import io.micronaut.scala.serde.ScalaCollectionDeserializer
 import io.micronaut.scala.serde.ScalaEnumSerde
 import io.micronaut.scala.serde.ScalaIterableSerde
 import io.micronaut.scala.serde.ScalaMapSerde
 import io.micronaut.scala.serde.ScalaOptionSerde
 import io.micronaut.serde.ObjectMapper
+import io.micronaut.serde.config.annotation.SerdeConfig
 import io.micronaut.serde.exceptions.SerdeException
 import spock.lang.AutoCleanup
 import spock.lang.PendingFeature
@@ -199,6 +202,30 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
 
         and: 'a singleton case that passes constructor arguments reads back too'
         mapper.readValue('{"planet":"Earth"}', Orbit) == EdgeFixtures.orbit()
+    }
+
+    void "a case that carries data keeps the annotations of the argument that declares the enum"() {
+        given: '''an argument that asks for a property of its value to be left out, as
+                  @JsonIgnoreProperties on the property that declares it does'''
+        def metadata = new MutableAnnotationMetadata()
+        metadata.addAnnotation(SerdeConfig.SerIgnored.name, [(AnnotationMetadata.VALUE_MEMBER): ['radius'] as String[]])
+        def circle = EdgeFixtures.circle()
+
+        expect: '''the case is written by the serializer for its own class, specialised with that
+                   argument's annotations, as it is when the argument declares the case itself'''
+        mapper.writeValueAsString(Argument.of(circle.getClass(), 'circle', metadata), circle) == '{}'
+        mapper.writeValueAsString(Argument.of(Shape, 'shape', metadata), circle) == '{}'
+
+        and: 'an argument that asks for nothing still gets everything'
+        mapper.writeValueAsString(Argument.of(Shape, 'plain'), circle) == '{"radius":2.0}'
+    }
+
+    void "a case that carries data keeps the annotations of the property that declares it"() {
+        expect: '''@JsonIgnoreProperties on a property declared as the enum, or as the case -- which
+                   is a scala.reflect.Enum too, so the same serializer writes it -- leaves the
+                   property of the case out. A property that asks for nothing still gets it, so
+                   the serializers specialised for one declaration are not shared with another'''
+        mapper.writeValueAsString(EdgeFixtures.framed()) == '{"shape":{},"circle":{},"plain":{"radius":3.0}}'
     }
 
     void "an enum name is matched ignoring case when the configuration asks for it"() {

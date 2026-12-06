@@ -80,7 +80,7 @@ public final class ScalaEnumSerde<E extends scala.reflect.Enum> implements
 
     @Override
     public Serializer<E> createSpecific(EncoderContext context, Argument<? extends E> type) {
-        return new CaseSerializer<>();
+        return new CaseSerializer<>(type);
     }
 
     @Override
@@ -102,11 +102,21 @@ public final class ScalaEnumSerde<E extends scala.reflect.Enum> implements
     /**
      * Writes a singleton case as its name, and a case that carries data as the object it is.
      *
+     * <p>One is made for each argument that declares the enum, so the serializers it keeps for
+     * the case classes are specialised with that argument's annotations -- a
+     * {@code @JsonIgnoreProperties} on the property, say -- and are not shared with another
+     * declaration.</p>
+     *
      * @param <E> The enum type
      */
     private static final class CaseSerializer<E extends scala.reflect.Enum> implements Serializer<E> {
 
+        private final Argument<? extends E> declared;
         private final Map<Class<?>, Serializer<Object>> objectSerializers = new ConcurrentHashMap<>();
+
+        private CaseSerializer(Argument<? extends E> declared) {
+            this.declared = declared;
+        }
 
         @Override
         public void serialize(Encoder encoder, EncoderContext context, Argument<? extends E> type, E value)
@@ -115,8 +125,11 @@ public final class ScalaEnumSerde<E extends scala.reflect.Enum> implements
                 encoder.encodeString(ScalaEnums.caseName(value));
                 return;
             }
+            // The case's own class, which is what the object serializer introspects, carrying
+            // what the declaration says about how to write it.
             @SuppressWarnings("unchecked")
-            Argument<Object> caseType = (Argument<Object>) (Argument<?>) Argument.of(value.getClass());
+            Argument<Object> caseType = (Argument<Object>) (Argument<?>) Argument.of(
+                value.getClass(), declared.getName(), declared.getAnnotationMetadata());
             objectSerializer(context, caseType).serialize(encoder, context, caseType, value);
         }
 
