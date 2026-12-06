@@ -86,15 +86,23 @@ loadScripts(document, 'script');</script>
 </span><span class="modifiers">public final class </span><span class="element-name type-name-label">ScalaCollectionConverterRegistrar</span>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>
 implements io.micronaut.core.convert.TypeConverterRegistrar</span></div>
-<div class="block">Converters for Scala collection types.
+<div class="block">Converters for Scala collection types and <code>Option</code>.
 
 <p>Every converter into a Scala collection produces an independent copy rather than a view over
 the Java collection it was given. Micronaut hands these converters a container-owned collection,
 and a view over it would let a later mutation change the value already injected into a bean. The
 mutable targets copy into a mutable Scala collection, so the bean still owns something it can
-modify; the mutation simply does not travel back. The two Scala-to-Java converters are the
-deliberate exception: there the caller owns the source, and wrapping is the cheaper, expected
-behaviour of <code>CollectionConverters.asJavaCollection</code>.</p></div>
+modify; the mutation simply does not travel back. The Scala-to-Java converters wrap instead when
+nothing has to be converted and the view is an instance of the requested type: there the caller
+owns the source, and wrapping is the cheaper, expected behaviour of
+<code>CollectionConverters</code>.</p>
+
+<p>Core finds a converter by walking the requested target type's supertypes, so a converter
+registered for <code>scala.collection.Iterable</code> is also asked for <code>ArrayBuffer</code>,
+<code>TreeSet</code> or any other collection below it. Each converter here therefore builds exactly
+the requested type -- through the type's companion, see <a href="ScalaCollectionFactory.html" title="class in io.micronaut.scala.convert"><code>ScalaCollectionFactory</code></a> -- or
+declines; it never answers with a value of some other type, which Core would hand back as the
+requested one.</p></div>
 </div>
 </section>
 <section class="summary">

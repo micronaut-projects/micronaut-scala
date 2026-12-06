@@ -202,211 +202,223 @@ this harness registers: a test registers it on the compilation classpath alone.<
 </div>
 <div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/convert/ScalaCollectionConverterRegistrar.html" title="class in io.micronaut.scala.convert">ScalaCollectionConverterRegistrar</a></div>
 <div class="col-last even-row-color all-classes-table all-classes-table-tab2">
-<div class="block">Converters for Scala collection types.</div>
+<div class="block">Converters for Scala collection types and <code>Option</code>.</div>
 </div>
 <div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/serde/ScalaCollectionDeserializer.html" title="class in io.micronaut.scala.serde">ScalaCollectionDeserializer&lt;C&gt;</a></div>
 <div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Reads a JSON array or object back into whichever Scala collection the member declares.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaCompiler.html" title="class in io.micronaut.scala.processing.test">ScalaCompiler</a></div>
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/convert/ScalaCollectionFactory.html" title="class in io.micronaut.scala.convert">ScalaCollectionFactory</a></div>
 <div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="block">Builds the Scala collection a member declares, whatever that declaration names.</div>
+</div>
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaCompiler.html" title="class in io.micronaut.scala.processing.test">ScalaCompiler</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Scala compiler helper for inline test sources.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/test/ScalaCompiler.Diagnostics.html" title="class in io.micronaut.scala.processing.test">ScalaCompiler.Diagnostics</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/test/ScalaCompiler.Diagnostics.html" title="class in io.micronaut.scala.processing.test">ScalaCompiler.Diagnostics</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">The diagnostics a compilation produced.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/test/ScalaCompiler.SourceFile.html" title="class in io.micronaut.scala.processing.test">ScalaCompiler.SourceFile</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/test/ScalaCompiler.SourceFile.html" title="class in io.micronaut.scala.processing.test">ScalaCompiler.SourceFile</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A single source to compile.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaConstructorElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaConstructorElement</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaConstructorElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaConstructorElement</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Scala constructor element.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaCyclicFailureVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaCyclicFailureVisitor</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaCyclicFailureVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaCyclicFailureVisitor</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Test visitor that fails with a cause chain containing a cycle deeper than its head, to
 exercise the guard in the engine's message extraction.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaDiagnosticVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaDiagnosticVisitor</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaDiagnosticVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaDiagnosticVisitor</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Test visitor that reports a diagnostic against a chosen element, so a spec can assert
 where the compiler attributed it.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab3"><a href="io/micronaut/scala/processing/test/ScalaDiagnosticVisitor.Severity.html" title="enum class in io.micronaut.scala.processing.test">ScalaDiagnosticVisitor.Severity</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab3">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab3"><a href="io/micronaut/scala/processing/test/ScalaDiagnosticVisitor.Severity.html" title="enum class in io.micronaut.scala.processing.test">ScalaDiagnosticVisitor.Severity</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab3">
 <div class="block">The diagnostic severity to report.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab3"><a href="io/micronaut/scala/processing/test/ScalaDiagnosticVisitor.Target.html" title="enum class in io.micronaut.scala.processing.test">ScalaDiagnosticVisitor.Target</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab3">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab3"><a href="io/micronaut/scala/processing/test/ScalaDiagnosticVisitor.Target.html" title="enum class in io.micronaut.scala.processing.test">ScalaDiagnosticVisitor.Target</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab3">
 <div class="block">Which element of the visited class to blame.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaElementAnnotationMetadataFactory.html" title="class in io.micronaut.scala.processing.visitor">ScalaElementAnnotationMetadataFactory</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaElementAnnotationMetadataFactory.html" title="class in io.micronaut.scala.processing.visitor">ScalaElementAnnotationMetadataFactory</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Element annotation metadata factory for Scala elements.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaElementFactory.html" title="class in io.micronaut.scala.processing.visitor">ScalaElementFactory</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaElementFactory.html" title="class in io.micronaut.scala.processing.visitor">ScalaElementFactory</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Factory for Scala Element API wrappers.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaElementMutationVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaElementMutationVisitor</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaElementMutationVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaElementMutationVisitor</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Test visitor used to verify mutation parity for Scala elements.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaEnumConstantCaptureVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaEnumConstantCaptureVisitor</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaEnumConstantCaptureVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaEnumConstantCaptureVisitor</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Test visitor used to expose Scala enum constants visited by the compiler plugin.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/serde/ScalaEnumSerde.html" title="class in io.micronaut.scala.serde">ScalaEnumSerde&lt;E&gt;</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/convert/ScalaEnums.html" title="class in io.micronaut.scala.convert">ScalaEnums</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="block">The cases of a Scala 3 <code>enum</code>, looked up once per enum.</div>
+</div>
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/convert/ScalaEnums.Constants.html" title="class in io.micronaut.scala.convert">ScalaEnums.Constants</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="block">The cases of one enum, by name.</div>
+</div>
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/serde/ScalaEnumSerde.html" title="class in io.micronaut.scala.serde">ScalaEnumSerde&lt;E&gt;</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Serialization for a Scala 3 <code>enum</code>, which is a name in a document as a Java enum is.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaExpressionContextRegistrar.html" title="class in io.micronaut.scala.processing.test">ScalaExpressionContextRegistrar</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaExpressionContextRegistrar.html" title="class in io.micronaut.scala.processing.test">ScalaExpressionContextRegistrar</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Test visitor used to register evaluated-expression context classes.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaFieldData.html" title="class in io.micronaut.scala.processing.visitor">ScalaFieldData</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaFieldData.html" title="class in io.micronaut.scala.processing.visitor">ScalaFieldData</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A Scala field.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaFieldElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaFieldElement</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaFieldElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaFieldElement</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Scala field element.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaHighOrderVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaHighOrderVisitor</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaHighOrderVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaHighOrderVisitor</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">High-order visitor used by Scala visitor-order tests.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaInheritableSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaInheritableSource</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab6">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaInheritableSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaInheritableSource</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab6">
 <div class="block">Fixture annotation whose transformer marks its result inherited.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/ScalaInheritableSourceTransformer.html" title="class in io.micronaut.scala.processing.test.annotation">ScalaInheritableSourceTransformer</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/ScalaInheritableSourceTransformer.html" title="class in io.micronaut.scala.processing.test.annotation">ScalaInheritableSourceTransformer</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Transformer that replaces <a href="io/micronaut/scala/processing/test/annotation/ScalaInheritableSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation"><code>ScalaInheritableSource</code></a> with a result carrying
 <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/annotation/Inherited.html" title="class or interface in java.lang.annotation" class="external-link"><code>Inherited</code></a> as a stereotype, so what the transformer produces -- and not only what the
 author wrote -- decides whether the annotation crosses an inheritance edge.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaInheritedPropertyMutationVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaInheritedPropertyMutationVisitor</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaInheritedPropertyMutationVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaInheritedPropertyMutationVisitor</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Annotates the properties a type names in its own <code>@IgnoreProps</code>, the way
 micronaut-serialization does for <code>@JsonIgnoreProperties</code>, and records once every type
 was visited which properties and fields carry the annotation when read through each type.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaInheritedPropertyMutationVisitor.Recording.html" title="class in io.micronaut.scala.processing.test">ScalaInheritedPropertyMutationVisitor.Recording</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaInheritedPropertyMutationVisitor.Recording.html" title="class in io.micronaut.scala.processing.test">ScalaInheritedPropertyMutationVisitor.Recording</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">What one compilation recorded, by type name.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/serde/ScalaIterableSerde.html" title="class in io.micronaut.scala.serde">ScalaIterableSerde&lt;T&gt;</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/serde/ScalaIterableSerde.html" title="class in io.micronaut.scala.serde">ScalaIterableSerde&lt;T&gt;</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Serialization for the Scala collections, which are a JSON array like any other.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaLowOrderVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaLowOrderVisitor</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaLowOrderVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaLowOrderVisitor</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Low-order visitor used by Scala visitor-order tests.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaMappedResult.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaMappedResult</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab6">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaMappedResult.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaMappedResult</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab6">
 <div class="block">Annotation produced by Scala annotation mapping fixtures.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaMappedSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaMappedSource</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab6">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaMappedSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaMappedSource</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab6">
 <div class="block">Source annotation mapped by <a href="io/micronaut/scala/processing/test/annotation/ScalaMappedSourceMapper.html" title="class in io.micronaut.scala.processing.test.annotation"><code>ScalaMappedSourceMapper</code></a>.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/ScalaMappedSourceMapper.html" title="class in io.micronaut.scala.processing.test.annotation">ScalaMappedSourceMapper</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/ScalaMappedSourceMapper.html" title="class in io.micronaut.scala.processing.test.annotation">ScalaMappedSourceMapper</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Mapper for <a href="io/micronaut/scala/processing/test/annotation/ScalaMappedSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation"><code>ScalaMappedSource</code></a>.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/serde/ScalaMapSerde.html" title="class in io.micronaut.scala.serde">ScalaMapSerde&lt;K,<wbr>V&gt;</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/serde/ScalaMapSerde.html" title="class in io.micronaut.scala.serde">ScalaMapSerde&lt;K,<wbr>V&gt;</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Serialization for a Scala <code>Map</code>, which is a JSON object rather than a list of pairs.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaMethodData.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodData</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaMethodData.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodData</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A Scala method or constructor.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodElement</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodElement</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Scala method element.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/serde/ScalaOptionSerde.html" title="class in io.micronaut.scala.serde">ScalaOptionSerde&lt;T&gt;</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/serde/ScalaOptionSerde.html" title="class in io.micronaut.scala.serde">ScalaOptionSerde&lt;T&gt;</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Serialization for <code>Option</code>, which is how Scala says a value may be absent.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaParameterData.html" title="class in io.micronaut.scala.processing.visitor">ScalaParameterData</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaParameterData.html" title="class in io.micronaut.scala.processing.visitor">ScalaParameterData</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A Scala method or constructor parameter.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaParameterDefaultValueProvider.html" title="class in io.micronaut.scala.processing.visitor">ScalaParameterDefaultValueProvider</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaParameterDefaultValueProvider.html" title="class in io.micronaut.scala.processing.visitor">ScalaParameterDefaultValueProvider</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Supplies a Scala default argument as an expression the caller evaluates.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaParameterElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaParameterElement</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaParameterElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaParameterElement</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Scala parameter element.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaProcessingClassLoader.html" title="class in io.micronaut.scala.processing.visitor">ScalaProcessingClassLoader</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaProcessingClassLoader.html" title="class in io.micronaut.scala.processing.visitor">ScalaProcessingClassLoader</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">The classloader a compilation's visitors run in: the compiler's output directory and the
 compilation classpath, searched before the plugin for everything a visitor does not have to
 share with it.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaProcessingEngine.html" title="class in io.micronaut.scala.processing.visitor">ScalaProcessingEngine</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaProcessingEngine.html" title="class in io.micronaut.scala.processing.visitor">ScalaProcessingEngine</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Executes Micronaut's visitor and bean-definition pipeline for Scala compiler data.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaPropertyData.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyData</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaPropertyData.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyData</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A Scala property backed by an accessor method and, optionally, a setter and field.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaPropertyElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyElement</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaPropertyElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyElement</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Scala property element.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/remap/ScalaRemappedSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation.remap">ScalaRemappedSource</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab6">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/remap/ScalaRemappedSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation.remap">ScalaRemappedSource</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab6">
 <div class="block">Source annotation remapped by <a href="io/micronaut/scala/processing/test/annotation/remap/ScalaRemappedSourceRemapper.html" title="class in io.micronaut.scala.processing.test.annotation.remap"><code>ScalaRemappedSourceRemapper</code></a>.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/remap/ScalaRemappedSourceRemapper.html" title="class in io.micronaut.scala.processing.test.annotation.remap">ScalaRemappedSourceRemapper</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/remap/ScalaRemappedSourceRemapper.html" title="class in io.micronaut.scala.processing.test.annotation.remap">ScalaRemappedSourceRemapper</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Remapper for <a href="io/micronaut/scala/processing/test/annotation/remap/ScalaRemappedSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation.remap"><code>ScalaRemappedSource</code></a>.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaRepeatableSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaRepeatableSource</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab6">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaRepeatableSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaRepeatableSource</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab6">
 <div class="block">Fixture whose mapper produces several entries of a repeatable annotation, so the container has
 to be synthesised from a mapper's output rather than read from source.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/ScalaRepeatableSourceMapper.html" title="class in io.micronaut.scala.processing.test.annotation">ScalaRepeatableSourceMapper</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/ScalaRepeatableSourceMapper.html" title="class in io.micronaut.scala.processing.test.annotation">ScalaRepeatableSourceMapper</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Maps <a href="io/micronaut/scala/processing/test/annotation/ScalaRepeatableSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation"><code>ScalaRepeatableSource</code></a> to one <code>Requires</code> per name it carries.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaTransformedSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaTransformedSource</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab6">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab6"><a href="io/micronaut/scala/processing/test/annotation/ScalaTransformedSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation">ScalaTransformedSource</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab6">
 <div class="block">Source annotation transformed by <a href="io/micronaut/scala/processing/test/annotation/ScalaTransformedSourceTransformer.html" title="class in io.micronaut.scala.processing.test.annotation"><code>ScalaTransformedSourceTransformer</code></a>.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/ScalaTransformedSourceTransformer.html" title="class in io.micronaut.scala.processing.test.annotation">ScalaTransformedSourceTransformer</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/annotation/ScalaTransformedSourceTransformer.html" title="class in io.micronaut.scala.processing.test.annotation">ScalaTransformedSourceTransformer</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Transformer for <a href="io/micronaut/scala/processing/test/annotation/ScalaTransformedSource.html" title="annotation interface in io.micronaut.scala.processing.test.annotation"><code>ScalaTransformedSource</code></a>.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab4">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab4"><a href="io/micronaut/scala/processing/visitor/ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab4">
 <div class="block">A reduced Scala type model used by the Element API wrappers.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaTypeElementQueryVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaTypeElementQueryVisitor</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaTypeElementQueryVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaTypeElementQueryVisitor</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Test visitor used to assert Scala support for <code>TypeElementQuery</code>.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaVisitorContext.html" title="class in io.micronaut.scala.processing.visitor">ScalaVisitorContext</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/visitor/ScalaVisitorContext.html" title="class in io.micronaut.scala.processing.visitor">ScalaVisitorContext</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Visitor context for Scala compiler plugin processing.</div>
 </div>
-<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaVisitorContextCaptureVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaVisitorContextCaptureVisitor</a></div>
-<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaVisitorContextCaptureVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaVisitorContextCaptureVisitor</a></div>
+<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Test visitor used to expose the active Scala visitor context.</div>
 </div>
-<div class="col-first odd-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaVisitorOrderRecorder.html" title="class in io.micronaut.scala.processing.test">ScalaVisitorOrderRecorder</a></div>
-<div class="col-last odd-row-color all-classes-table all-classes-table-tab2">
+<div class="col-first even-row-color all-classes-table all-classes-table-tab2"><a href="io/micronaut/scala/processing/test/ScalaVisitorOrderRecorder.html" title="class in io.micronaut.scala.processing.test">ScalaVisitorOrderRecorder</a></div>
+<div class="col-last even-row-color all-classes-table all-classes-table-tab2">
 <div class="block">Shared recorder for Scala visitor-order tests.</div>
 </div>
 </div>

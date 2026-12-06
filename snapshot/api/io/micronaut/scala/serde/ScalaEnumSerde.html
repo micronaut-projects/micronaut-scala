@@ -89,6 +89,7 @@ loadScripts(document, 'script');</script>
 <hr>
 <div class="horizontal-scroll">
 <div class="type-signature"><span class="annotations">@Singleton
+@Secondary
 @Requires(classes=io.micronaut.serde.Serializer.class)
 </span><span class="modifiers">public final class </span><span class="element-name type-name-label">ScalaEnumSerde&lt;E extends scala.reflect.Enum&gt;</span>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>
@@ -101,9 +102,20 @@ case objects have no properties, so nothing useful comes out and nothing at all 
 in.</p>
 
 <p>The name written is the one the case declares -- its product prefix, not its <code>toString</code>,
-which an enum may override for display. Reading it back goes through the companion's
-generated <code>valueOf</code>, which is the same lookup the language itself uses, so a name the
-enum does not have is rejected here rather than becoming a null the caller meets later.</p>
+which an enum may override for display. Reading it back looks the name up among the cases the
+enum's generated <code>values()</code> lists, collected once per enum, so a name the enum does not
+have is rejected here rather than becoming a null the caller meets later -- unless the
+configuration asks for unknown names to be read as null, or for names to be matched ignoring
+case, as it can for a Java enum.</p>
+
+<p>A case that carries data -- an enum written as an algebraic data type -- is not a name: it
+is a case class, and is handed to the object serializer and deserializer, which treat it as the
+introspected object it is. Which kind a value is is decided case by case when writing, from
+whether it is one of the singleton cases the compiler marks <code>EnumValue</code>, so an enum that
+mixes the two kinds writes each correctly, and writing needs no reflection. An enum that also
+extends <code>java.lang.Enum</code> is Micronaut Serialization's own enum support's to handle; the
+bean is <code>Secondary</code> so that, should both ever be candidates for a type, that one is
+chosen rather than the two tying on order.</p>
 
 <p>The type parameter is what makes one bean answer for every enum. A serializer is chosen by
 what it can accept, so naming <code>scala.reflect.Enum</code> outright would do for writing; a

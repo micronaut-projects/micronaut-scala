@@ -785,7 +785,13 @@ absent. Here, <code>host</code> defaults to <code>localhost</code>; <code>server
 <dt class="hdlist1"><code>List[String]</code></dt>
 <dd>
 <p>A list-valued property binds to a Scala list, with element
-conversion. Scala <code>Seq</code>, <code>Set</code> and <code>Map</code> are also supported.</p>
+conversion. Any Scala collection or map type built by a standard companion
+factory can be declared, including concrete ones such as <code>ArrayBuffer</code> or
+<code>TreeSet</code>, and the value is built as that type. <code>IntMap</code>, <code>LongMap</code>, ranges,
+<code>StringBuilder</code> and the sequence views such as <code>SeqView</code> have no such factory
+(a plain <code>View</code> has one), and a <code>BitSet</code> is not built from configuration
+because its element values size its storage; none of these can be bound unless
+the application registers a converter that produces it.</p>
 </dd>
 <dt class="hdlist1"><code>case</code></dt>
 <dd>
@@ -832,7 +838,10 @@ collection to receive them all.</p>
 <div class="sect2">
 <h3 id="_enums_in_configuration">Enums in configuration</h3>
 <div class="paragraph">
-<p>For an enum bound from a configuration string, extend <code>java.lang.Enum</code>:</p>
+<p>An enum whose cases take no parameters binds from a configuration string by
+case name. With <code>micronaut-runtime-scala</code> on the classpath this works for a
+plain Scala enum; an enum that extends <code>java.lang.Enum</code> uses Micronaut&#8217;s Java
+enum converter and works without it:</p>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
@@ -844,11 +853,14 @@ case class RunConfig(mode: Mode = Mode.Slow)</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Configuration binding uses Micronaut&#8217;s Java enum converter. A plain Scala enum
-does not extend <code>java.lang.Enum</code>, so this conversion fails. The example above
-supports both a configured value and the constructor default when no value is
-set. JSON serialization has separate support for plain Scala enums; see
-<a href="#serialization">Serialization</a>.</p>
+<p>The example above supports both a configured value and the constructor default
+when no value is set. For JSON, see <a href="#serialization">Serialization</a>.</p>
+</div>
+<div class="paragraph">
+<p><code>micronaut-runtime-scala</code> also binds <code>scala.math.BigDecimal</code>, <code>scala.math.BigInt</code>
+and <code>scala.concurrent.duration.FiniteDuration</code> (written as for a
+<code>java.time.Duration</code>, such as <code>10s</code> or <code>PT1M</code>), and converts between
+<code>scala.concurrent.Future</code> and <code>java.util.concurrent.CompletionStage</code>.</p>
 </div>
 </div>
 </div>
@@ -1718,14 +1730,23 @@ for each element, and <code>Map[Int, String]</code> converts JSON property names
 </div>
 <div class="paragraph">
 <p>The result matches the declared collection type: <code>Vector[Int]</code> produces a
-<code>Vector</code>, while <code>Seq[String]</code> produces a compatible sequence. Supported mutable
-collection interfaces include <code>mutable.Seq</code>, <code>mutable.Set</code>, <code>mutable.Buffer</code>,
-<code>mutable.IndexedSeq</code> and <code>mutable.Map</code>.</p>
+<code>Vector</code>, while <code>Seq[String]</code> produces a compatible sequence. Concrete types such
+as <code>ListBuffer</code>, <code>TreeSet</code> or <code>mutable.LinkedHashMap</code> are built as themselves;
+sorted collections use the elements' natural ordering.</p>
 </div>
 <div class="paragraph">
-<p>Deserialization uses the collection converters registered by
-<code>micronaut-runtime-scala</code>. A custom collection type needs a converter that can
-produce that type.</p>
+<p>Deserialization builds the value with the declared type&#8217;s companion object. A
+collection type whose companion is not a standard Scala collection factory
+(<code>IntMap</code>, <code>LongMap</code>, ranges, <code>StringBuilder</code>, the sequence views such as
+<code>SeqView</code>, or one of the application&#8217;s own) is read as a <code>java.util.List</code>, or a
+<code>java.util.Map</code> for a map, and converted with the conversion service, so it
+needs a converter that produces that type. A plain <code>View</code> has a standard
+factory and is read without one. A <code>BitSet</code> is not built from a document by this support,
+because its element values size its storage.</p>
+</div>
+<div class="paragraph">
+<p><code>null</code> elements and map values are written and read as JSON <code>null</code>. Empty
+collections and maps count as empty for <code>@JsonInclude(NON_EMPTY)</code>.</p>
 </div>
 </div>
 </div>
@@ -1743,15 +1764,33 @@ enum Status:
 </div>
 </div>
 <div class="paragraph">
-<p>Deserialization looks up the name using the compiler-generated <code>valueOf</code> method.
-Unknown names cause a deserialization error. Serialization uses the case name
-even if the enum overrides <code>toString</code>.</p>
+<p>Deserialization looks up the name among the enum&#8217;s cases. Unknown names cause a
+deserialization error unless unknown names are read as null
+(<code>micronaut.serde.deserialization.read-unknown-enum-values-as-null</code>), and names
+can be matched ignoring case
+(<code>micronaut.serde.deserialization.accept-case-insensitive-enums</code>). Serialization uses the case name
+even if the enum overrides <code>toString</code>. Map keys of an enum type are written and
+read by case name too.</p>
 </div>
 <div class="paragraph">
-<p>The enum does not need its own <code>@Serdeable</code> annotation. Enums with parameterised
-cases do not have the required <code>valueOf</code> method and are not supported by this
-serializer. Model those values with a suitably configured serializable hierarchy
-or provide a custom serializer.</p>
+<p>The enum does not need its own <code>@Serdeable</code> annotation. An enum that extends
+<code>java.lang.Enum</code> is handled by Micronaut Serialization&#8217;s own enum support
+instead.</p>
+</div>
+<div class="paragraph">
+<p>The cases of an enum with parameterised cases are case classes, not names.
+Annotate each case with <code>@Serdeable</code> and it is written as an object, for example
+<code>{"radius":2.0}</code> for <code>case Circle(radius: Double)</code>; an enum that mixes the two
+kinds writes each case as its kind. Reading such a case back is not yet
+supported, and such a case cannot be a map key, since every instance of it has
+the same name.</p>
+</div>
+<div class="paragraph">
+<p>In an enum that mixes the two kinds, the parameterless cases cannot be read
+back either. The compiler generates no <code>values()</code> for an enum that has a case
+with parameters, so there is nothing to look a name up in: a parameterless
+case is written by its name, as a value or as a map key, but reading that name
+back fails, whether as a value or as a key.</p>
 </div>
 </div>
 </div>
@@ -2152,7 +2191,9 @@ introduce conflicting copies of Micronaut and ASM.</p>
 <h2 id="_runtime_support">Runtime support</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p><code>micronaut-runtime-scala</code> supplies converters for Scala collections and <code>Option</code>.
+<p><code>micronaut-runtime-scala</code> supplies converters for Scala collections, <code>Option</code>,
+Scala 3 enums, <code>scala.math.BigDecimal</code> and <code>BigInt</code>, Scala durations and
+<code>scala.concurrent.Future</code>.
 It also provides serializers and deserializers when Micronaut Serialization is
 present. Include it at runtime when your application uses these features.</p>
 </div>

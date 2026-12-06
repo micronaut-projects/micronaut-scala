@@ -106,8 +106,11 @@ there.</p>
 <p>Declared over any key type, as <code>java.util.Map</code>'s own serializer is: a serializer is
 matched by the type arguments it declares, so one written for <code>Map[String, V]</code> did not
 answer for a member declared <code>Map[Int, V]</code>, and that member fell back to being
-introspected as a bean. A JSON key is a string whatever the map's key is; the key is written
-as its string form, and the deserializer converts it back to the declared key type.</p></div>
+introspected as a bean. A JSON key is a string whatever the map's key is. A string key is
+written as it is, a Scala 3 enum key as its case name -- what the deserializer reads back, where
+<code>toString</code> may be overridden for display -- and any other key as the conversion service
+makes it a string, as serialization does for a <code>java.util.Map</code>. An enum case that
+carries data is refused as a key: its name is its case's, which every instance shares.</p></div>
 </div>
 </section>
 <section class="summary">

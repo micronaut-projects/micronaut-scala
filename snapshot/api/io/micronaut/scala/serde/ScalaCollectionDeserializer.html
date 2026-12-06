@@ -105,10 +105,15 @@ a type variable rather than a fixed type, and a type variable matches any subtyp
 Micronaut Serialization's own enum support uses, and the only alternative to naming every
 collection anyone might declare.</p>
 
-<p>What the elements become is left to the conversion service, so the value produced is a
-<code>List</code>, a <code>Seq</code>, a <code>Set</code> or a <code>Vector</code> according to the declaration
-rather than one shape for all of them. Those converters are already registered for binding
-configuration and injection points; this reuses them.</p></div>
+<p>The decoded elements go straight into a builder from the declared type's companion, so the
+value produced is a <code>List</code>, a <code>Seq</code>, a <code>SortedSet</code> or an <code>ArrayBuffer</code>
+according to the declaration rather than one shape for all of them, and nothing is copied on
+the way. Only a map's keys are converted, from the JSON field name to the declared key type,
+through the conversion service as serialization does for a <code>java.util.Map</code>.</p>
+
+<p>A collection no standard companion builds -- one of the application's own -- is read as a
+<code>java.util.List</code>, or a <code>java.util.Map</code> keyed by the field names, and handed to the
+conversion service, so a converter the application registers to that type produces it.</p></div>
 </div>
 </section>
 <section class="summary">
@@ -177,7 +182,8 @@ configuration and injection points; this reuses them.</p></div>
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="element-name">ScalaCollectionDeserializer</span><wbr><span class="parameters">(io.micronaut.core.convert.ConversionService&nbsp;conversionService)</span></div>
 <dl class="notes">
 <dt>Parameters:</dt>
-<dd><code>conversionService</code> - Converts the decoded elements to the declared collection type</dd>
+<dd><code>conversionService</code> - Converts a map's keys from the field name to the declared key
+                         type, and produces a collection no standard companion builds</dd>
 </dl>
 </div>
 </section>
