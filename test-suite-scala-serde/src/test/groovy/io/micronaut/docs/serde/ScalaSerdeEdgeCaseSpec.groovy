@@ -235,6 +235,25 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
         mapper.writeValueAsString(EdgeFixtures.framed()) == '{"shape":{},"circle":{},"plain":{"radius":3.0}}'
     }
 
+    void "a singleton case of an enum that also has cases with data is written, but not read back"() {
+        expect: 'it is written by name, as a value and as a map key'
+        mapper.writeValueAsString(EdgeFixtures.grove()) == '{"tree":"Leaf"}'
+        mapper.writeValueAsString(EdgeFixtures.treeIndex()) == '{"byTree":{"Leaf":"x"}}'
+
+        when: '''the compiler generates no values() for an enum with a case that carries data, so
+                 the name cannot be looked up'''
+        mapper.readValue('{"tree":"Leaf"}', Grove)
+
+        then:
+        thrown(Exception)
+
+        when: 'nor can a map key'
+        mapper.readValue('{"byTree":{"Leaf":"x"}}', TreeIndex)
+
+        then:
+        thrown(Exception)
+    }
+
     void "an enum name is matched ignoring case when the configuration asks for it"() {
         given:
         def insensitive = ApplicationContext.run(['micronaut.serde.deserialization.accept-case-insensitive-enums': true])

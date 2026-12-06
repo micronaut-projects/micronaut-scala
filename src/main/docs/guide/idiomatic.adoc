@@ -26,9 +26,10 @@ absent. Here, `host` defaults to `localhost`; `server.host` overrides it.
 conversion. Any Scala collection or map type built by a standard companion
 factory can be declared, including concrete ones such as `ArrayBuffer` or
 `TreeSet`, and the value is built as that type. `IntMap`, `LongMap`, ranges,
-views and `StringBuilder` have no such factory, and a `BitSet` is not built from
-configuration because its element values size its storage; none of these can be
-bound unless the application registers a converter that produces it.
+`StringBuilder` and the sequence views such as `SeqView` have no such factory
+(a plain `View` has one), and a `BitSet` is not built from configuration
+because its element values size its storage; none of these can be bound unless
+the application registers a converter that produces it.
 `case`:: Generated equality and `toString` methods help when comparing
 configuration values in tests or inspecting them while debugging.
 

@@ -239,6 +239,17 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
         target << [scala.collection.BitSet, scala.collection.immutable.BitSet, scala.collection.mutable.BitSet]
     }
 
+    void "a View is built by its companion, where a SeqView has none that builds one"() {
+        expect: 'what the guides say about views'
+        def view = conversionService.convert(['1', '2'], Argument.of(scala.collection.View, Argument.of(Integer)))
+        view.get() instanceof scala.collection.View
+        CollectionConverters.asJava(view.get().toList()) == [1, 2]
+
+        and:
+        ScalaCollectionFactory.forType(scala.collection.SeqView) == null
+        !conversionService.convert(['1'], scala.collection.SeqView).isPresent()
+    }
+
     void "every collection with a standard companion factory can be built, and the rest are known"() {
         given: '''every class in the Scala library that is a collection and has a companion object.
                   Those listed here have no standard factory to build them from elements: the

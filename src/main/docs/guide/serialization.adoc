@@ -78,10 +78,11 @@ sorted collections use the elements' natural ordering.
 
 Deserialization builds the value with the declared type's companion object. A
 collection type whose companion is not a standard Scala collection factory
-(`IntMap`, `LongMap`, ranges, views, `StringBuilder`, or one of the
-application's own) is read as a `java.util.List`, or a `java.util.Map` for a
-map, and converted with the conversion service, so it needs a converter that
-produces that type. A `BitSet` is not built from a document by this support,
+(`IntMap`, `LongMap`, ranges, `StringBuilder`, the sequence views such as
+`SeqView`, or one of the application's own) is read as a `java.util.List`, or a
+`java.util.Map` for a map, and converted with the conversion service, so it
+needs a converter that produces that type. A plain `View` has a standard
+factory and is read without one. A `BitSet` is not built from a document by this support,
 because its element values size its storage.
 
 `null` elements and map values are written and read as JSON `null`. Empty
@@ -111,6 +112,12 @@ Annotate each case with `@Serdeable` and it is written as an object, for example
 kinds writes each case as its kind. Reading such a case back is not yet
 supported, and such a case cannot be a map key, since every instance of it has
 the same name.
+
+In an enum that mixes the two kinds, the parameterless cases cannot be read
+back either. The compiler generates no `values()` for an enum that has a case
+with parameters, so there is nothing to look a name up in: a parameterless
+case is written by its name, as a value or as a map key, but reading that name
+back fails, whether as a value or as a key.
 
 == Other serialization features
 

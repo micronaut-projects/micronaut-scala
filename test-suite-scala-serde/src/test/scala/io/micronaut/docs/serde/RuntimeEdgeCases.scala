@@ -96,6 +96,13 @@ enum Tree:
 @Serdeable
 case class Forest(trees: List[Tree])
 
+/** One case of that enum, and a map keyed by it. */
+@Serdeable
+case class Grove(tree: Tree)
+
+@Serdeable
+case class TreeIndex(byTree: Map[Tree, String])
+
 /** Properties that ask for a property of their value to be left out: one declared as the enum,
   * whose value is a case that carries data, one declared as that case, and one that asks for
   * nothing.
@@ -160,6 +167,10 @@ object EdgeFixtures:
   def orbit: Orbit = Orbit(Planet.Earth)
 
   def forest: Forest = Forest(List(Tree.Leaf, Tree.Node(1)))
+
+  def grove: Grove = Grove(Tree.Leaf)
+
+  def treeIndex: TreeIndex = TreeIndex(Map(Tree.Leaf -> "x"))
 
   def framed: Framed = Framed(Shape.Circle(1.0), Shape.Circle(2.0), Shape.Circle(3.0))
 
