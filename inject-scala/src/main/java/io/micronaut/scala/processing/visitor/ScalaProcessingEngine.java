@@ -51,21 +51,17 @@ import io.micronaut.inject.writer.ByteCodeWriterUtils;
 import io.micronaut.sourcegen.model.ObjectDef;
 import org.jspecify.annotations.Nullable;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.URL;
 import java.net.URLConnection;
-import java.nio.charset.StandardCharsets;
 import java.security.CodeSource;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.IdentityHashMap;
@@ -74,6 +70,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ServiceConfigurationError;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
@@ -513,9 +510,12 @@ public final class ScalaProcessingEngine {
     }
 
     /**
-     * The provider names the {@code META-INF/services} files of a classloader list for
-     * {@code BeanElementVisitor}, read as {@link java.util.ServiceLoader} reads them, without
-     * loading anything.
+     * The {@code BeanElementVisitor} provider names of a classloader, found as core finds the
+     * ones it loads: {@link SoftServiceLoader} reads {@code META-INF/services} files and the
+     * entries under {@code META-INF/micronaut/<service>/}, and reads a jar afresh rather than
+     * through the JDK's cache of opened jars, which answers for a jar replaced at the same path
+     * with what it read before. Iterating its definitions resolves each class without
+     * initialising it, and constructs nothing.
      *
      * @param loader The classloader
      * @return The provider class names
@@ -523,19 +523,10 @@ public final class ScalaProcessingEngine {
     private static Set<String> providerNames(ClassLoader loader) {
         Set<String> names = new LinkedHashSet<>();
         try {
-            Enumeration<URL> files = loader.getResources("META-INF/services/" + BeanElementVisitor.class.getName());
-            while (files.hasMoreElements()) {
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(files.nextElement().openStream(), StandardCharsets.UTF_8))) {
-                    for (String line = reader.readLine(); line != null; line = reader.readLine()) {
-                        int comment = line.indexOf('#');
-                        String name = (comment < 0 ? line : line.substring(0, comment)).trim();
-                        if (!name.isEmpty()) {
-                            names.add(name);
-                        }
-                    }
-                }
+            for (ServiceDefinition<BeanElementVisitor> definition : SoftServiceLoader.load(BeanElementVisitor.class, loader).disableFork()) {
+                names.add(definition.getName());
             }
-        } catch (IOException e) {
+        } catch (ServiceConfigurationError e) {
             // Nothing that can be read is reported.
         }
         return names;

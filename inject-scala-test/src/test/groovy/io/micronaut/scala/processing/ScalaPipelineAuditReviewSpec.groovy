@@ -56,11 +56,11 @@ public class RecordingBeanElementVisitor implements BeanElementVisitor<jakarta.i
 }
 '''
 
-    void "a bean element visitor core did not load for this compilation is reported, not silently skipped"() {
+    void "a bean element visitor core did not load for this compilation is reported, not silently skipped"(String registration) {
         given: '''core's list of bean element visitors already read, as by an earlier compilation in
                   this JVM: it is a static final list, read once for every compilation to come'''
         assert BeanElementVisitor.VISITORS != null
-        def visitorDirectory = compileJavaVisitor()
+        def visitorDirectory = compileJavaVisitor('reviewvisitor.RecordingBeanElementVisitor', RECORDING_VISITOR, registration)
         System.clearProperty('review.visitor.visited')
 
         when: 'a compilation has a bean element visitor of its own on its classpath'
@@ -77,6 +77,30 @@ class Bean
 
         cleanup:
         System.clearProperty('review.visitor.visited')
+
+        where: '''registered either way core's SoftServiceLoader finds providers: a META-INF/services
+                  file, or an entry under META-INF/micronaut/<service>/'''
+        registration << ['services', 'micronaut']
+    }
+
+    void 'a visitor jar replaced at the same path is read again by the next compilation'() {
+        given: 'a compilation with a visitor jar'
+        def jar = visitorJar(['reviewreplace.FirstVisitor'])
+        def bean = ScalaCompiler.SourceFile.scala('reviewreplace.Bean', '''
+package reviewreplace
+
+@jakarta.inject.Singleton
+class Bean
+''')
+        def before = ScalaCompiler.compile([bean], [], [jar], { ClassElement element -> } as Consumer<ClassElement>).warnings()
+        assert before.any { it.contains('reviewreplace.FirstVisitor') }
+
+        when: 'the jar is replaced at the same path by one that registers a second visitor, and the next compilation runs'
+        Files.move(visitorJar(['reviewreplace.FirstVisitor', 'reviewreplace.SecondVisitor']), jar, StandardCopyOption.REPLACE_EXISTING)
+        def after = ScalaCompiler.compile([bean], [], [jar], { ClassElement element -> } as Consumer<ClassElement>).warnings()
+
+        then: 'it reads the jar as it is now, not the descriptor an earlier read left cached'
+        after.any { it.contains('reviewreplace.SecondVisitor') }
     }
 
     void 'a bean element visitor upgraded on the classpath is reported, though core keeps a provider of the same name'() {
@@ -513,7 +537,38 @@ object Outer:
         jar
     }
 
-    private static Path compileJavaVisitor(String className = 'reviewvisitor.RecordingBeanElementVisitor', String source = RECORDING_VISITOR) {
+    /** A jar of bean element visitors that do nothing, each registered in META-INF/services. */
+    private static Path visitorJar(List<String> classNames) {
+        def work = Files.createTempDirectory('review-visitors')
+        def classes = Files.createDirectories(work.resolve('classes'))
+        def sources = classNames.collect { className ->
+            int dot = className.lastIndexOf('.')
+            def sourceFile = work.resolve('src/' + className.replace('.', '/') + '.java')
+            Files.createDirectories(sourceFile.parent)
+            Files.writeString(sourceFile, """
+package ${className.substring(0, dot)};
+
+public class ${className.substring(dot + 1)} implements io.micronaut.inject.visitor.BeanElementVisitor<jakarta.inject.Singleton> {
+    @Override
+    public io.micronaut.inject.ast.beans.BeanElement visitBeanElement(io.micronaut.inject.ast.beans.BeanElement beanElement,
+                                                                      io.micronaut.inject.visitor.VisitorContext visitorContext) {
+        return beanElement;
+    }
+}
+""")
+            sourceFile.toString()
+        }
+        int result = ToolProvider.systemJavaCompiler.run(null, null, null,
+            (['-classpath', System.getProperty('java.class.path'), '-d', classes.toString()] + sources) as String[])
+        assert result == 0
+        def services = classes.resolve('META-INF/services/io.micronaut.inject.visitor.BeanElementVisitor')
+        Files.createDirectories(services.parent)
+        Files.writeString(services, classNames.join('\n') + '\n')
+        jarOf(classes)
+    }
+
+    private static Path compileJavaVisitor(String className = 'reviewvisitor.RecordingBeanElementVisitor', String source = RECORDING_VISITOR,
+                                           String registration = 'services') {
         def work = Files.createTempDirectory('review-visitor')
         def sourceFile = work.resolve('src/' + className.replace('.', '/') + '.java')
         Files.createDirectories(sourceFile.parent)
@@ -522,9 +577,16 @@ object Outer:
         int result = ToolProvider.systemJavaCompiler.run(null, null, null,
             '-classpath', System.getProperty('java.class.path'), '-d', classes.toString(), sourceFile.toString())
         assert result == 0
-        def services = classes.resolve('META-INF/services/io.micronaut.inject.visitor.BeanElementVisitor')
-        Files.createDirectories(services.parent)
-        Files.writeString(services, className + '\n')
+        if (registration == 'services') {
+            def services = classes.resolve('META-INF/services/io.micronaut.inject.visitor.BeanElementVisitor')
+            Files.createDirectories(services.parent)
+            Files.writeString(services, className + '\n')
+        } else {
+            // Core's own registration: an entry named for the provider under its service's directory.
+            def entry = classes.resolve('META-INF/micronaut/io.micronaut.inject.visitor.BeanElementVisitor/' + className)
+            Files.createDirectories(entry.parent)
+            Files.writeString(entry, '')
+        }
         classes
     }
 
