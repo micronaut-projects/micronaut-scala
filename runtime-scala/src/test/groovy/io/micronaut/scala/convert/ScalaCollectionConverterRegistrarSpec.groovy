@@ -525,16 +525,26 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
         source << [java.time.Duration.ofDays(Long.MAX_VALUE.intdiv(86400)), '200000d', '200000 days']
     }
 
-    void "a sorted target given a null element declines rather than throwing"() {
-        given: 'a null has no natural order, so the sorted builder throws when it is added'
-        def context = ConversionContext.of(Argument.of(scala.collection.immutable.TreeSet, Argument.of(String)))
+    @Unroll
+    void "a #target.simpleName given the null elements #source declines rather than throwing"() {
+        given: '''a null has no natural order. Scala's sorted builders add a first element without
+                  comparing it, so a null that is the only element has to be refused as well'''
+        def context = ConversionContext.of(Argument.of(target, Argument.of(String)))
 
         when:
-        def converted = conversionService.convert(['b', null], scala.collection.immutable.TreeSet, context)
+        def converted = conversionService.convert(source, target, context)
 
         then:
         !converted.isPresent()
         context.lastError.isPresent()
+
+        where:
+        target                                       | source
+        scala.collection.immutable.TreeSet           | ['b', null]
+        scala.collection.immutable.TreeSet           | [null]
+        scala.collection.immutable.SortedSet         | [null]
+        scala.collection.mutable.TreeSet             | [null]
+        scala.collection.mutable.PriorityQueue       | [null]
     }
 
     void "a scala.concurrent.Future converts to a CompletionStage and back"() {
@@ -646,16 +656,26 @@ class ScalaCollectionConverterRegistrarSpec extends Specification {
         !conversionService.convert([a: '1'], scala.collection.immutable.AbstractMap).isPresent()
     }
 
-    void "a null key is declined by a sorted Scala map"() {
-        given:
+    @Unroll
+    void "a null key is declined by a sorted Scala map: #target.name, #size entries"() {
+        given: 'the null key alone, which the builder adds without comparing it, or with another'
         def source = new LinkedHashMap()
         source.put(null, '1')
-        source.put('b', '2')
-        def context = ConversionContext.of(Argument.of(scala.collection.immutable.TreeMap))
+        if (size > 1) {
+            source.put('b', '2')
+        }
+        def context = ConversionContext.of(Argument.of(target))
 
         expect:
-        !conversionService.convert(source, scala.collection.immutable.TreeMap, context).isPresent()
+        !conversionService.convert(source, target, context).isPresent()
         context.lastError.isPresent()
+
+        where:
+        target                                 | size
+        scala.collection.immutable.TreeMap     | 2
+        scala.collection.immutable.TreeMap     | 1
+        scala.collection.immutable.SortedMap   | 1
+        scala.collection.mutable.TreeMap       | 1
     }
 
     void "a Scala collection whose elements cannot be converted to the Java element type is declined"() {

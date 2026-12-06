@@ -185,13 +185,20 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
         causes(e).any { it instanceof SerdeException && it.message.contains('Circle') }
     }
 
-    void "an element a sorted collection rejects says where it was"() {
-        when: 'a null has no natural order, so the sorted builder throws when it is added'
-        mapper.readValue('{"buffer":[],"listBuffer":[],"sorted":["b",null],"ordered":{},"nested":[]}', Concrete)
+    @Unroll
+    void "an element a sorted collection rejects says where it was: #sorted"() {
+        when: '''a null has no natural order. Scala's sorted builders add a first element without
+                 comparing it, so a null that is the only element has to be refused as well'''
+        mapper.readValue('{"buffer":[],"listBuffer":[],"sorted":' + sorted + ',"ordered":{},"nested":[]}', Concrete)
 
         then:
         def e = thrown(Exception)
-        causes(e).any { it instanceof SerdeException && it.pathAsString.contains('[1]') }
+        causes(e).any { it instanceof SerdeException && it.pathAsString.contains(index) }
+
+        where:
+        sorted       | index
+        '["b",null]' | '[1]'
+        '[null]'     | '[0]'
     }
 
     void "enum cases are written by name, or as objects when they carry data, case by case"() {

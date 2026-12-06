@@ -17,6 +17,7 @@ package io.micronaut.scala.convert;
 
 import io.micronaut.core.annotation.Internal;
 import org.jspecify.annotations.Nullable;
+import scala.Tuple2;
 import scala.collection.EvidenceIterableFactory;
 import scala.collection.IterableFactory;
 import scala.collection.MapFactory;
@@ -132,13 +133,8 @@ public final class ScalaCollectionFactory {
 
     @SuppressWarnings("unchecked")
     private static Ordering<Object> naturalOrdering() {
-        Comparator<Object> natural = (left, right) -> {
-            if (left == null || right == null) {
-                // Said here rather than left to a NullPointerException from compareTo.
-                throw new IllegalArgumentException("A sorted collection cannot hold null");
-            }
-            return ((Comparable<Object>) left).compareTo(right);
-        };
+        // Never given a null: NaturallySortedBuilder refuses one before it gets here.
+        Comparator<Object> natural = (left, right) -> ((Comparable<Object>) left).compareTo(right);
         return scala.math.Ordering$.MODULE$.comparatorToOrdering(natural);
     }
 
@@ -175,7 +171,8 @@ public final class ScalaCollectionFactory {
             return new ScalaCollectionFactory(false, () -> factory.newBuilder());
         }
         if (companion instanceof SortedIterableFactory factory) {
-            return new ScalaCollectionFactory(false, () -> factory.newBuilder(NATURAL_ORDERING));
+            return new ScalaCollectionFactory(false,
+                () -> new NaturallySortedBuilder(factory.newBuilder(NATURAL_ORDERING), false));
         }
         if (companion instanceof EvidenceIterableFactory factory) {
             return new ScalaCollectionFactory(false, () -> factory.newBuilder(ClassTag$.MODULE$.AnyRef()));
@@ -184,7 +181,8 @@ public final class ScalaCollectionFactory {
             return new ScalaCollectionFactory(true, () -> factory.newBuilder());
         }
         if (companion instanceof SortedMapFactory factory) {
-            return new ScalaCollectionFactory(true, () -> factory.newBuilder(NATURAL_ORDERING));
+            return new ScalaCollectionFactory(true,
+                () -> new NaturallySortedBuilder(factory.newBuilder(NATURAL_ORDERING), true));
         }
         return null;
     }
@@ -280,5 +278,47 @@ public final class ScalaCollectionFactory {
         companions.put(scala.collection.mutable.ListMap.class, scala.collection.mutable.ListMap$.MODULE$);
         companions.put(scala.collection.mutable.OpenHashMap.class, scala.collection.mutable.OpenHashMap$.MODULE$);
         return companions;
+    }
+
+    /**
+     * The builder for a collection kept in the natural order of its elements, or of its keys for
+     * a map, which refuses a null one itself. The ordering alone would not: Scala's sorted
+     * builders add the first element without comparing it to anything, so a null that is the
+     * only one would be built into the collection.
+     */
+    private static final class NaturallySortedBuilder implements Builder<Object, Object> {
+
+        private final Builder<Object, Object> builder;
+        private final boolean map;
+
+        NaturallySortedBuilder(Builder<Object, Object> builder, boolean map) {
+            this.builder = builder;
+            this.map = map;
+        }
+
+        @Override
+        public NaturallySortedBuilder addOne(@Nullable Object element) {
+            Object ordered = map && element instanceof Tuple2<?, ?> entry ? entry._1() : element;
+            if (ordered == null) {
+                throw new IllegalArgumentException("A sorted collection cannot hold null");
+            }
+            builder.addOne(element);
+            return this;
+        }
+
+        @Override
+        public void clear() {
+            builder.clear();
+        }
+
+        @Override
+        public Object result() {
+            return builder.result();
+        }
+
+        @Override
+        public void sizeHint(int size) {
+            builder.sizeHint(size);
+        }
     }
 }
