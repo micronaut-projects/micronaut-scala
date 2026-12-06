@@ -43,4 +43,9 @@ dependencies {
     // it micronaut-inject.
     compileOnly(libs.micronaut.inject)
     annotationProcessor(libs.micronaut.inject.java)
+
+    // The converter tests run against a full conversion service: micronaut-context registers
+    // the java.time converters the Scala duration converters build on.
+    testImplementation(libs.micronaut.context)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

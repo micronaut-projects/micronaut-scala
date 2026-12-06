@@ -23,7 +23,13 @@ Default parameter values:: The constructor default is used when the property is
 absent. Here, `host` defaults to `localhost`; `server.host` overrides it.
 `Option[String]`:: An optional property binds to `None` when absent.
 `List[String]`:: A list-valued property binds to a Scala list, with element
-conversion. Scala `Seq`, `Set` and `Map` are also supported.
+conversion. Any Scala collection or map type built by a standard companion
+factory can be declared, including concrete ones such as `ArrayBuffer` or
+`TreeSet`, and the value is built as that type. `IntMap`, `LongMap`, ranges,
+`StringBuilder` and the sequence views such as `SeqView` have no such factory
+(a plain `View` has one), and a `BitSet` is not built from configuration
+because its element values size its storage; none of these can be bound unless
+the application registers a converter that produces it.
 `case`:: Generated equality and `toString` methods help when comparing
 configuration values in tests or inspecting them while debugging.
 
@@ -46,15 +52,20 @@ collection to receive them all.
 
 === Enums in configuration
 
-For an enum bound from a configuration string, extend `java.lang.Enum`:
+An enum whose cases take no parameters binds from a configuration string by
+case name. With `micronaut-runtime-scala` on the classpath this works for a
+plain Scala enum; an enum that extends `java.lang.Enum` uses Micronaut's Java
+enum converter and works without it:
 
 snippet::io.micronaut.docs.idiomatic.Mode[source=main,language=scala,tags=enum]
 
-Configuration binding uses Micronaut's Java enum converter. A plain Scala enum
-does not extend `java.lang.Enum`, so this conversion fails. The example above
-supports both a configured value and the constructor default when no value is
-set. JSON serialization has separate support for plain Scala enums; see
-<<serialization, Serialization>>.
+The example above supports both a configured value and the constructor default
+when no value is set. For JSON, see <<serialization, Serialization>>.
+
+`micronaut-runtime-scala` also binds `scala.math.BigDecimal`, `scala.math.BigInt`
+and `scala.concurrent.duration.FiniteDuration` (written as for a
+`java.time.Duration`, such as `10s` or `PT1M`), and converts between
+`scala.concurrent.Future` and `java.util.concurrent.CompletionStage`.
 
 == Use traits for replaceable dependencies
 

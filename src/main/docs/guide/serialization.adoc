@@ -72,13 +72,21 @@ declared type arguments. For example, `List[Line]` uses the `Line` deserializer
 for each element, and `Map[Int, String]` converts JSON property names to integers.
 
 The result matches the declared collection type: `Vector[Int]` produces a
-`Vector`, while `Seq[String]` produces a compatible sequence. Supported mutable
-collection interfaces include `mutable.Seq`, `mutable.Set`, `mutable.Buffer`,
-`mutable.IndexedSeq` and `mutable.Map`.
+`Vector`, while `Seq[String]` produces a compatible sequence. Concrete types such
+as `ListBuffer`, `TreeSet` or `mutable.LinkedHashMap` are built as themselves;
+sorted collections use the elements' natural ordering.
 
-Deserialization uses the collection converters registered by
-`micronaut-runtime-scala`. A custom collection type needs a converter that can
-produce that type.
+Deserialization builds the value with the declared type's companion object. A
+collection type whose companion is not a standard Scala collection factory
+(`IntMap`, `LongMap`, ranges, `StringBuilder`, the sequence views such as
+`SeqView`, or one of the application's own) is read as a `java.util.List`, or a
+`java.util.Map` for a map, and converted with the conversion service, so it
+needs a converter that produces that type. A plain `View` has a standard
+factory and is read without one. A `BitSet` is not built from a document by this support,
+because its element values size its storage.
+
+`null` elements and map values are written and read as JSON `null`. Empty
+collections and maps count as empty for `@JsonInclude(NON_EMPTY)`.
 
 == Scala 3 enums
 
@@ -86,14 +94,30 @@ An enum with parameterless cases writes as its case name:
 
 snippet::io.micronaut.docs.serde.Status[project=test-suite-scala-serde,source=main,language=scala,tags=enum]
 
-Deserialization looks up the name using the compiler-generated `valueOf` method.
-Unknown names cause a deserialization error. Serialization uses the case name
-even if the enum overrides `toString`.
+Deserialization looks up the name among the enum's cases. Unknown names cause a
+deserialization error unless unknown names are read as null
+(`micronaut.serde.deserialization.read-unknown-enum-values-as-null`), and names
+can be matched ignoring case
+(`micronaut.serde.deserialization.accept-case-insensitive-enums`). Serialization uses the case name
+even if the enum overrides `toString`. Map keys of an enum type are written and
+read by case name too.
 
-The enum does not need its own `@Serdeable` annotation. Enums with parameterised
-cases do not have the required `valueOf` method and are not supported by this
-serializer. Model those values with a suitably configured serializable hierarchy
-or provide a custom serializer.
+The enum does not need its own `@Serdeable` annotation. An enum that extends
+`java.lang.Enum` is handled by Micronaut Serialization's own enum support
+instead.
+
+The cases of an enum with parameterised cases are case classes, not names.
+Annotate each case with `@Serdeable` and it is written as an object, for example
+`{"radius":2.0}` for `case Circle(radius: Double)`; an enum that mixes the two
+kinds writes each case as its kind. Reading such a case back is not yet
+supported, and such a case cannot be a map key, since every instance of it has
+the same name.
+
+In an enum that mixes the two kinds, the parameterless cases cannot be read
+back either. The compiler generates no `values()` for an enum that has a case
+with parameters, so there is nothing to look a name up in: a parameterless
+case is written by its name, as a value or as a map key, but reading that name
+back fails, whether as a value or as a key.
 
 == Other serialization features
 

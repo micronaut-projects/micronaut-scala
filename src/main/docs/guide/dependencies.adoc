@@ -30,7 +30,9 @@ introduce conflicting copies of Micronaut and ASM.
 
 == Runtime support
 
-`micronaut-runtime-scala` supplies converters for Scala collections and `Option`.
+`micronaut-runtime-scala` supplies converters for Scala collections, `Option`,
+Scala 3 enums, `scala.math.BigDecimal` and `BigInt`, Scala durations and
+`scala.concurrent.Future`.
 It also provides serializers and deserializers when Micronaut Serialization is
 present. Include it at runtime when your application uses these features.
 

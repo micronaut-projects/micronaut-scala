@@ -15,16 +15,19 @@
  */
 package io.micronaut.scala.serde;
 
+import io.micronaut.context.annotation.BootstrapContextCompatible;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.type.Argument;
 import io.micronaut.serde.Encoder;
 import io.micronaut.serde.Serializer;
 import io.micronaut.serde.exceptions.SerdeException;
+import io.micronaut.serde.exceptions.path.ReferencePath;
 import io.micronaut.serde.util.CustomizableSerializer;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 import scala.collection.Iterable;
-import scala.jdk.javaapi.CollectionConverters;
 
+import java.io.IOException;
 
 /**
  * Serialization for the Scala collections, which are a JSON array like any other.
@@ -41,6 +44,7 @@ import scala.jdk.javaapi.CollectionConverters;
  * @param <T> The element type
  */
 @Singleton
+@BootstrapContextCompatible
 @Requires(classes = Serializer.class)
 public final class ScalaIterableSerde<T> implements CustomizableSerializer<Iterable<T>> {
 
@@ -50,15 +54,41 @@ public final class ScalaIterableSerde<T> implements CustomizableSerializer<Itera
         Argument<Object> elementType = elementType(type);
         Serializer<Object> elementSerializer = context.findSerializer(elementType)
             .createSpecific(context, elementType);
-        return (encoder, encoderContext, iterableType, value) -> {
-            Encoder array = encoder.encodeArray(iterableType);
-            if (value != null) {
-                java.util.Iterator<T> elements = CollectionConverters.asJava(value.iterator());
-                while (elements.hasNext()) {
-                    elementSerializer.serialize(array, encoderContext, elementType, elements.next());
+        return new Serializer<>() {
+
+            @Override
+            public void serialize(Encoder encoder, EncoderContext encoderContext,
+                                  Argument<? extends Iterable<T>> iterableType, Iterable<T> value)
+                throws IOException {
+                // Never asked to write a null: serialization writes an absent collection itself.
+                Encoder array = encoder.encodeArray(iterableType);
+                int index = 0;
+                scala.collection.Iterator<T> elements = value.iterator();
+                try {
+                    while (elements.hasNext()) {
+                        T element = elements.next();
+                        if (element == null) {
+                            // A Scala collection may hold a null, and an element serializer is
+                            // not asked to write one -- serialization's own collections do this.
+                            array.encodeNull();
+                        } else {
+                            elementSerializer.serialize(array, encoderContext, elementType, element);
+                        }
+                        index++;
+                    }
+                } catch (SerdeException e) {
+                    e.getPath().add(ReferencePath.ofCollection(value.getClass(), iterableType, index));
+                    throw e;
                 }
+                array.finishStructure();
             }
-            array.finishStructure();
+
+            @Override
+            public boolean isEmpty(EncoderContext encoderContext, @Nullable Iterable<T> value) {
+                // Without this only null counted as empty, so a member asking for empty values to
+                // be left out still wrote [].
+                return value == null || value.isEmpty();
+            }
         };
     }
 

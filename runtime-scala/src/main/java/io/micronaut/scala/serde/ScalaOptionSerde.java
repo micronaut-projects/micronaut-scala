@@ -15,6 +15,7 @@
  */
 package io.micronaut.scala.serde;
 
+import io.micronaut.context.annotation.BootstrapContextCompatible;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.type.Argument;
 import io.micronaut.serde.Decoder;
@@ -45,6 +46,7 @@ import java.io.IOException;
  * @param <T> The value type
  */
 @Singleton
+@BootstrapContextCompatible
 @Requires(classes = Serializer.class)
 public final class ScalaOptionSerde<T> implements
     CustomizableSerializer<Option<T>>,
@@ -60,7 +62,10 @@ public final class ScalaOptionSerde<T> implements
             @Override
             public void serialize(Encoder encoder, EncoderContext encoderContext,
                                   Argument<? extends Option<T>> optionType, Option<T> value) throws IOException {
-                if (value == null || value.isEmpty()) {
+                // Serde writes a null Option itself and never hands one to a serializer.
+                if (value.isEmpty() || value.get() == null) {
+                    // Some(null) is a value Scala allows; the content serializer is not asked to
+                    // write a null, so it is written here.
                     encoder.encodeNull();
                     return;
                 }
