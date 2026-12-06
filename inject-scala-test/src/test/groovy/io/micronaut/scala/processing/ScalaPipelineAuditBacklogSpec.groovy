@@ -432,6 +432,16 @@ trait Greeting:
 
 @Controller("/inherited")
 object InheritedController extends Greeting
+
+trait Api:
+  @Get("/hello")
+  def hello(): String
+
+@Controller("/implemented")
+object ImplementedController extends Api:
+  def hello(): String = "hello from the implementation"
+
+  def helper(): String = "not a route"
 ''')], [])
         def loader = new URLClassLoader([output.toUri().toURL()] as URL[], getClass().classLoader)
         def context = ApplicationContext.builder().classLoader(loader).environments('test').properties(['micronaut.server.port': -1]).start()
@@ -442,6 +452,7 @@ object InheritedController extends Greeting
         def classBody = client.toBlocking().retrieve(HttpRequest.GET('/class/hello'), String)
         def objectBody = client.toBlocking().retrieve(HttpRequest.GET('/object/hello'), String)
         def inheritedBody = client.toBlocking().retrieve(HttpRequest.GET('/inherited/hello'), String)
+        def implementedBody = client.toBlocking().retrieve(HttpRequest.GET('/implemented/hello'), String)
 
         then: 'an object is routed as a class is'
         classBody == 'hello from the class'
@@ -459,6 +470,13 @@ object InheritedController extends Greeting
         def definition = context.getBeanDefinition(objectClass)
         definition.findMethod('hello').isPresent()
         !definition.findMethod('helper').isPresent()
+
+        and: '''a route the object implements from an abstract method of a trait, without repeating
+                 @Get, is one too, and its helper still is not'''
+        implementedBody == 'hello from the implementation'
+        def implementedDefinition = context.getBeanDefinition(loader.loadClass('objectroutes.ImplementedController$'))
+        implementedDefinition.findMethod('hello').isPresent()
+        !implementedDefinition.findMethod('helper').isPresent()
 
         cleanup:
         client?.close()

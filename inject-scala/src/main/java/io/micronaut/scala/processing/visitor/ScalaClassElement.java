@@ -870,11 +870,13 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         return elements.stream()
             .filter(element -> matches(result, element))
             .filter(element -> !onlyExecutable
-                || !(element instanceof MethodElement)
+                || !(element instanceof MethodElement method)
                 || element instanceof ConstructorElement
-                // Declared: a method's metadata reads through to its type's, and this type's
-                // carries the producing field's @Executable.
-                || element.hasDeclaredStereotype(Executable.class))
+                // The method's own metadata: its full metadata reads through to its type's, and
+                // this type's carries the producing field's @Executable. Not only what it
+                // declares either: an override without @Get serves the @Get of the trait method
+                // it implements, as a class's does.
+                || method.getMethodAnnotationMetadata().hasStereotype(Executable.class))
             .map(elementType::cast)
             .toList();
     }
