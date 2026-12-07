@@ -30,7 +30,8 @@ track generated bean definitions; see <<limitations, Limitations>>.
 |The name of the module being compiled.
 
 |`micronaut.processing.project.dir`
-|The project directory passed to processing code.
+|The project directory returned by `VisitorContext.getProjectDir()`. When omitted,
+it falls back to the parent of the enclosing `build` or `target` directory.
 
 |`micronaut.processing.annotations`
 |Comma-separated package prefixes for processors that support annotation filtering.
