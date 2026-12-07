@@ -26,6 +26,8 @@ import java.util.Set;
 
 abstract class AbstractScalaMemberElement extends AbstractScalaElement implements MemberElement {
 
+    static final String NULL_UNMARKED = "org.jspecify.annotations.NullUnmarked";
+
     private final ScalaClassElement declaringType;
 
     AbstractScalaMemberElement(
@@ -73,12 +75,21 @@ abstract class AbstractScalaMemberElement extends AbstractScalaElement implement
      * @return true when this member, or the type declaring it, is null-marked
      */
     protected boolean hasNullMarked() {
-        return hasStereotype(NullMarked.class) || getOwningType().hasStereotype(NullMarked.class);
+        if (hasDeclaredAnnotation(NULL_UNMARKED)) {
+            return false;
+        }
+        if (hasStereotype(NullMarked.class)) {
+            return true;
+        }
+        if (getOwningType() instanceof ScalaClassElement scalaOwner) {
+            return scalaOwner.hasNullMarked();
+        }
+        return getOwningType().hasStereotype(NullMarked.class) && !getOwningType().hasAnnotation(NULL_UNMARKED);
     }
 
     @Override
     public boolean isNonNull() {
-        return MemberElement.super.isNonNull() || hasNullMarked() && !isNullable();
+        return MemberElement.super.isNonNull() || (hasNullMarked() && !isNullable());
     }
 
     private record MemberElementKey(ClassElement declaringType, String name) {

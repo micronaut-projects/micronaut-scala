@@ -49,12 +49,12 @@ public final class ScalaElementAnnotationMetadataFactory implements ElementAnnot
 
     @Override
     public ElementAnnotationMetadata buildTypeAnnotations(ClassElement element) {
-        return buildMutable(AnnotationMetadata.EMPTY_METADATA);
+        return buildMutable(element.getTypeAnnotationMetadata().getAnnotationMetadata());
     }
 
     @Override
     public ElementAnnotationMetadata buildGenericTypeAnnotations(GenericElement element) {
-        return buildMutable(AnnotationMetadata.EMPTY_METADATA);
+        return buildMutable(element.getGenericTypeAnnotationMetadata().getAnnotationMetadata());
     }
 
     @Override

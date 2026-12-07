@@ -26,6 +26,7 @@ import dotty.tools.dotc.util.SrcPos
 import dotty.tools.io.JarArchive
 import io.micronaut.inject.processing.ProcessingException
 import io.micronaut.scala.processing.visitor.ScalaClassData
+import io.micronaut.scala.processing.visitor.ScalaPackageData
 import io.micronaut.scala.processing.visitor.ScalaProcessingEngine
 
 import java.io.File
@@ -111,6 +112,14 @@ private final class ProcessingState(options: JMap[String, String]):
       case exception: ProcessingException =>
         reportProcessingException(exception)
 
+  def addPackages(packages: List[ScalaPackageData])(using ctx: Context): Unit =
+    if packages.nonEmpty && usableOutput then
+      try
+        engineInstance.addPackages(packages.asJava)
+      catch
+        case exception: ProcessingException =>
+          reportProcessingException(exception)
+
   def addDocumentation(comments: JMap[Object, String])(using ctx: Context): Unit =
     if !comments.isEmpty && usableOutput then
       try
@@ -188,6 +197,7 @@ private final class ProcessingState(options: JMap[String, String]):
         options,
         name => ScalaModelExtractor.resolveAnnotationType(name)(using cachingContext),
         name => ScalaModelExtractor.resolveClasspathClass(name)(using cachingContext),
+        (name, bytes) => ScalaModelExtractor.resolvePackageFromClassFile(name, bytes)(using cachingContext),
         (message, element) => reportAt(sourcePosition(element))(report.inform(message, _)),
         (message, element) => reportAt(sourcePosition(element))(report.warning(message, _)),
         (message, element) => reportAt(sourcePosition(element))(report.error(message, _))
@@ -281,9 +291,12 @@ private final class TypeVisitorPhase(state: ProcessingState) extends PluginPhase
   private var annotationDefaults: Map[String, Map[String, Object]] = Map.empty
 
   override def run(using Context): Unit =
-    val classes = ScalaModelExtractor.collect(summon[Context].compilationUnit, annotationDefaults)(using state.cachingContext)
+    val caching = state.cachingContext
+    val classes = ScalaModelExtractor.collect(summon[Context].compilationUnit, annotationDefaults)(using caching)
+    val packages = ScalaModelExtractor.collectPackages(summon[Context].compilationUnit, annotationDefaults)(using caching)
     state.addClasses(classes)
-    state.addDocumentation(ScalaModelExtractor.documentation(classes))
+    state.addPackages(packages)
+    state.addDocumentation(ScalaModelExtractor.documentation(classes, packages))
 
   // `Phase.runOn` invokes `run` only for units that pass `ctx.run.enterUnit(unit)`, and a
   // unit that suspends on a macro is dropped from the list entirely, so counting `run`
