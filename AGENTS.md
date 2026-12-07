@@ -11,10 +11,12 @@ Sources and published artifacts are deliberately separated. The compiler
 projects own the published, fully-crossed Maven coordinates; the two source
 projects apply only the `base` plugin and publish nothing.
 
-- `inject-scala/` — the plugin implementation. `src/main/scala` holds the dotty
-  driver and model extractor (`MicronautScalaCompilerPlugin.scala`);
-  `src/main/java` holds the Micronaut Element API adapter and annotation
-  pipeline under `io.micronaut.scala.processing.visitor`.
+- `inject-scala/` — the plugin implementation. `src/main/scala/io/micronaut/scala/processing/`
+  holds the dotty plugin driver and modular extractor (`MicronautScalaCompilerPlugin`,
+  `PluginPhases`, `ExtractionContext`, `SymbolUtils`, `TypeExtractor`,
+  `AnnotationExtractor`, `JavaClassFileBridge`, `MemberExtractor`, `ClassExtractor`);
+  `src/main/java` holds the Micronaut Element API adapter, hierarchy/substitution
+  helpers, and annotation pipeline under `io.micronaut.scala.processing.visitor`.
 - `inject-scala-test/` — the test harness (`ScalaCompiler`, the Spock base spec,
   the always-on test visitors) and the Spock parity suites.
 - `inject-scala-compiler/` — compiles the `inject-scala` source trees and
@@ -25,13 +27,16 @@ projects apply only the `base` plugin and publish nothing.
 - `inject-scala-test-compiler/` — compiles the `inject-scala-test` source trees,
   publishes `micronaut-inject-scala-test_<scalaVersion>`, and **runs the test
   suite**.
-- `runtime-scala/` — the application-side converters, published as
-  `micronaut-runtime-scala`.
-- `test-suite-scala/` — the guide's Scala examples, in `src/main/scala`, compiled
-  by the plugin and run by `src/test/groovy`. `snippet::` in the guide resolves
-  against this directory name and `source=main`, so neither can be renamed on its
-  own. Its Gradle project name is `:test-suite-scala`, without the `micronaut-`
-  prefix the other projects carry.
+- `runtime-scala/` — the application-side type converters and Micronaut Serialization
+  codecs (`io.micronaut.scala.convert` and `io.micronaut.scala.serde`), published
+  as `micronaut-runtime-scala`.
+- `test-suite-scala/` (and sibling `test-suite-scala-data/`, `test-suite-scala-openapi/`,
+  `test-suite-scala-serde/`) — the guide's Scala examples and integration specs, sharing
+  the `io.micronaut.build.internal.convention-scala-test-suite` convention plugin in
+  `buildSrc`. `test-suite-scala/src/main/scala` is where `snippet::` in the guide resolves
+  against directory name and `source=main`, and its examples are run by `src/test/groovy`.
+  Its Gradle project name is `:test-suite-scala`, without the `micronaut-` prefix the other
+  projects carry.
 - `micronaut-scala-bom/` — the published platform.
 
 The supported Scala compiler versions come from `gradle/libs.versions.toml`
@@ -91,7 +96,10 @@ vulnerability-audit script.
 - Add-on `TypeElementVisitor`s are discovered by `ServiceLoader` over the
   **compile classpath**, not an `annotationProcessor` configuration. This is a
   materially different model from javac/kapt.
-- The only runtime contribution is `ScalaCollectionConverterRegistrar`.
+- Runtime contributions in `runtime-scala/` include `ScalaCollectionConverterRegistrar`,
+  `ScalaValueConverters`, `ScalaEnums`, and Micronaut Serialization support
+  (`ScalaOptionSerde`, `ScalaIterableSerde`, `ScalaCollectionDeserializer`,
+  `ScalaMapSerde`, `ScalaEnumSerde`).
 - Tests drive `dotc` with `-Xplugin:<the built jar>` through two system
   properties (`micronaut.scala.plugin.jar`, `micronaut.scala.test.classpath`)
   that this repository's build sets.

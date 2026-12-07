@@ -62,10 +62,16 @@ compilation classpath.
 
 == Comments from dependencies
 
-The plugin reads comments from the sources being compiled. Class files from
+The plugin reads comments from the sources being compiled, including Scaladoc on
+classes, members and `package object` declarations (exposed via
+`PackageElement.getDocumentation()`). Class files from
 another module or library do not retain Scaladoc, so those types do not provide
 comments through this mechanism. If needed, document the member that exposes
 the dependency type in your own sources.
+
+Annotations declared in compiled Java `package-info.class` files on the
+compilation classpath (such as JSpecify `@NullMarked` and `@NullUnmarked`) are
+also exposed on `PackageElement`.
 
 `GuideExamplesSpec` checks the generated metadata for the `MailerConfig`
 example. OpenAPI examples and generation tests are in `test-suite-scala-openapi`.

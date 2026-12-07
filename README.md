@@ -17,6 +17,7 @@ coordinates:
 * `io.micronaut.scala:micronaut-inject-scala-test_3.9.0`
 * `io.micronaut.scala:micronaut-inject-scala_3.3.9`
 * `io.micronaut.scala:micronaut-inject-scala_3.10.1`
+* `io.micronaut.scala:micronaut-runtime-scala`
 
 The Micronaut Scala version is independent of the Micronaut Core version.
 
@@ -46,7 +47,7 @@ clones the Core `5.2.x` branch (override with `-PmicronautCoreBranch=`) instead
 of using a local checkout.
 
 Neither include is required: the catalog pins a released Core version
-(`micronaut` in `gradle/libs.versions.toml`, currently `5.2.21`), which a
+(`micronaut` in `gradle/libs.versions.toml`, currently `5.2.26`), which a
 standalone `./gradlew check` resolves from Maven Central. The includes exist
 for developing against Core changes that are not released yet.
 
