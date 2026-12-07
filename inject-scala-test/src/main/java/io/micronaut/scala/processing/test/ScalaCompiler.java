@@ -66,6 +66,8 @@ public final class ScalaCompiler {
     private static final int DEFAULT_RELEASE = 25;
 
     private static final List<Path> TEMP_DIRECTORIES = new CopyOnWriteArrayList<>();
+    private static volatile @Nullable String cachedClasspathValue;
+    private static volatile URL @Nullable [] cachedClasspathUrls;
 
     static {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -569,19 +571,38 @@ public final class ScalaCompiler {
 
     private static URLClassLoader newClassLoader(Path outputDirectory, List<Path> precompiled) {
         String classpath = System.getProperty("micronaut.scala.test.classpath");
-        List<URL> urls = new ArrayList<>();
         try {
-            urls.add(outputDirectory.toUri().toURL());
-            for (Path directory : precompiled) {
-                urls.add(directory.toUri().toURL());
+            URL[] baseUrls = baseClasspathUrls(classpath);
+            int prefixSize = 1 + precompiled.size();
+            URL[] urls = new URL[prefixSize + baseUrls.length];
+            urls[0] = outputDirectory.toUri().toURL();
+            for (int i = 0; i < precompiled.size(); i++) {
+                urls[i + 1] = precompiled.get(i).toUri().toURL();
             }
-            for (String path : classpathEntries(classpath)) {
-                urls.add(new File(path).toURI().toURL());
-            }
-            return new URLClassLoader(urls.toArray(URL[]::new), ScalaCompiler.class.getClassLoader());
+            System.arraycopy(baseUrls, 0, urls, prefixSize, baseUrls.length);
+            return new URLClassLoader(urls, ScalaCompiler.class.getClassLoader());
         } catch (MalformedURLException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static URL[] baseClasspathUrls(@Nullable String classpath) throws MalformedURLException {
+        if (classpath == null || classpath.isEmpty()) {
+            return new URL[0];
+        }
+        String cachedValue = cachedClasspathValue;
+        URL[] cachedUrls = cachedClasspathUrls;
+        if (classpath.equals(cachedValue) && cachedUrls != null) {
+            return cachedUrls;
+        }
+        List<String> entries = classpathEntries(classpath);
+        URL[] resolved = new URL[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            resolved[i] = new File(entries.get(i)).toURI().toURL();
+        }
+        cachedClasspathValue = classpath;
+        cachedClasspathUrls = resolved;
+        return resolved;
     }
 
     private static List<String> classpathEntries(String classpath) {

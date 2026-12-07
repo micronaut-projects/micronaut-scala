@@ -162,9 +162,12 @@ private[processing] object SymbolUtils:
    * no definition to read, and everything needed is on the symbol.
    */
   def overriddenDeclarations(symbol: Symbol)(using Context): List[Symbol] =
-    symbol.allOverriddenSymbols
-      .filter(overridden => overridden != Symbols.NoSymbol && overridden.isTerm)
-      .toList
+    if symbol == Symbols.NoSymbol || !symbol.isTerm || symbol.isConstructor || hasFlag(symbol, Flags.Private) then
+      Nil
+    else
+      symbol.allOverriddenSymbols
+        .filter(overridden => overridden != Symbols.NoSymbol && overridden.isTerm)
+        .toList
 
   /**
    * A Java declaration's annotations as its class file has them, for the parameters dotty does
@@ -334,6 +337,17 @@ private[processing] object SymbolUtils:
    * `Outer$`, is looked up as written; a nested one, `Outer$Group$`, as a member like any other.
    */
   def classSymbolForName(name: String)(using Context): Symbol =
+    caches match
+      case Some(run) =>
+        val cached = run.classSymbols.get(name)
+        if cached != null then cached
+        else
+          val resolved = resolveClassSymbolForName(name)
+          run.classSymbols.put(name, resolved)
+          resolved
+      case None => resolveClassSymbolForName(name)
+
+  private def resolveClassSymbolForName(name: String)(using Context): Symbol =
     val stem = name.stripSuffix("$")
     val nested =
       if stem.contains('$') then

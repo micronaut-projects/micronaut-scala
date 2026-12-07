@@ -125,6 +125,7 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
             if (ownerMutation && owned == null) {
                 owned = MutableAnnotationMetadata.of(shared);
             }
+            annotationMetadataBuilder.recordMutation();
             return mutation.apply(current());
         }
     }

@@ -56,6 +56,7 @@ final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata
     public <T extends Annotation> AnnotationMetadata annotate(AnnotationValue<T> annotationValue) {
         checkMutable();
         annotationMetadata = annotationMetadataBuilder.annotate(annotationMetadata, annotationValue);
+        annotationMetadataBuilder.recordMutation();
         return annotationMetadata;
     }
 
@@ -63,6 +64,7 @@ final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata
     public AnnotationMetadata removeAnnotation(String annotationType) {
         checkMutable();
         annotationMetadata = annotationMetadataBuilder.removeAnnotation(annotationMetadata, annotationType);
+        annotationMetadataBuilder.recordMutation();
         return annotationMetadata;
     }
 
@@ -70,6 +72,7 @@ final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata
     public <T extends Annotation> AnnotationMetadata removeAnnotationIf(Predicate<AnnotationValue<T>> predicate) {
         checkMutable();
         annotationMetadata = annotationMetadataBuilder.removeAnnotationIf(annotationMetadata, predicate);
+        annotationMetadataBuilder.recordMutation();
         return annotationMetadata;
     }
 
@@ -77,6 +80,7 @@ final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata
     public AnnotationMetadata removeStereotype(String annotationType) {
         checkMutable();
         annotationMetadata = annotationMetadataBuilder.removeStereotype(annotationMetadata, annotationType);
+        annotationMetadataBuilder.recordMutation();
         return annotationMetadata;
     }
 

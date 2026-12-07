@@ -481,7 +481,7 @@ private[processing] object MemberExtractor:
    * level.
    */
   def overriddenMethods(symbol: Symbol)(using Context, AnnotationDefaults): List[ScalaMethodData] =
-    if symbol == Symbols.NoSymbol || !symbol.isTerm then
+    if symbol == Symbols.NoSymbol || !symbol.isTerm || symbol.isConstructor || hasFlag(symbol, Flags.Private) then
       Nil
     else
       leniently {
@@ -637,30 +637,37 @@ private[processing] object MemberExtractor:
       || !companion.isStatic then
       Nil
     else
-      val conflicting = symbol.info.allMembers.collect {
-        case member if member.name.isTermName => member.name.toString
-      }.toSet
-      companion.moduleClass.info.decls.toList
-        .filter(member => member.is(Flags.Method))
-        .filter(member => forwardedCreator(member, conflicting))
-        .filter(member => hasStaticForwarder(symbol, methodName(member.name)))
-        // Modelled like any other method read from its symbol: every parameter list, the type
-        // parameters, and each parameter's own annotations and default. The reduced form this
-        // once went through read only the first parameter list of a `MethodType`, so a creator
-        // with a type parameter -- a `PolyType` -- had no parameters at all and was not taken as
-        // the creator, and every parameter lost its annotations, `@Named` among them.
-        .map(member => methodData(member, constructor = false, owner = member.owner))
-        .map(data => staticMethodData(data, conflicting))
+      val candidateCreators = companion.moduleClass.info.decls.toList.filter { member =>
+        member.is(Flags.Method) && hasCreatorAnnotation(member)
+      }
+      if candidateCreators.isEmpty then
+        Nil
+      else
+        val conflicting = symbol.info.allMembers.collect {
+          case member if member.name.isTermName => member.name.toString
+        }.toSet
+        candidateCreators
+          .filter(member => forwardedCreator(member, conflicting))
+          .filter(member => hasStaticForwarder(symbol, methodName(member.name)))
+          // Modelled like any other method read from its symbol: every parameter list, the type
+          // parameters, and each parameter's own annotations and default. The reduced form this
+          // once went through read only the first parameter list of a `MethodType`, so a creator
+          // with a type parameter -- a `PolyType` -- had no parameters at all and was not taken as
+          // the creator, and every parameter lost its annotations, `@Named` among them.
+          .map(member => methodData(member, constructor = false, owner = member.owner))
+          .map(data => staticMethodData(data, conflicting))
 
-  def forwardedCreator(member: Symbol, conflicting: Set[String])(using Context, AnnotationDefaults): Boolean =
+  private def hasCreatorAnnotation(member: Symbol)(using Context, AnnotationDefaults): Boolean =
     !member.isType
       && !member.is(Flags.Deferred)
       && (member.owner ne Symbols.defn.ObjectClass)
       && !member.denot.isConstructor
       && !member.name.is(NameKinds.ExpandedName)
-      && !conflicting.contains(member.name.toString)
       && member.accessBoundary(Symbols.defn.RootClass) == Symbols.defn.RootClass
       && annotations(member).exists(annotation => annotation.name() == CreatorAnnotationName)
+
+  def forwardedCreator(member: Symbol, conflicting: Set[String])(using Context, AnnotationDefaults): Boolean =
+    !conflicting.contains(member.name.toString) && hasCreatorAnnotation(member)
 
   /**
    * A companion method as the static forwarder the backend emits for it on the class.
@@ -849,7 +856,7 @@ private[processing] object MemberExtractor:
    */
   def overriddenParameters(parameterSymbol: Symbol)(using Context, AnnotationDefaults): List[ScalaParameterData] =
     val owner = parameterSymbol.owner
-    if owner == Symbols.NoSymbol || !owner.isTerm then
+    if owner == Symbols.NoSymbol || !owner.isTerm || owner.isConstructor || hasFlag(owner, Flags.Private) then
       Nil
     else
       val declared = owner.paramSymss.flatten.filter(_.isTerm)

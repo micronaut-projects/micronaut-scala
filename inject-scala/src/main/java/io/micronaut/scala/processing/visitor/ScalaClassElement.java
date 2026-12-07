@@ -77,7 +77,15 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private final IdentityHashMap<ScalaFieldData, ScalaFieldElement> fieldElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaFieldData, ScalaEnumConstantElement> enumConstantElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaPropertyData, ScalaPropertyElement> propertyElements = new IdentityHashMap<>();
+    private final IdentityHashMap<ElementQuery<?>, List<?>> enclosedElementCache = new IdentityHashMap<>();
+    private int enclosedElementCacheVersion = -1;
     private @Nullable Map<String, ClassElement> typeArgumentElements;
+    private boolean superTypeResolved;
+    private @Nullable ClassElement resolvedSuperType;
+    private @Nullable Collection<ClassElement> interfaceElements;
+    private @Nullable List<? extends GenericPlaceholderElement> declaredGenericPlaceholders;
+    private @Nullable List<PropertyElement> defaultBeanProperties;
+    private int defaultBeanPropertiesVersion = -1;
     // Set on the type of an object's MODULE$ field only; see withExecutableMethodsOnly.
     private boolean executableMethodsOnly;
 
@@ -239,19 +247,23 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     @Override
     public Optional<ClassElement> getSuperType() {
-        ScalaTypeData superType = classData == null ? typeData.superType() : requiredData().superType();
-        if (superType == null) {
-            return Optional.empty();
+        if (!superTypeResolved) {
+            ScalaTypeData superType = classData == null ? typeData.superType() : requiredData().superType();
+            resolvedSuperType = superType == null ? null : elementFactory.newClassElement(superType);
+            superTypeResolved = true;
         }
-        return Optional.of(elementFactory.newClassElement(superType));
+        return Optional.ofNullable(resolvedSuperType);
     }
 
     @Override
     public Collection<ClassElement> getInterfaces() {
-        Collection<ScalaTypeData> interfaces = classData == null ? typeData.interfaces() : requiredData().interfaces();
-        return interfaces.stream()
-            .map(elementFactory::newClassElement)
-            .toList();
+        if (interfaceElements == null) {
+            Collection<ScalaTypeData> interfaces = classData == null ? typeData.interfaces() : requiredData().interfaces();
+            interfaceElements = interfaces.stream()
+                .map(elementFactory::newClassElement)
+                .toList();
+        }
+        return interfaceElements;
     }
 
     @Override
@@ -304,18 +316,31 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     @Override
     public List<? extends GenericPlaceholderElement> getDeclaredGenericPlaceholders() {
-        if (classData == null) {
-            return List.of();
+        if (declaredGenericPlaceholders == null) {
+            if (classData == null) {
+                declaredGenericPlaceholders = List.of();
+            } else {
+                declaredGenericPlaceholders = classData.typeParameters().stream()
+                    .map(elementFactory::newClassElement)
+                    .map(GenericPlaceholderElement.class::cast)
+                    .toList();
+            }
         }
-        return classData.typeParameters().stream()
-            .map(elementFactory::newClassElement)
-            .map(GenericPlaceholderElement.class::cast)
-            .toList();
+        return declaredGenericPlaceholders;
     }
 
     @Override
     public List<PropertyElement> getBeanProperties() {
-        return getBeanProperties(PropertyElementQuery.of(getAnnotationMetadata()));
+        int currentVersion = visitorContext.mutationVersion();
+        if (defaultBeanProperties != null && defaultBeanPropertiesVersion == currentVersion) {
+            return defaultBeanProperties;
+        }
+        List<PropertyElement> resolved = getBeanProperties(PropertyElementQuery.of(getAnnotationMetadata()));
+        if (visitorContext.mutationVersion() == currentVersion) {
+            defaultBeanProperties = resolved;
+            defaultBeanPropertiesVersion = currentVersion;
+        }
+        return resolved;
     }
 
     @Override
@@ -639,6 +664,19 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             ClassElement declaration = declaration();
             return declaration == null ? List.of() : declaration.getEnclosedElements(query);
         }
+        boolean cacheable = isCacheableQuery(query);
+        int currentVersion = visitorContext.mutationVersion();
+        if (cacheable) {
+            if (enclosedElementCacheVersion != currentVersion) {
+                enclosedElementCache.clear();
+                enclosedElementCacheVersion = currentVersion;
+            }
+            @SuppressWarnings("unchecked")
+            List<T> cached = (List<T>) enclosedElementCache.get(query);
+            if (cached != null) {
+                return cached;
+            }
+        }
         ElementQuery.Result<T> result = query.result();
         List<Element> elements = new ArrayList<>();
         Class<T> elementType = result.getElementType();
@@ -679,7 +717,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             }
         }
         boolean onlyExecutable = executableMethodsOnly && result.getNamePredicates().isEmpty();
-        return elements.stream()
+        List<T> computed = elements.stream()
             .filter(element -> ScalaElementQueryMatcher.matches(this, result, element))
             .filter(element -> !onlyExecutable
                 || !(element instanceof MethodElement method)
@@ -691,6 +729,18 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 || method.getMethodAnnotationMetadata().hasStereotype(Executable.class))
             .map(elementType::cast)
             .toList();
+        if (cacheable && visitorContext.mutationVersion() == currentVersion) {
+            enclosedElementCache.put(query, computed);
+        }
+        return computed;
+    }
+
+    @SuppressWarnings("ReferenceEquality")
+    private static boolean isCacheableQuery(ElementQuery<?> query) {
+        return query == ElementQuery.ALL_METHODS
+            || query == ElementQuery.ALL_FIELDS
+            || query == ElementQuery.CONSTRUCTORS
+            || query == ElementQuery.ALL_FIELD_AND_METHODS;
     }
 
     /**

@@ -239,9 +239,10 @@ private[processing] object ClassExtractor:
 
   def inheritsExecutableMethods(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
     symbol.isClass && symbol.asClass.baseClasses.drop(1).exists { base =>
-      base != Symbols.defn.ObjectClass && base != Symbols.defn.AnyClass
-        && base.info.decls.toList.exists(member =>
-          member.is(Flags.Method) && !member.isConstructor
+      base != Symbols.defn.ObjectClass
+        && base != Symbols.defn.AnyClass
+        && base.info.decls.exists(member =>
+          member.is(Flags.Method) && !member.isConstructor && member.denot.annotations.nonEmpty
             && annotations(member).exists(hasStereotype(_, ExecutableAnnotationName, Set.empty)))
     }
 

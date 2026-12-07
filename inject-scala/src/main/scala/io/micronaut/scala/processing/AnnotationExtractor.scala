@@ -110,8 +110,11 @@ private[processing] object AnnotationExtractor:
     val parameterNames = scala.collection.mutable.LinkedHashMap[String, List[String]]()
     val defaultValues = scala.collection.mutable.LinkedHashMap[String, scala.collection.mutable.LinkedHashMap[String, Object]]()
     collectAnnotationParameterNames(tree, parameterNames)
-    collectAnnotationDefaultValues(tree, parameterNames.toMap, defaultValues)
-    defaultValues.view.mapValues(_.toMap).toMap
+    if parameterNames.isEmpty then
+      Map.empty
+    else
+      collectAnnotationDefaultValues(tree, parameterNames.toMap, defaultValues)
+      defaultValues.view.mapValues(_.toMap).toMap
 
   def collectAnnotationParameterNames(
       tree: tpd.Tree,
@@ -195,7 +198,19 @@ private[processing] object AnnotationExtractor:
       // `@throws` is a declaration of thrown types, which `thrownTypes` models, not an
       // annotation on the member -- javac reports a `throws` clause the same way. Its argument
       // is a type reference in one of its spellings, which no annotation value can hold.
-      modelledAnnotations(symbol).map(annotationData(_, Set.empty))
+      val defaults = summon[AnnotationDefaults]
+      if !defaults.lenient then
+        defaults.runCaches match
+          case Some(run) =>
+            val cached = run.symbolAnnotations.get(symbol)
+            if cached != null then return cached
+            val modelled = modelledAnnotations(symbol)
+            val result = if modelled.isEmpty then Nil else modelled.map(annotationData(_, Set.empty))
+            run.symbolAnnotations.put(symbol, result)
+            return result
+          case None =>
+      val modelled = modelledAnnotations(symbol)
+      if modelled.isEmpty then Nil else modelled.map(annotationData(_, Set.empty))
 
   /**
    * The annotations of a symbol that belong in the model; see `annotations`. An annotation type's
@@ -204,13 +219,13 @@ private[processing] object AnnotationExtractor:
    * annotation declared in Scala.
    */
   def modelledAnnotations(symbol: Symbol)(using Context): List[Annotation] =
-    declaredAnnotations(symbol)
-      .filterNot(annotation => className(annotation.symbol).startsWith(InternalAnnotationPrefix))
-      // This is a compiler optimization hint, not bean metadata. Its arguments are the
-      // Specializable enum values, which are intentionally not annotation constants in
-      // Scala 3 and cannot be represented in Micronaut's annotation model.
-      .filterNot(annotation => className(annotation.symbol) == SpecializedAnnotationName)
-      .filterNot(isThrowsAnnotation)
+    declaredAnnotations(symbol).filter { annotation =>
+      val annotationSymbol = annotation.symbol
+      if isThrowsAnnotation(annotation) then false
+      else
+        val name = className(annotationSymbol)
+        !name.startsWith(InternalAnnotationPrefix) && name != SpecializedAnnotationName
+    }
 
   /**
    * A symbol's annotations in the order they were written.
@@ -287,6 +302,19 @@ private[processing] object AnnotationExtractor:
         )
 
   def annotationMembers(symbol: Symbol)(using Context, AnnotationDefaults): LinkedHashMap[String, ScalaAnnotationMemberData] =
+    val defaults = summon[AnnotationDefaults]
+    if !defaults.lenient then
+      defaults.runCaches match
+        case Some(run) =>
+          val cached = run.annotationMemberData.get(symbol)
+          if cached != null then return cached
+          val computed = buildAnnotationMembers(symbol)
+          run.annotationMemberData.put(symbol, computed)
+          return computed
+        case None =>
+    buildAnnotationMembers(symbol)
+
+  private def buildAnnotationMembers(symbol: Symbol)(using Context, AnnotationDefaults): LinkedHashMap[String, ScalaAnnotationMemberData] =
     val members = LinkedHashMap[String, ScalaAnnotationMemberData]()
     // Defaults of an annotation declared in this compilation are harvested from its trees. For
     // one read from a class file the compiler keeps only that a default exists, so the value is
