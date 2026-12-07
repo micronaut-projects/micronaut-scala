@@ -20,6 +20,7 @@ import io.micronaut.context.annotation.Executable;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationUtil;
 import io.micronaut.core.annotation.Creator;
+import io.micronaut.core.annotation.NullMarked;
 import io.micronaut.core.naming.NameUtils;
 import io.micronaut.inject.annotation.MutableAnnotationMetadata;
 import io.micronaut.inject.ast.ArrayableClassElement;
@@ -35,6 +36,7 @@ import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.PackageElement;
 import io.micronaut.inject.ast.PropertyElement;
 import io.micronaut.inject.ast.PropertyElementQuery;
+import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
 import io.micronaut.inject.ast.beans.BeanElementBuilder;
 import io.micronaut.inject.ast.utils.AstBeanPropertiesUtils;
@@ -91,6 +93,23 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     ScalaClassElement(ScalaClassData classData, ScalaVisitorContext visitorContext) {
         this(classData, visitorContext, visitorContext.annotationMetadata(classData));
+    }
+
+    ScalaClassElement(
+        ScalaClassData classData,
+        ScalaVisitorContext visitorContext,
+        ElementAnnotationMetadata elementAnnotationMetadata) {
+        super(
+            classData.name(),
+            classData.nativeType(),
+            classData.modifiers(),
+            elementAnnotationMetadata,
+            visitorContext.getScalaAnnotationMetadataBuilder()
+        );
+        this.visitorContext = visitorContext;
+        this.classData = classData;
+        this.typeData = new ScalaTypeData(classData.name(), false, 0, classData.interfaceType(), Map.of());
+        this.elementFactory = visitorContext.getElementFactory();
     }
 
     ScalaClassElement(ScalaClassData classData, ScalaVisitorContext visitorContext, AnnotationMetadata annotationMetadata) {
@@ -302,10 +321,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (classData != null && typeData.typeArguments().isEmpty() && !classData.typeParameters().isEmpty()) {
             Map<String, ClassElement> declaredTypeArguments = new LinkedHashMap<>();
             for (ScalaTypeData typeParameter : classData.typeParameters()) {
-                ClassElement typeParameterElement = elementFactory.newClassElement(typeParameter);
-                if (typeParameterElement instanceof GenericPlaceholderElement placeholderElement) {
-                    declaredTypeArguments.put(placeholderElement.getVariableName(), typeParameterElement);
-                }
+                ScalaGenericPlaceholderElement placeholderElement = new ScalaGenericPlaceholderElement(typeParameter, visitorContext, this);
+                declaredTypeArguments.put(placeholderElement.getVariableName(), placeholderElement);
             }
             typeArgumentElements = declaredTypeArguments;
         } else {
@@ -321,7 +338,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 declaredGenericPlaceholders = List.of();
             } else {
                 declaredGenericPlaceholders = classData.typeParameters().stream()
-                    .map(elementFactory::newClassElement)
+                    .map(typeParameter -> new ScalaGenericPlaceholderElement(typeParameter, visitorContext, this))
                     .map(GenericPlaceholderElement.class::cast)
                     .toList();
             }
@@ -876,7 +893,16 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         ElementQuery.Result<T> result,
         Set<String> fieldNames,
         List<Element> elements) {
-        data.fields().forEach(field -> {
+        addDeclaredFieldElements(declaringElement, data.fields(), result, fieldNames, elements);
+    }
+
+    final <T extends Element> void addDeclaredFieldElements(
+        ScalaClassElement declaringElement,
+        List<ScalaFieldData> fields,
+        ElementQuery.Result<T> result,
+        Set<String> fieldNames,
+        List<Element> elements) {
+        fields.forEach(field -> {
             if (!fieldNames.add(field.name())) {
                 return;
             }
@@ -1033,6 +1059,31 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     @Override
     public PackageElement getPackage() {
         return visitorContext.packageElement(getPackageName());
+    }
+
+    final boolean hasNullMarked() {
+        if (hasDeclaredAnnotation(AbstractScalaMemberElement.NULL_UNMARKED)) {
+            return false;
+        }
+        if (hasStereotype(NullMarked.class)) {
+            return true;
+        }
+        Optional<ClassElement> enclosing = getEnclosingType();
+        if (enclosing.isPresent()) {
+            return enclosing.get() instanceof ScalaClassElement scalaEnclosing
+                ? scalaEnclosing.hasNullMarked()
+                : enclosing.get().hasStereotype(NullMarked.class)
+                    && !enclosing.get().hasAnnotation(AbstractScalaMemberElement.NULL_UNMARKED);
+        }
+        PackageElement pkg = getPackage();
+        return pkg.hasStereotype(NullMarked.class)
+            && !pkg.hasAnnotation(AbstractScalaMemberElement.NULL_UNMARKED);
+    }
+
+    @Override
+    public boolean isNonNull() {
+        return ArrayableClassElement.super.isNonNull()
+            || (!isPrimitive() && !isVoid() && hasNullMarked() && !isNullable());
     }
 
     @Override

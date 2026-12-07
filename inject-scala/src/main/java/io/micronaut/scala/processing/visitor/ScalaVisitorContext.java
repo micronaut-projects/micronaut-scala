@@ -19,6 +19,7 @@ import io.micronaut.core.convert.ArgumentConversionContext;
 import io.micronaut.core.convert.value.MutableConvertibleValues;
 import io.micronaut.core.convert.value.MutableConvertibleValuesMap;
 import io.micronaut.core.naming.NameUtils;
+import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.expressions.context.DefaultExpressionCompilationContextFactory;
 import io.micronaut.expressions.context.ExpressionCompilationContextFactory;
 import io.micronaut.inject.annotation.AbstractAnnotationMetadataBuilder;
@@ -40,13 +41,16 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -56,6 +60,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.jar.JarEntry;
@@ -75,6 +80,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final BeanDefinitionInjectionPointResolver beanDefinitionInjectionPointResolver = new ScalaBeanDefinitionInjectionPointResolver();
     private final ExpressionCompilationContextFactory expressionCompilationContextFactory = new DefaultExpressionCompilationContextFactory(this);
     private final Map<String, ScalaClassData> sourceClasses = new LinkedHashMap<>();
+    private final Map<String, ScalaPackageData> sourcePackages = new LinkedHashMap<>();
     private final Map<String, List<ScalaClassData>> enclosedSourceClasses = new HashMap<>();
     private final Map<String, ScalaClassElement> sourceElements = new LinkedHashMap<>();
     /** Assignability by (from, to) class name; see {@link #assignable}. */
@@ -96,6 +102,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     /** The classpath's top-level class names by package, listed once per package. */
     private final Map<String, List<String>> classpathPackages = new HashMap<>();
     private final IdentityHashMap<Object, MutableAnnotationMetadata> elementAnnotationMetadata = new IdentityHashMap<>();
+    private final IdentityHashMap<Object, Element> placeholderDeclaringElements = new IdentityHashMap<>();
     /**
      * The metadata of inherited members as read through each owning type, by owner name and
      * then by the same key as {@link #elementAnnotationMetadata}; see
@@ -106,6 +113,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final Map<String, String> options;
     private final Function<String, ScalaAnnotationTypeData> annotationTypeResolver;
     private final Function<String, ScalaClassData> classpathClassResolver;
+    private final @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver;
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -132,12 +140,59 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         BiConsumer<String, Object> infoReporter,
         BiConsumer<String, Object> warningReporter,
         BiConsumer<String, Object> errorReporter) {
+        this(
+            outputDirectory,
+            sourceClasses,
+            Collections.emptyList(),
+            classpath,
+            options,
+            annotationTypeResolver,
+            classpathClassResolver,
+            null,
+            documentation,
+            infoReporter,
+            warningReporter,
+            errorReporter
+        );
+    }
+
+    /**
+     * Creates a Scala visitor context for a compilation run.
+     *
+     * @param outputDirectory The class output directory
+     * @param sourceClasses Extracted source classes
+     * @param sourcePackages Extracted source package objects
+     * @param classpath Compilation classpath
+     * @param options Plugin options
+     * @param annotationTypeResolver Annotation type resolver
+     * @param classpathClassResolver Classpath class resolver
+     * @param packageClassFileResolver Package-info class file resolver
+     * @param documentation Extracted Scaladoc comments
+     * @param infoReporter Info diagnostic consumer
+     * @param warningReporter Warning diagnostic consumer
+     * @param errorReporter Error diagnostic consumer
+     */
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public ScalaVisitorContext(
+        File outputDirectory,
+        Collection<ScalaClassData> sourceClasses,
+        Collection<ScalaPackageData> sourcePackages,
+        Collection<File> classpath,
+        Map<String, String> options,
+        Function<String, ScalaAnnotationTypeData> annotationTypeResolver,
+        Function<String, ScalaClassData> classpathClassResolver,
+        @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver,
+        Map<Object, String> documentation,
+        BiConsumer<String, Object> infoReporter,
+        BiConsumer<String, Object> warningReporter,
+        BiConsumer<String, Object> errorReporter) {
         this.documentation = documentation == null ? Map.of() : documentation;
         this.outputDirectory = outputDirectory;
         this.outputVisitor = new DirectoryClassWriterOutputVisitor(outputDirectory);
         this.options = options == null ? Collections.emptyMap() : Map.copyOf(options);
         this.annotationTypeResolver = annotationTypeResolver;
         this.classpathClassResolver = classpathClassResolver == null ? name -> null : classpathClassResolver;
+        this.packageClassFileResolver = packageClassFileResolver;
         this.infoReporter = infoReporter;
         this.warningReporter = warningReporter;
         this.errorReporter = errorReporter;
@@ -152,6 +207,9 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             if (enclosing != null) {
                 this.enclosedSourceClasses.computeIfAbsent(enclosing, ignored -> new ArrayList<>()).add(sourceClass);
             }
+        }
+        for (ScalaPackageData sourcePackage : sourcePackages) {
+            this.sourcePackages.put(sourcePackage.name(), sourcePackage);
         }
     }
 
@@ -240,9 +298,24 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         if (element instanceof ScalaTypeData typeData) {
             return Optional.of(typeData.name());
         }
+        return enclosingClassData(element).map(ScalaClassData::name);
+    }
+
+    Optional<ScalaClassData> enclosingClassData(ScalaAnnotatedElementData element) {
+        if (element instanceof ScalaClassData classData) {
+            return Optional.of(classData);
+        }
         for (ScalaClassData classData : sourceClasses.values()) {
             if (ownsElement(classData, element)) {
-                return Optional.of(classData.name());
+                return Optional.of(classData);
+            }
+        }
+        for (Optional<ScalaClassElement> cached : classpathElements.values()) {
+            if (cached.isPresent()) {
+                ScalaClassData data = cached.get().data();
+                if (data != null && ownsElement(data, element)) {
+                    return Optional.of(data);
+                }
             }
         }
         return Optional.empty();
@@ -348,7 +421,138 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * @return The package element
      */
     ScalaPackageElement packageElement(String packageName) {
-        return packageElements.computeIfAbsent(packageName, name -> new ScalaPackageElement(name, this));
+        return packageElements.computeIfAbsent(packageName, name -> new ScalaPackageElement(name, resolvePackageData(name), this));
+    }
+
+    private @Nullable ScalaPackageData resolvePackageData(String packageName) {
+        ScalaPackageData sourcePackage = sourcePackages.get(packageName);
+        ScalaPackageData classpathPackage = resolvePackageFromClassFile(packageName);
+        if (sourcePackage == null) {
+            return classpathPackage;
+        }
+        if (classpathPackage == null || classpathPackage.annotations().isEmpty()) {
+            return sourcePackage;
+        }
+        List<ScalaAnnotationData> merged = new ArrayList<>(classpathPackage.annotations().size() + sourcePackage.annotations().size());
+        merged.addAll(classpathPackage.annotations());
+        merged.addAll(sourcePackage.annotations());
+        return new ScalaPackageData(packageName, merged, sourcePackage.nativeType());
+    }
+
+    private @Nullable ScalaPackageData resolvePackageFromClassFile(String packageName) {
+        if (packageClassFileResolver == null) {
+            return null;
+        }
+        String resourcePath = packageName.isEmpty()
+            ? "package-info.class"
+            : packageName.replace('.', '/') + "/package-info.class";
+        byte @Nullable [] bytes = readClasspathResource(resourcePath);
+        if (bytes == null) {
+            return null;
+        }
+        return packageClassFileResolver.apply(packageName, bytes);
+    }
+
+    private byte @Nullable [] readClasspathResource(String resourcePath) {
+        try (InputStream stream = classLoader.getResourceAsStream(resourcePath)) {
+            if (stream != null) {
+                return stream.readAllBytes();
+            }
+        } catch (IOException ignored) {
+            // Fall through to direct classpath scan (e.g. after processing closes the classloader).
+        }
+        byte @Nullable [] fromOutput = readResourceFromEntry(outputDirectory, resourcePath);
+        if (fromOutput != null) {
+            return fromOutput;
+        }
+        for (File entry : classpath) {
+            byte @Nullable [] fromEntry = readResourceFromEntry(entry, resourcePath);
+            if (fromEntry != null) {
+                return fromEntry;
+            }
+        }
+        return null;
+    }
+
+    private static byte @Nullable [] readResourceFromEntry(File entry, String resourcePath) {
+        if (entry.isDirectory()) {
+            Path file = entry.toPath().resolve(resourcePath);
+            if (Files.isRegularFile(file)) {
+                try {
+                    return Files.readAllBytes(file);
+                } catch (IOException ignored) {
+                    return null;
+                }
+            }
+        } else if (entry.isFile()) {
+            try (JarFile jar = new JarFile(entry)) {
+                JarEntry jarEntry = jar.getJarEntry(resourcePath);
+                if (jarEntry != null) {
+                    try (InputStream stream = jar.getInputStream(jarEntry)) {
+                        return stream.readAllBytes();
+                    }
+                }
+            } catch (IOException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    @SuppressWarnings("ReferenceEquality")
+    Optional<Element> declaringElementForPlaceholder(ScalaTypeData typeData) {
+        Object nativeType = typeData.nativeType();
+        if (nativeType == null) {
+            return Optional.empty();
+        }
+        Element cached = placeholderDeclaringElements.get(nativeType);
+        if (cached != null) {
+            return Optional.of(cached);
+        }
+        for (ScalaClassData classData : sourceClasses.values()) {
+            Optional<ScalaClassElement> classElement = sourceClassElement(classData.name());
+            if (classElement.isPresent()) {
+                Element found = findDeclaringElement(classElement.get(), classData, nativeType);
+                if (found != null) {
+                    placeholderDeclaringElements.put(nativeType, found);
+                    return Optional.of(found);
+                }
+            }
+        }
+        for (Optional<ScalaClassElement> candidate : classpathElements.values()) {
+            if (candidate.isPresent()) {
+                ScalaClassElement classElement = candidate.get();
+                ScalaClassData classData = classElement.data();
+                if (classData != null) {
+                    Element found = findDeclaringElement(classElement, classData, nativeType);
+                    if (found != null) {
+                        placeholderDeclaringElements.put(nativeType, found);
+                        return Optional.of(found);
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    @SuppressWarnings("ReferenceEquality")
+    private static @Nullable Element findDeclaringElement(
+        ScalaClassElement classElement,
+        ScalaClassData classData,
+        Object nativeType) {
+        for (ScalaTypeData typeParameter : classData.typeParameters()) {
+            if (typeParameter.nativeType() == nativeType) {
+                return classElement;
+            }
+        }
+        for (ScalaMethodData methodData : classData.methods()) {
+            for (ScalaTypeData typeParameter : methodData.typeParameters()) {
+                if (typeParameter.nativeType() == nativeType) {
+                    return classElement.methodElement(methodData);
+                }
+            }
+        }
+        return null;
     }
 
     MutableAnnotationMetadata annotationMetadata(ScalaAnnotatedElementData element) {
@@ -523,8 +727,18 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     }
 
     @Override
+    @SuppressWarnings("ReferenceEquality")
     public Optional<ClassElement> getClassElement(String name, ElementAnnotationMetadataFactory annotationMetadataFactory) {
-        return getClassElement(name);
+        if (annotationMetadataFactory == this.annotationMetadataFactory) {
+            return getClassElement(name);
+        }
+        ScalaClassData source = sourceClasses.get(name);
+        if (source != null) {
+            return Optional.of(elementFactory.newClassElement(source, annotationMetadataFactory));
+        }
+        return classpathClassElement(name)
+            .map(ScalaClassElement::data)
+            .map(data -> elementFactory.newClassElement(data, annotationMetadataFactory));
     }
 
     /**
@@ -800,5 +1014,45 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     @Override
     public Optional<Path> getClassesOutputPath() {
         return Optional.of(outputDirectory.toPath());
+    }
+
+    @Override
+    public Iterable<URL> getClasspathResources(String path) {
+        try {
+            Enumeration<URL> resources = classLoader.getResources(path);
+            return CollectionUtils.enumerationToIterable(resources);
+        } catch (IOException e) {
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public Optional<Path> getProjectDir() {
+        Optional<Path> configured = get(MICRONAUT_PROCESSING_PROJECT_DIR, Path.class);
+        if (configured.isPresent()) {
+            return configured;
+        }
+        String optionDir = options.get(MICRONAUT_PROCESSING_PROJECT_DIR);
+        if (optionDir != null && !optionDir.isBlank()) {
+            Path resolved = Path.of(optionDir);
+            put(MICRONAUT_PROCESSING_PROJECT_DIR, resolved);
+            return Optional.of(resolved);
+        }
+        Path dir = outputDirectory.toPath().toAbsolutePath().normalize();
+        while (dir != null) {
+            Path fileName = dir.getFileName();
+            if (fileName != null) {
+                String name = fileName.toString();
+                if ("build".equals(name) || "target".equals(name)) {
+                    Path projectDir = dir.getParent();
+                    if (projectDir != null) {
+                        put(MICRONAUT_PROCESSING_PROJECT_DIR, projectDir);
+                        return Optional.of(projectDir);
+                    }
+                }
+            }
+            dir = dir.getParent();
+        }
+        return Optional.empty();
     }
 }

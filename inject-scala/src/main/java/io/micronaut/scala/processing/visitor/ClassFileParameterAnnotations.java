@@ -105,6 +105,24 @@ public final class ClassFileParameterAnnotations {
     }
 
     /**
+     * Reads runtime-visible and runtime-invisible declaration annotations from a class file.
+     *
+     * @param bytes The class file bytes
+     * @return The class annotations in declaration order
+     */
+    public static List<Annotation> classAnnotations(byte[] bytes) {
+        ClassModel classModel = ClassFile.of().parse(bytes);
+        List<Annotation> result = new ArrayList<>();
+        classModel.findAttribute(Attributes.runtimeVisibleAnnotations())
+            .map(RuntimeVisibleAnnotationsAttribute::annotations)
+            .ifPresent(list -> list.forEach(entry -> result.add(annotation(entry))));
+        classModel.findAttribute(Attributes.runtimeInvisibleAnnotations())
+            .map(RuntimeInvisibleAnnotationsAttribute::annotations)
+            .ifPresent(list -> list.forEach(entry -> result.add(annotation(entry))));
+        return result;
+    }
+
+    /**
      * The names of the static methods a class file declares: how a class compiled elsewhere is
      * asked whether it has a static forwarder, which the settings of the compilation reading it
      * cannot say.

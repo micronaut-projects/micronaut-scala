@@ -21,6 +21,7 @@ import io.micronaut.inject.ast.ElementFactory;
 import io.micronaut.inject.ast.FieldElement;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.PrimitiveElement;
+import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadataFactory;
 
 import java.util.LinkedHashMap;
@@ -38,13 +39,21 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
     }
 
     @Override
+    @SuppressWarnings("ReferenceEquality")
     public ClassElement newClassElement(ScalaClassData type, ElementAnnotationMetadataFactory annotationMetadataFactory) {
-        return newClassElement(type);
+        if (annotationMetadataFactory == visitorContext.getElementAnnotationMetadataFactory()) {
+            return newClassElement(type);
+        }
+        ScalaClassElement base = newClassElementForData(type);
+        ElementAnnotationMetadata metadata = annotationMetadataFactory.build(base);
+        return type.enumType()
+            ? new ScalaEnumElement(type, visitorContext, metadata)
+            : new ScalaClassElement(type, visitorContext, metadata);
     }
 
     @Override
     public ClassElement newSourceClassElement(ScalaClassData type, ElementAnnotationMetadataFactory elementAnnotationMetadataFactory) {
-        return newClassElement(type);
+        return newClassElement(type, elementAnnotationMetadataFactory);
     }
 
     ClassElement newClassElement(ScalaClassData type) {

@@ -210,12 +210,23 @@ public final class ScalaAnnotationMetadataBuilder extends AbstractAnnotationMeta
             hierarchy.add(element);
             return hierarchy;
         }
-        if (element instanceof ScalaMethodData methodData && !methodData.overriddenMethods().isEmpty()) {
-            // The declarations this method overrides come first, so their annotations arrive as
-            // inherited rather than declared -- the order core's Java module builds for an
-            // ExecutableElement. Without them the hierarchy for a method was the method alone,
-            // and an annotation written on an abstract trait member reached no implementation.
-            List<Object> hierarchy = new ArrayList<>(methodData.overriddenMethods());
+        if (element instanceof ScalaMethodData methodData) {
+            // The declaring type's hierarchy comes first when inheritTypeAnnotations is set, then
+            // the declarations this method overrides, so declared method annotations take priority
+            // -- the order core's Java module builds for an ExecutableElement.
+            List<Object> hierarchy = new ArrayList<>();
+            if (inheritTypeAnnotations && visitorContext instanceof ScalaVisitorContext scalaVisitorContext) {
+                scalaVisitorContext.enclosingClassData(methodData)
+                    .ifPresent(enclosing -> populateClassHierarchy(enclosing, hierarchy, new HashSet<>()));
+            }
+            hierarchy.addAll(methodData.overriddenMethods());
+            hierarchy.add(element);
+            return hierarchy;
+        }
+        if (element instanceof ScalaFieldData && inheritTypeAnnotations && visitorContext instanceof ScalaVisitorContext scalaVisitorContext) {
+            List<Object> hierarchy = new ArrayList<>();
+            scalaVisitorContext.enclosingClassData((ScalaAnnotatedElementData) element)
+                .ifPresent(enclosing -> populateClassHierarchy(enclosing, hierarchy, new HashSet<>()));
             hierarchy.add(element);
             return hierarchy;
         }
