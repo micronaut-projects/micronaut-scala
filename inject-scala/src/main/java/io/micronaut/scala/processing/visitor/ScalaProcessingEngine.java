@@ -19,6 +19,7 @@ import io.micronaut.context.annotation.Mixin;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.annotation.Requires.Sdk;
 import io.micronaut.context.visitor.VisitorUtils;
+import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.Generated;
 import io.micronaut.core.annotation.Vetoed;
@@ -110,7 +111,7 @@ public final class ScalaProcessingEngine {
     private final Map<String, ScalaClassData> sourceClasses = new LinkedHashMap<>();
     private final Map<Object, String> documentation = new IdentityHashMap<>();
     private final Set<String> generatedBeanDefinitions = new HashSet<>();
-    private final Set<String> visitedTypes = new HashSet<>();
+    private final IdentityHashMap<TypeElementVisitor<?, ?>, Set<String>> visitedTypes = new IdentityHashMap<>();
     private boolean typeVisitorsProcessed;
     private boolean beanDefinitionsProcessed;
     private boolean closed;
@@ -233,8 +234,9 @@ public final class ScalaProcessingEngine {
         // visitor accumulating per-class state sees.
         applyMixins(context);
         for (ClassElement classElement : classElementsToVisit(context)) {
+            AnnotationMetadata classMetadata = classElement.getAnnotationMetadata();
             for (LoadedScalaVisitor loadedVisitor : loadedVisitors) {
-                if (!loadedVisitor.matchesClass(classElement.getAnnotationMetadata())) {
+                if (!loadedVisitor.matchesClass(classMetadata)) {
                     continue;
                 }
                 context.setVisitorKind(loadedVisitor.getVisitor().getVisitorKind());
@@ -621,7 +623,7 @@ public final class ScalaProcessingEngine {
         ClassElement classElement,
         TypeElementQuery query,
         ScalaVisitorContext context) {
-        if (!visitedTypes.add(loadedVisitor.getVisitor().getClass().getName() + ':' + classElement.getName())) {
+        if (!visitedTypes.computeIfAbsent(loadedVisitor.getVisitor(), ignored -> new HashSet<>()).add(classElement.getName())) {
             return;
         }
         try {
