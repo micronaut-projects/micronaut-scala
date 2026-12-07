@@ -75,6 +75,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final BeanDefinitionInjectionPointResolver beanDefinitionInjectionPointResolver = new ScalaBeanDefinitionInjectionPointResolver();
     private final ExpressionCompilationContextFactory expressionCompilationContextFactory = new DefaultExpressionCompilationContextFactory(this);
     private final Map<String, ScalaClassData> sourceClasses = new LinkedHashMap<>();
+    private final Map<String, List<ScalaClassData>> enclosedSourceClasses = new HashMap<>();
     private final Map<String, ScalaClassElement> sourceElements = new LinkedHashMap<>();
     /** Assignability by (from, to) class name; see {@link #assignable}. */
     private final Map<String, Map<String, Boolean>> assignability = new HashMap<>();
@@ -147,6 +148,10 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         this.annotationMetadataFactory = new ScalaElementAnnotationMetadataFactory(annotationMetadataBuilder);
         for (ScalaClassData sourceClass : sourceClasses) {
             this.sourceClasses.put(sourceClass.name(), sourceClass);
+            String enclosing = sourceClass.enclosingTypeName();
+            if (enclosing != null) {
+                this.enclosedSourceClasses.computeIfAbsent(enclosing, ignored -> new ArrayList<>()).add(sourceClass);
+            }
         }
     }
 
@@ -289,10 +294,17 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     }
 
     List<ScalaClassElement> sourceClassElementsEnclosedBy(String name) {
-        return sourceClasses.values().stream()
-            .filter(classData -> name.equals(classData.enclosingTypeName()))
+        List<ScalaClassData> enclosed = enclosedSourceClasses.get(name);
+        if (enclosed == null || enclosed.isEmpty()) {
+            return List.of();
+        }
+        return enclosed.stream()
             .map(classData -> sourceClassElement(classData.name()).orElseThrow())
             .toList();
+    }
+
+    int mutationVersion() {
+        return annotationMetadataBuilder.mutationVersion();
     }
 
     @Override
@@ -744,6 +756,9 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     @Override
     public OutputStream visitClass(String classname, Element... originatingElements) throws IOException {
+        if (classLoader instanceof ScalaProcessingClassLoader processingClassLoader) {
+            processingClassLoader.clearMissingClasses();
+        }
         return outputVisitor.visitClass(classname, originatingElements);
     }
 

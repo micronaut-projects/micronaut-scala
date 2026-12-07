@@ -24,6 +24,8 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The classloader a compilation's visitors run in: the compiler's output directory and the
@@ -80,6 +82,8 @@ public final class ScalaProcessingClassLoader extends URLClassLoader {
     // The plugin jar on its own, consulted only to ask whether it bundles a class. The parent
     // cannot answer that: its own lookups fall through to the compiler's loader.
     private final URLClassLoader pluginContents;
+    private final ConcurrentHashMap<String, Boolean> sharedResources = new ConcurrentHashMap<>();
+    private final Set<String> missingClasses = ConcurrentHashMap.newKeySet();
 
     /**
      * Creates a classloader for compiler output and the compilation classpath.
@@ -95,7 +99,13 @@ public final class ScalaProcessingClassLoader extends URLClassLoader {
 
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        if (missingClasses.contains(name)) {
+            throw new ClassNotFoundException(name);
+        }
         synchronized (getClassLoadingLock(name)) {
+            if (missingClasses.contains(name)) {
+                throw new ClassNotFoundException(name);
+            }
             Class<?> loaded = findLoadedClass(name);
             if (loaded == null && !isSharedWithPlugin(name.replace('.', '/') + ".class")) {
                 try {
@@ -105,13 +115,22 @@ public final class ScalaProcessingClassLoader extends URLClassLoader {
                 }
             }
             if (loaded == null) {
-                loaded = super.loadClass(name, false);
+                try {
+                    loaded = super.loadClass(name, false);
+                } catch (ClassNotFoundException missing) {
+                    missingClasses.add(name);
+                    throw missing;
+                }
             }
             if (resolve) {
                 resolveClass(loaded);
             }
             return loaded;
         }
+    }
+
+    void clearMissingClasses() {
+        missingClasses.clear();
     }
 
     @Override
@@ -162,6 +181,10 @@ public final class ScalaProcessingClassLoader extends URLClassLoader {
      * @return Whether the parent is asked first
      */
     private boolean isSharedWithPlugin(String resource) {
+        return sharedResources.computeIfAbsent(resource, this::computeSharedWithPlugin);
+    }
+
+    private boolean computeSharedWithPlugin(String resource) {
         String name = resource.replace('/', '.');
         for (String prefix : TOOLCHAIN) {
             if (name.startsWith(prefix)) {
