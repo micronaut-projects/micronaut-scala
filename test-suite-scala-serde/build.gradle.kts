@@ -1,6 +1,5 @@
 plugins {
-    id("io.micronaut.build.internal.convention-test-library")
-    id("scala")
+    id("io.micronaut.build.internal.convention-scala-test-suite")
 }
 
 description = "Functional tests for Micronaut Serialization from Scala sources"
@@ -10,8 +9,6 @@ description = "Functional tests for Micronaut Serialization from Scala sources"
 // omits, and the collections have to round-trip as arrays. None of that is visible from
 // compiling -- only from writing a document and reading it back.
 dependencies {
-    scalaCompilerPlugins(project(":micronaut-inject-scala-compiler"))
-
     implementation(libs.scala3.library)
     implementation(libs.micronaut.context)
     implementation(projects.micronautRuntimeScala)
@@ -44,35 +41,4 @@ dependencies {
 // The specs use those fixtures, which Gradle does not put on the Groovy compiler's classpath.
 tasks.named<GroovyCompile>("compileTestGroovy") {
     classpath += files(sourceSets["test"].extensions.getByType<ScalaSourceDirectorySet>().classesDirectory)
-}
-
-configurations.configureEach {
-    if (name == "zinc") {
-        return@configureEach
-    }
-    resolutionStrategy.eachDependency {
-        if (requested.group == "org.scala-lang") {
-            useVersion(libs.versions.scala3.get())
-            because("the examples must compile against the compiler version this plugin variant publishes")
-        }
-    }
-}
-
-val javaTarget = 25
-
-tasks.withType<JavaCompile>().configureEach {
-    options.release.set(javaTarget)
-}
-
-tasks.withType<ScalaCompile>().configureEach {
-    sourceCompatibility = javaTarget.toString()
-    targetCompatibility = javaTarget.toString()
-    scalaCompileOptions.additionalParameters.addAll(
-        listOf(
-            "-release:$javaTarget",
-            "-J--add-modules=java.compiler"
-        )
-    )
-    scalaCompileOptions.forkOptions.jvmArgs =
-        (scalaCompileOptions.forkOptions.jvmArgs ?: emptyList()) + "--add-modules=java.compiler"
 }

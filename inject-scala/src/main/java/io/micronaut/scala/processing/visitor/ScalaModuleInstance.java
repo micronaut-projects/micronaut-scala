@@ -31,6 +31,8 @@ import io.micronaut.core.annotation.Internal;
 public interface ScalaModuleInstance {
 
     /**
+     * Returns whether the type of the field lists only the methods that are executable themselves.
+     *
      * @return Whether the type of the field lists only the methods that are executable
      *     themselves, rather than every method
      */

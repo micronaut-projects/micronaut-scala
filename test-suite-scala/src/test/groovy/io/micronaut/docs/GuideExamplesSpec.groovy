@@ -15,8 +15,15 @@
  */
 package io.micronaut.docs
 
+import io.micronaut.aop.InterceptorBindingDefinitions
 import io.micronaut.context.ApplicationContext
+import io.micronaut.core.annotation.Introspected
 import io.micronaut.core.beans.BeanIntrospection
+import io.micronaut.docs.annotations.Audited
+import io.micronaut.docs.annotations.Invoice
+import io.micronaut.docs.annotations.Managed
+import io.micronaut.docs.annotations.Part
+import io.micronaut.docs.annotations.Vehicle as AnnotatedVehicle
 import io.micronaut.docs.aop.AuditInterceptor
 import io.micronaut.docs.aop.OrderService
 import io.micronaut.docs.config.EngineConfiguration
@@ -262,5 +269,25 @@ class GuideExamplesSpec extends Specification {
         and: 'and each property description from the @param tag naming it'
         generated.text.contains('"description":"the SMTP host to connect to"')
         generated.text.contains('"description":"the port the SMTP host listens on"')
+    }
+
+    void "annotation examples preserve array members, property annotations, containers and defaults at runtime"() {
+        when:
+        def vehicleIntrospection = BeanIntrospection.getIntrospection(AnnotatedVehicle)
+        def vehicle = vehicleIntrospection.instantiate('Ford')
+        def partIntrospection = BeanIntrospection.getIntrospection(Part)
+        def part = partIntrospection.instantiate()
+        def partNumberProperty = partIntrospection.getRequiredProperty('partNumber', String)
+
+        then:
+        vehicle.make() == 'Ford'
+        vehicleIntrospection.getBeanProperties()*.name == ['make']
+        part.partNumber() == 'none'
+        partNumberProperty.stringValue(Introspected.Property).orElse(null) == 'part_number'
+        new Managed().annotationType() == Managed
+        Managed.getAnnotation(InterceptorBindingDefinitions).value().length == 2
+        new Invoice(42L).total() == 42L
+        new Audited('billing').category() == 'billing'
+        Audited.$lessinit$greater$default$1() == 'general'
     }
 }
