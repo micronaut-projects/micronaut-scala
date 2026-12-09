@@ -402,6 +402,10 @@ private[processing] object JavaClassFileBridge:
       annotationType
     )
 
+  def classFilePackageAnnotations(bytes: Array[Byte])(using Context, AnnotationDefaults): List[ScalaAnnotationData] =
+    ClassFileParameterAnnotations.classAnnotations(bytes).asScala.toList
+      .flatMap(annotation => Option(classFileAnnotationData(annotation)))
+
   def classFileAnnotationValue(value: Object)(using Context, AnnotationDefaults): Object | Null =
     value match
       case enumValue: ClassFileParameterAnnotations.EnumValue => enumValue.constantName

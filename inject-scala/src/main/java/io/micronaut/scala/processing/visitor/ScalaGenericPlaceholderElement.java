@@ -21,6 +21,7 @@ import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.GenericPlaceholderElement;
 import io.micronaut.inject.annotation.MutableAnnotationMetadata;
 import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
@@ -33,15 +34,25 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
 
     private final ScalaTypeData typeData;
     private final ScalaVisitorContext visitorContext;
+    private final @Nullable Element declaringElement;
 
     ScalaGenericPlaceholderElement(ScalaTypeData typeData, ScalaVisitorContext visitorContext) {
-        this(typeData, visitorContext, placeholderMetadata(typeData, visitorContext));
+        this(typeData, visitorContext, (Element) null);
     }
 
-    private ScalaGenericPlaceholderElement(ScalaTypeData typeData, ScalaVisitorContext visitorContext, AnnotationMetadata annotationMetadata) {
+    ScalaGenericPlaceholderElement(ScalaTypeData typeData, ScalaVisitorContext visitorContext, @Nullable Element declaringElement) {
+        this(typeData, visitorContext, placeholderMetadata(typeData, visitorContext), declaringElement);
+    }
+
+    private ScalaGenericPlaceholderElement(
+        ScalaTypeData typeData,
+        ScalaVisitorContext visitorContext,
+        AnnotationMetadata annotationMetadata,
+        @Nullable Element declaringElement) {
         super(typeData, visitorContext, annotationMetadata);
         this.typeData = typeData;
         this.visitorContext = visitorContext;
+        this.declaringElement = declaringElement;
     }
 
     /**
@@ -90,7 +101,10 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
 
     @Override
     public Optional<Element> getDeclaringElement() {
-        return Optional.empty();
+        if (declaringElement != null) {
+            return Optional.of(declaringElement);
+        }
+        return visitorContext.declaringElementForPlaceholder(typeData);
     }
 
     @Override
@@ -98,12 +112,12 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
         if (arrayDimensions == getArrayDimensions()) {
             return this;
         }
-        return new ScalaGenericPlaceholderElement(typeData.withArrayDimensions(arrayDimensions), visitorContext, getAnnotationMetadata());
+        return new ScalaGenericPlaceholderElement(typeData.withArrayDimensions(arrayDimensions), visitorContext, getAnnotationMetadata(), declaringElement);
     }
 
     @Override
     public ClassElement withAnnotationMetadata(AnnotationMetadata annotationMetadata) {
-        return new ScalaGenericPlaceholderElement(typeData, visitorContext, annotationMetadata);
+        return new ScalaGenericPlaceholderElement(typeData, visitorContext, annotationMetadata, declaringElement);
     }
 
     /**
@@ -113,7 +127,7 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
      */
     @Override
     ClassElement copy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
-        return new ScalaGenericPlaceholderElement(newTypeData, visitorContext, annotationMetadata);
+        return new ScalaGenericPlaceholderElement(newTypeData, visitorContext, annotationMetadata, declaringElement);
     }
 
     @Override

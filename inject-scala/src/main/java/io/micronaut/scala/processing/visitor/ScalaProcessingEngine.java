@@ -75,6 +75,7 @@ import java.util.ServiceConfigurationError;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
@@ -105,10 +106,12 @@ public final class ScalaProcessingEngine {
     private final Map<String, String> options;
     private final Function<String, ScalaAnnotationTypeData> annotationTypeResolver;
     private final Function<String, ScalaClassData> classpathClassResolver;
+    private final @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver;
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
     private final Map<String, ScalaClassData> sourceClasses = new LinkedHashMap<>();
+    private final Map<String, ScalaPackageData> sourcePackages = new LinkedHashMap<>();
     private final Map<Object, String> documentation = new IdentityHashMap<>();
     private final Set<String> generatedBeanDefinitions = new HashSet<>();
     private final IdentityHashMap<TypeElementVisitor<?, ?>, Set<String>> visitedTypes = new IdentityHashMap<>();
@@ -140,11 +143,52 @@ public final class ScalaProcessingEngine {
         BiConsumer<String, Object> infoReporter,
         BiConsumer<String, Object> warningReporter,
         BiConsumer<String, Object> errorReporter) {
+        this(
+            outputDirectory,
+            classpath,
+            options,
+            annotationTypeResolver,
+            classpathClassResolver,
+            null,
+            infoReporter,
+            warningReporter,
+            errorReporter
+        );
+    }
+
+    /**
+     * Runs Micronaut's Scala annotation processing pipeline for a compilation.
+     *
+     * @param outputDirectory The compiler class output directory
+     * @param classpath The compilation classpath
+     * @param options Micronaut processing options
+     * @param annotationTypeResolver Resolves an annotation type by name, for annotations never
+     *     seen on an extracted element
+     * @param classpathClassResolver Resolves a Scala class the compiler read from the classpath
+     *     by name, or {@code null} when the name is not one
+     * @param packageClassFileResolver Resolves package annotations from a {@code package-info.class}
+     *     file on the classpath, or {@code null} when disabled
+     * @param infoReporter The info reporter
+     * @param warningReporter The warning reporter
+     * @param errorReporter The error reporter
+     */
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public ScalaProcessingEngine(
+        File outputDirectory,
+        Collection<File> classpath,
+        Map<String, String> options,
+        Function<String, ScalaAnnotationTypeData> annotationTypeResolver,
+        Function<String, ScalaClassData> classpathClassResolver,
+        @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver,
+        BiConsumer<String, Object> infoReporter,
+        BiConsumer<String, Object> warningReporter,
+        BiConsumer<String, Object> errorReporter) {
         this.outputDirectory = outputDirectory;
         this.classpath = List.copyOf(classpath);
         this.options = Map.copyOf(options);
         this.annotationTypeResolver = annotationTypeResolver;
         this.classpathClassResolver = classpathClassResolver;
+        this.packageClassFileResolver = packageClassFileResolver;
         this.infoReporter = infoReporter;
         this.warningReporter = warningReporter;
         this.errorReporter = errorReporter;
@@ -160,6 +204,17 @@ public final class ScalaProcessingEngine {
             // Last extraction wins. Each compilation unit is extracted once, so a repeated name
             // means the model was re-extracted; keeping the first copy would pin the stale one.
             sourceClasses.put(sourceClass.name(), sourceClass);
+        }
+    }
+
+    /**
+     * Adds package objects observed by a Scala compiler phase.
+     *
+     * @param packageData The collected package objects
+     */
+    public void addPackages(Collection<ScalaPackageData> packageData) {
+        for (ScalaPackageData sourcePackage : packageData) {
+            sourcePackages.put(sourcePackage.name(), sourcePackage);
         }
     }
 
@@ -604,10 +659,12 @@ public final class ScalaProcessingEngine {
             context = new ScalaVisitorContext(
                 outputDirectory,
                 sourceClasses.values(),
+                sourcePackages.values(),
                 classpath,
                 options,
                 annotationTypeResolver,
                 classpathClassResolver,
+                packageClassFileResolver,
                 documentation,
                 infoReporter,
                 warningReporter,

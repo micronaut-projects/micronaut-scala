@@ -18,17 +18,13 @@ package io.micronaut.scala.processing.visitor;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.ElementQuery;
-import io.micronaut.inject.ast.FieldElement;
-import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.PropertyElement;
 import io.micronaut.inject.ast.PropertyElementQuery;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -239,17 +235,18 @@ final class ScalaHierarchyWalker {
         // overrides.
         ArrayDeque<ScalaTypeData> queue = new ArrayDeque<>(roots);
         Set<String> visited = new HashSet<>();
+        visited.add(owner.getName());
         while (!queue.isEmpty()) {
             ScalaTypeData type = queue.poll();
-            if (type == null || !visited.add(type.name())) {
+            if (type == null || universalSupertype(type.name()) || !visited.add(type.name())) {
                 continue;
             }
-            Optional<ScalaClassElement> sourceElement = visitorContext.sourceClassElement(type.name());
-            if (sourceElement.isEmpty()) {
-                collectClasspathMethods(owner, type, signatures, elements, visitorContext);
+            Optional<ScalaClassElement> resolvedElement = visitorContext.sourceClassElement(type.name())
+                .or(() -> visitorContext.classpathClassElement(type.name()));
+            if (resolvedElement.isEmpty()) {
                 continue;
             }
-            ScalaClassElement inheritedElement = sourceElement.get();
+            ScalaClassElement inheritedElement = resolvedElement.get();
             ScalaClassData inheritedData = inheritedElement.classData();
             if (inheritedData == null) {
                 continue;
@@ -270,78 +267,6 @@ final class ScalaHierarchyWalker {
         }
     }
 
-    /**
-     * Inherited methods of a classpath supertype, with the supertype's type variables bound.
-     *
-     * <p>A supertype read from the classpath used to contribute nothing at all, so a class
-     * extending a Java or already-compiled Scala base inherited none of its injectable
-     * members -- no inherited {@code @Inject} method, no inherited bean property. The
-     * classpath element walks its own hierarchy, so this does not recurse further. Universal
-     * supertypes are skipped because the source path never produces their members and neither can
-     * carry Micronaut metadata.</p>
-     *
-     * <p>Only the name used to be passed, so the element was built from the declaration alone and
-     * every inherited signature came back at its erasure: a repository extending
-     * {@code CrudRepository[Book, java.lang.Long]} reported {@code findAll} as
-     * {@code List<Object>}. The source-supertype walk beside this one already substitutes; this
-     * is the same step for a supertype compiled earlier, which is the common case, since the
-     * interfaces worth inheriting from are the ones a library published.</p>
-     *
-     * @param owner The queried class element
-     * @param type The supertype reference, carrying whatever it was parameterized with
-     * @param signatures The signatures already collected
-     * @param elements The collected elements
-     * @param visitorContext The visitor context
-     */
-    static void collectClasspathMethods(
-        ScalaClassElement owner,
-        ScalaTypeData type,
-        Set<MethodSignature> signatures,
-        List<Element> elements,
-        ScalaVisitorContext visitorContext) {
-        classpathElement(type.name(), visitorContext)
-            .map(element -> bindTypeArguments(element, type, visitorContext))
-            .ifPresent(classpathElement -> {
-                for (MethodElement method : classpathElement.getEnclosedElements(ElementQuery.ALL_METHODS)) {
-                    if (universalSupertype(method.getDeclaringType().getName())) {
-                        continue;
-                    }
-                    if (signatures.add(signature(method))) {
-                        elements.add(owned(owner, method));
-                    }
-                }
-            });
-    }
-
-    /**
-     * Fields of a classpath supertype, with the reference's type arguments bound as they are
-     * for its methods: an inherited {@code @Inject var item: T} through {@code Holder[String]}
-     * is an injection point for a {@code String}, not for a {@code T}.
-     *
-     * @param type The supertype reference
-     * @param fieldNames Field names collected so far (for shadowing)
-     * @param elements The collected elements
-     * @param visitorContext The visitor context
-     */
-    static void collectClasspathFields(
-        ScalaTypeData type,
-        Set<String> fieldNames,
-        List<Element> elements,
-        ScalaVisitorContext visitorContext) {
-        classpathElement(type.name(), visitorContext)
-            .map(element -> bindTypeArguments(element, type, visitorContext))
-            .ifPresent(classpathElement -> {
-                for (FieldElement field : classpathElement.getEnclosedElements(ElementQuery.ALL_FIELDS)) {
-                    if (universalSupertype(field.getDeclaringType().getName())) {
-                        continue;
-                    }
-                    if (fieldNames.add(field.getName())) {
-                        elements.add(field);
-                    }
-                }
-            });
-    }
-
     static <T extends Element> void collectInheritedFields(
         ScalaClassElement owner,
         @Nullable ScalaTypeData type,
@@ -350,46 +275,29 @@ final class ScalaHierarchyWalker {
         List<Element> elements,
         Set<String> visited,
         ScalaVisitorContext visitorContext) {
-        if (type == null || !visited.add(type.name())) {
+        if (type == null || universalSupertype(type.name()) || !visited.add(type.name())) {
             return;
         }
-        Optional<ScalaClassElement> sourceElement = visitorContext.sourceClassElement(type.name());
-        if (sourceElement.isEmpty()) {
-            collectClasspathFields(type, fieldNames, elements, visitorContext);
+        Optional<ScalaClassElement> resolvedElement = visitorContext.sourceClassElement(type.name())
+            .or(() -> visitorContext.classpathClassElement(type.name()));
+        if (resolvedElement.isEmpty()) {
             return;
         }
-        ScalaClassElement inheritedElement = sourceElement.get();
+        ScalaClassElement inheritedElement = resolvedElement.get();
         ScalaClassData inheritedData = inheritedElement.classData();
         if (inheritedData == null) {
             return;
         }
         Map<String, ScalaTypeData> substitutions = type.typeArguments();
-        owner.addDeclaredFieldElements(inheritedElement, ScalaTypeSubstitutor.substitute(inheritedData, substitutions), result, fieldNames, elements);
+        List<ScalaFieldData> fields = substitutions.isEmpty()
+            ? inheritedData.fields()
+            : inheritedData.fields().stream()
+                .map(field -> ScalaTypeSubstitutor.substitute(field, substitutions))
+                .toList();
+        owner.addDeclaredFieldElements(inheritedElement, fields, result, fieldNames, elements);
         collectInheritedFields(owner, ScalaTypeSubstitutor.substitute(inheritedData.superType(), substitutions), result, fieldNames, elements, visited, visitorContext);
         inheritedData.interfaces().forEach(interfaceType ->
             collectInheritedFields(owner, ScalaTypeSubstitutor.substitute(interfaceType, substitutions), result, fieldNames, elements, visited, visitorContext));
-    }
-
-    /**
-     * Applies a supertype reference's arguments to the element resolved for its declaration.
-     *
-     * @param element The declaration element
-     * @param type The reference, whose arguments are keyed by the declared parameter names
-     * @param visitorContext The visitor context
-     * @return The element with its type variables bound, or unchanged when the reference is raw
-     */
-    static ClassElement bindTypeArguments(
-        ClassElement element,
-        ScalaTypeData type,
-        ScalaVisitorContext visitorContext) {
-        Map<String, ScalaTypeData> arguments = type.typeArguments();
-        if (arguments.isEmpty()) {
-            return element;
-        }
-        Map<String, ClassElement> resolved = new LinkedHashMap<>(arguments.size());
-        arguments.forEach((name, argument) ->
-            resolved.put(name, visitorContext.getElementFactory().newClassElement(argument)));
-        return element.withTypeArguments(resolved);
     }
 
     static Optional<ClassElement> classpathElement(String name, ScalaVisitorContext visitorContext) {
@@ -410,21 +318,6 @@ final class ScalaHierarchyWalker {
 
     private static boolean universalSupertype(String name) {
         return UNIVERSAL_SUPERTYPES.contains(name);
-    }
-
-    private static MethodSignature signature(MethodElement method) {
-        return new MethodSignature(
-            method.getName(),
-            Arrays.stream(method.getParameters())
-                .map(parameter -> new TypeSignature(
-                    parameter.getGenericType().getName(),
-                    parameter.getGenericType().getArrayDimensions()))
-                .toList()
-        );
-    }
-
-    private static MethodElement owned(ScalaClassElement owner, MethodElement method) {
-        return method.getOwningType().getName().equals(owner.getName()) ? method : method.withNewOwningType(owner);
     }
 
     record MethodSignature(String name, List<TypeSignature> parameterTypes) {

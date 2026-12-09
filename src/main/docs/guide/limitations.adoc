@@ -16,6 +16,10 @@ A compilation that fails after generating files can also leave stale output.
 Run a clean build after deleting or renaming a bean, or when stale generated
 classes remain after a failed compilation.
 
+Compiling to a jar archive (`-d app.jar`) or an in-memory virtual output is not
+supported: compile to a class output directory so generated bean definitions and
+service descriptors can be written to disk.
+
 Recompiling only some sources does retain the definitions for unchanged sources.
 Each bean has its own registration marker, so a partial compilation does not
 replace a shared list of all beans.
@@ -31,6 +35,15 @@ When writing a visitor, keep these differences from Java source in mind:
   The element model reports that JVM visibility.
 * Scala `val` and `var` properties have private backing fields and accessor
   methods. A query for public fields will not find those backing fields.
+* `inline` methods (`inline def`, `transparent inline def`), `inline val` members
+  and `erased` members or parameters are omitted from the element model because
+  Scala 3 does not emit them in JVM bytecode.
+* `export` clauses produce forwarder methods on the exporting class, matching the
+  methods emitted in bytecode.
+* Scala 3 syntax does not allow annotations directly on a `package object`. Use
+  a Java `package-info.java` on the classpath (or joint compilation classpath)
+  when package-level annotations such as JSpecify `@NullMarked` are needed;
+  Scaladoc on a `package object` is still exposed on `PackageElement`.
 
-The model also includes trait parameters, `inline` methods and extension
-methods declared in a class body.
+The model continues to include trait parameters and extension methods declared in
+a class body.

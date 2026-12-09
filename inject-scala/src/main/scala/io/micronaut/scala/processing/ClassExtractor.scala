@@ -66,6 +66,7 @@ import io.micronaut.scala.processing.visitor.ScalaFieldData
 import io.micronaut.scala.processing.visitor.ScalaMethodData
 import io.micronaut.scala.processing.visitor.ScalaParameterData
 import io.micronaut.scala.processing.visitor.ScalaModuleInstance
+import io.micronaut.scala.processing.visitor.ScalaPackageData
 import io.micronaut.scala.processing.visitor.ScalaProcessingEngine
 import io.micronaut.scala.processing.visitor.ScalaPropertyData
 import io.micronaut.scala.processing.visitor.ScalaTypeData
@@ -109,7 +110,7 @@ private[processing] object ClassExtractor:
    * @param classes The classes just collected from this unit
    * @return The raw comments, keyed by native compiler object
    */
-  def documentation(classes: List[ScalaClassData])(using Context): JMap[Object, String] =
+  def documentation(classes: List[ScalaClassData], packages: List[ScalaPackageData] = Nil)(using Context): JMap[Object, String] =
     val comments = JIdentityHashMap[Object, String]()
     Comments.docCtx(summon[Context]).foreach { docstrings =>
       def record(nativeType: Object): Unit =
@@ -124,8 +125,32 @@ private[processing] object ClassExtractor:
         classData.fields().asScala.foreach(field => record(field.nativeType()))
         classData.properties().asScala.foreach(property => record(property.nativeType()))
       }
+      packages.foreach(packageData => record(packageData.nativeType()))
     }
     comments
+
+  def collectPackages(unit: CompilationUnit, defaults: Map[String, Map[String, Object]])(using Context): List[ScalaPackageData] =
+    caches.foreach(_.harvestedDefaults = defaults)
+    given AnnotationDefaults = AnnotationDefaults(defaults)
+    val packages = ListBuffer.empty[ScalaPackageData]
+    collectPackageTree(unit.tpdTree, packages)
+    packages.toList
+
+  private def collectPackageTree(tree: tpd.Tree, packages: ListBuffer[ScalaPackageData])(using Context, AnnotationDefaults): Unit =
+    tree match
+      case packageDef: tpd.PackageDef =>
+        packageDef.stats.foreach(stat => collectPackageTree(stat, packages))
+      case typeDef: tpd.TypeDef if typeDef.isClassDef && typeDef.symbol.denot.isPackageObject =>
+        val rawName = typeDef.symbol.enclosingPackageClass.fullName.toString
+        val packageName = if rawName == "<empty>" || rawName == "_root_" then "" else rawName
+        packages += ScalaPackageData(packageName, annotations(typeDef.symbol).asJava, typeDef)
+      case _ =>
+
+  def resolvePackageFromClassFile(packageName: String, bytes: Array[Byte])(using Context): ScalaPackageData | Null =
+    given AnnotationDefaults = AnnotationDefaults(harvestedDefaults)
+    val packageAnnotations = classFilePackageAnnotations(bytes)
+    if packageAnnotations.isEmpty then null
+    else ScalaPackageData(packageName, packageAnnotations.asJava, packageName)
 
   def collect(unit: CompilationUnit, defaults: Map[String, Map[String, Object]])(using Context): List[ScalaClassData] =
     caches.foreach(_.harvestedDefaults = defaults)
@@ -495,11 +520,17 @@ private[processing] object ScalaModelExtractor:
   def annotationDefaults(units: List[CompilationUnit])(using Context): Map[String, Map[String, Object]] =
     AnnotationExtractor.annotationDefaults(units)
 
-  def documentation(classes: List[ScalaClassData])(using Context): JMap[Object, String] =
-    ClassExtractor.documentation(classes)
+  def documentation(classes: List[ScalaClassData], packages: List[ScalaPackageData] = Nil)(using Context): JMap[Object, String] =
+    ClassExtractor.documentation(classes, packages)
+
+  def collectPackages(unit: CompilationUnit, defaults: Map[String, Map[String, Object]])(using Context): List[ScalaPackageData] =
+    ClassExtractor.collectPackages(unit, defaults)
 
   def collect(unit: CompilationUnit, defaults: Map[String, Map[String, Object]])(using Context): List[ScalaClassData] =
     ClassExtractor.collect(unit, defaults)
+
+  def resolvePackageFromClassFile(packageName: String, bytes: Array[Byte])(using Context): ScalaPackageData | Null =
+    ClassExtractor.resolvePackageFromClassFile(packageName, bytes)
 
   def resolveClasspathClass(name: String)(using Context): ScalaClassData | Null =
     ClassExtractor.resolveClasspathClass(name)

@@ -246,7 +246,7 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
     @Override
     public List<? extends GenericPlaceholderElement> getDeclaredTypeVariables() {
         return methodData.typeParameters().stream()
-            .map(visitorContext.getElementFactory()::newClassElement)
+            .map(typeParameter -> new ScalaGenericPlaceholderElement(typeParameter, visitorContext, this))
             .map(GenericPlaceholderElement.class::cast)
             .toList();
     }

@@ -107,7 +107,8 @@ private[processing] object MemberExtractor:
         methodReturnType(symbol.name.toString, symbol.info.finalResultType)
     val declared = annotations(symbol) ++ typeUseNullabilityAnnotations(returnType)
     val methodAnnotations = declared ++ newAnnotations(declared, classFile.returnType)
-    val parameters = symbol.paramSymss.flatten.filter(_.isTerm)
+    val parameters = symbol.paramSymss.flatten
+      .filter(parameter => parameter.isTerm && !hasFlag(parameter, Flags.Erased))
       .map(parameter => if overridden then parameterData(parameter) else overriddenParameterData(parameter))
       .zipAll(classFile.parameters, null, Nil)
       .collect { case (parameter, fromClassFile) if parameter != null => withAnnotations(parameter, fromClassFile) }
@@ -277,11 +278,16 @@ private[processing] object MemberExtractor:
   final case class ConstructorParameter(symbol: Symbol, tpe: Type, nativeType: Object)
 
   def constructorParameters(constructor: tpd.DefDef)(using Context): List[ConstructorParameter] =
-    constructor.termParamss.flatten.map(param => ConstructorParameter(param.symbol, param.tpt.tpe, param))
+    constructor.termParamss.flatten
+      .filterNot(param => hasFlag(param.symbol, Flags.Erased))
+      .map(param => ConstructorParameter(param.symbol, param.tpt.tpe, param))
 
   def constructorParameters(constructor: Symbol)(using Context): List[ConstructorParameter] =
     if constructor == Symbols.NoSymbol then Nil
-    else constructor.paramSymss.flatten.filter(_.isTerm).map(param => ConstructorParameter(param, param.info, param))
+    else
+      constructor.paramSymss.flatten
+        .filter(param => param.isTerm && !hasFlag(param, Flags.Erased))
+        .map(param => ConstructorParameter(param, param.info, param))
 
   def constructorProperties(
       parameters: List[ConstructorParameter],
@@ -413,7 +419,8 @@ private[processing] object MemberExtractor:
       !symbol.denot.isConstructor &&
       !hasFlag(symbol, Flags.Method) &&
       !hasFlag(symbol, Flags.Module) &&
-      !hasFlag(symbol, Flags.Artifact)
+      !hasFlag(symbol, Flags.Artifact) &&
+      !hasFlag(symbol, Flags.Erased | Flags.Inline)
 
   def isPropertySetterDeclaration(symbol: Symbol, name: String)(using Context): Boolean =
     name.endsWith("_=") &&
@@ -455,7 +462,7 @@ private[processing] object MemberExtractor:
     ScalaMethodData(
       if constructor then "<init>" else methodName(method.name),
       returnType,
-      method.termParamss.flatten.map(parameterData).asJava,
+      method.termParamss.flatten.filterNot(param => hasFlag(param.symbol, Flags.Erased)).map(parameterData).asJava,
       (if constructor then Nil else typeParameters(method)).asJava,
       thrownTypes(method.symbol).asJava,
       methodAnnotations.asJava,
