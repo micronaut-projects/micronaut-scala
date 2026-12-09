@@ -32,8 +32,9 @@ is built for version `{version}`. The build requires JDK 25.
 
 The integration supports dependency injection, bean introspection, AOP,
 configuration properties and annotation metadata. Runtime support includes
-converters for Scala collections and `Option`, along with Micronaut
-Serialization support for collections, `Option` and Scala 3 enums.
+converters for Scala collections, `Option`, Scala 3 enums, `BigDecimal`,
+`BigInt`, `FiniteDuration` and `Future`, along with Micronaut Serialization
+support for collections, `Option` and Scala 3 enums.
 
 Scala 2 is not supported.
 
