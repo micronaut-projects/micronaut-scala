@@ -3,7 +3,7 @@
 [![Maven Central](https://img.shields.io/maven-central/v/io.micronaut.scala/micronaut-inject-scala_3.9.0.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.micronaut.scala/micronaut-inject-scala_3.9.0)
 [![Build Status](https://github.com/micronaut-projects/micronaut-scala/actions/workflows/gradle.yml/badge.svg)](https://github.com/micronaut-projects/micronaut-scala/actions/workflows/gradle.yml)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=micronaut-projects_micronaut-scala&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=micronaut-projects_micronaut-scala)
-[![Revved up by Develocity](https://img.shields.io/badge/Revved%20up%20by-Develocity-06A0CE?logo=Gradle&labelColor=02303A)](https://ge.micronaut.io/scans)
+[![Revved up by Develocity](https://img.shields.io/badge/Revved%20up%20by-Develocity-06A0CE?logo=Gradle&labelColor=02303A)](https://develocity.micronaut.io/scans)
 
 Micronaut Scala contains the Scala 3 compiler plugin and its parity test
 harness. Scala 3.9.0 is the primary LTS compiler release. Separate plugin
