@@ -21,9 +21,11 @@ import dotty.tools.dotc.core.Types.Type
 import dotty.tools.dotc.util.Property
 import io.micronaut.scala.processing.visitor.ClassFileParameterAnnotations
 import io.micronaut.scala.processing.visitor.ScalaAnnotationData
+import io.micronaut.scala.processing.visitor.ScalaAnnotationMemberData
 import io.micronaut.scala.processing.visitor.ScalaAnnotationTypeData
 import io.micronaut.scala.processing.visitor.ScalaTypeData
 
+import java.util.LinkedHashMap
 import java.util.Map as JMap
 
 /**
@@ -120,6 +122,11 @@ private[processing] object ExtractionContext:
     val topLevelTypes = java.util.IdentityHashMap[Type, ScalaTypeData]()
     val nestedTypes = java.util.IdentityHashMap[Type, ScalaTypeData]()
     val classFiles = java.util.IdentityHashMap[Symbol, Option[ClassFileParameterAnnotations]]()
+    val staticMethods = java.util.IdentityHashMap[Symbol, Set[String]]()
+    val classFileDefaults = java.util.IdentityHashMap[Symbol, Map[String, Object]]()
+    val classSymbols = java.util.HashMap[String, Symbol]()
+    val symbolAnnotations = java.util.IdentityHashMap[Symbol, List[ScalaAnnotationData]]()
+    val annotationMemberData = java.util.IdentityHashMap[Symbol, LinkedHashMap[String, ScalaAnnotationMemberData]]()
     /**
      * The names a recursion guard has cut short, in order. A guard fires when a type's
      * hierarchy reaches a name already being modelled. If that name was introduced *inside*
@@ -145,6 +152,11 @@ private[processing] object ExtractionContext:
       topLevelTypes.clear()
       nestedTypes.clear()
       classFiles.clear()
+      staticMethods.clear()
+      classFileDefaults.clear()
+      classSymbols.clear()
+      symbolAnnotations.clear()
+      annotationMemberData.clear()
       cuts.clear()
 
   /**

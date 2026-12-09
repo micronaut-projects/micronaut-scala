@@ -26,8 +26,10 @@ import io.micronaut.inject.visitor.TypeElementVisitor;
 final class LoadedScalaVisitor implements Ordered {
 
     private final TypeElementVisitor<?, ?> visitor;
-    private String classAnnotation = Object.class.getName();
-    private String elementAnnotation = Object.class.getName();
+    private final String classAnnotation;
+    private final String elementAnnotation;
+    private final boolean matchAllClasses;
+    private final boolean matchAllElements;
 
     LoadedScalaVisitor(TypeElementVisitor<?, ?> visitor) {
         this.visitor = visitor;
@@ -35,19 +37,19 @@ final class LoadedScalaVisitor implements Ordered {
             visitor.getClass(),
             TypeElementVisitor.class
         );
+        String resolvedClassAnnotation;
+        String resolvedElementAnnotation;
         if (classes != null && classes.length == 2) {
-            classAnnotation = classes[0] == Object.class ? visitor.getClassType() : classes[0].getName();
-            elementAnnotation = classes[1] == Object.class ? visitor.getElementType() : classes[1].getName();
+            resolvedClassAnnotation = classes[0] == Object.class ? visitor.getClassType() : classes[0].getName();
+            resolvedElementAnnotation = classes[1] == Object.class ? visitor.getElementType() : classes[1].getName();
         } else {
-            classAnnotation = visitor.getClassType();
-            elementAnnotation = visitor.getElementType();
+            resolvedClassAnnotation = visitor.getClassType();
+            resolvedElementAnnotation = visitor.getElementType();
         }
-        if (classAnnotation == null || classAnnotation.equals(Object.class.getName())) {
-            classAnnotation = Object.class.getName();
-        }
-        if (elementAnnotation == null || elementAnnotation.equals(Object.class.getName())) {
-            elementAnnotation = Object.class.getName();
-        }
+        this.matchAllClasses = resolvedClassAnnotation == null || resolvedClassAnnotation.equals(Object.class.getName());
+        this.matchAllElements = resolvedElementAnnotation == null || resolvedElementAnnotation.equals(Object.class.getName());
+        this.classAnnotation = this.matchAllClasses ? Object.class.getName() : resolvedClassAnnotation;
+        this.elementAnnotation = this.matchAllElements ? Object.class.getName() : resolvedElementAnnotation;
     }
 
     TypeElementVisitor<?, ?> getVisitor() {
@@ -55,11 +57,11 @@ final class LoadedScalaVisitor implements Ordered {
     }
 
     boolean matchesClass(AnnotationMetadata annotationMetadata) {
-        return classAnnotation.equals(Object.class.getName()) || annotationMetadata.hasStereotype(classAnnotation);
+        return matchAllClasses || annotationMetadata.hasStereotype(classAnnotation);
     }
 
     boolean matchesElement(AnnotationMetadata annotationMetadata) {
-        return elementAnnotation.equals(Object.class.getName()) || annotationMetadata.hasStereotype(elementAnnotation);
+        return matchAllElements || annotationMetadata.hasStereotype(elementAnnotation);
     }
 
     @Override
