@@ -37,7 +37,10 @@ When writing a visitor, keep these differences from Java source in mind:
   methods. A query for public fields will not find those backing fields.
 * `inline` methods (`inline def`, `transparent inline def`), `inline val` members
   and `erased` members or parameters are omitted from the element model because
-  Scala 3 does not emit them in JVM bytecode.
+  Scala 3 does not emit them in JVM bytecode. The exception is an `inline`
+  method that overrides or implements a method that is not `inline`: Scala 3
+  keeps it in the bytecode for dynamic dispatch, so it stays in the model and can
+  carry `@Executable`.
 * `export` clauses produce forwarder methods on the exporting class, matching the
   methods emitted in bytecode.
 * Scala 3 syntax does not allow annotations directly on a `package object`. Use

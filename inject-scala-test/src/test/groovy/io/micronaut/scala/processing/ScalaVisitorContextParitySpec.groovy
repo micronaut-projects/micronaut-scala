@@ -128,6 +128,65 @@ class Target:
         !sharedMethodMutated
     }
 
+    void 'every member reached through a read-only class element is read-only and readable'() {
+        given:
+        Map<String, Boolean> threw = [:]
+        Map<String, Boolean> sharedMutated = [:]
+        String optionalDefault = null
+
+        when:
+        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
+            def readOnlyFactory = ctx.elementAnnotationMetadataFactory.readOnly()
+            def attempt = { String key, Closure write ->
+                try {
+                    write()
+                    threw[key] = false
+                } catch (UnsupportedOperationException ignored) {
+                    threw[key] = true
+                }
+            }
+            ClassElement target = ctx.getClassElement('ro.Target', readOnlyFactory).orElseThrow()
+            attempt('constructor') { target.primaryConstructor.orElseThrow().annotate('ro.Marker') }
+            sharedMutated.constructor = ctx.getClassElement('ro.Target').orElseThrow()
+                .primaryConstructor.orElseThrow().hasAnnotation('ro.Marker')
+
+            ClassElement box = ctx.getClassElement('ro.Box', readOnlyFactory).orElseThrow()
+                .withTypeArguments([ctx.getClassElement('java.lang.String').orElseThrow()])
+            attempt('parameterised') { box.findMethod('get').orElseThrow().annotate('ro.Marker') }
+            sharedMutated.parameterised = ctx.getClassElement('ro.Box').orElseThrow()
+                .findMethod('get').orElseThrow().hasAnnotation('ro.Marker')
+
+            optionalDefault = ctx.getClassElement('ro.Settings', readOnlyFactory).orElseThrow()
+                .findMethod('getName').orElseThrow()
+                .methodAnnotationMetadata.stringValue('io.micronaut.core.bind.annotation.Bindable', 'defaultValue')
+                .orElse(null)
+        }) {
+            ScalaCompiler.buildClassElement('ro.Target', '''
+package ro
+
+class Marker extends scala.annotation.StaticAnnotation
+
+class Target(val size: Int)
+
+class Box[T]:
+  def get(value: T): T = value
+
+@io.micronaut.context.annotation.ConfigurationProperties("settings")
+trait Settings:
+  def getName(): Option[String]
+''')
+        }
+
+        then: 'a constructor, and a method of a parameterised view, cannot be annotated'
+        threw.constructor
+        threw.parameterised
+        !sharedMutated.constructor
+        !sharedMutated.parameterised
+
+        and: 'the default an optional configuration accessor gains on first read is there'
+        optionalDefault == ''
+    }
+
     void 'a member inherited through a parameterised supertype is declared by the parameterised type'() {
         given: 'a library class Base[T], compiled earlier and read from the classpath'
         Path library = precompile(ScalaCompiler.SourceFile.scala('declib.Base', '''

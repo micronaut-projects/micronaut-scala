@@ -26,6 +26,7 @@ import io.micronaut.core.bind.annotation.Bindable;
 import io.micronaut.inject.ast.ConstructorElement;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.ParameterElement;
+import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 import io.micronaut.inject.ast.PropertyElement;
 import io.micronaut.inject.configuration.ConfigurationMetadataBuilder;
 
@@ -41,6 +42,19 @@ public final class ScalaConstructorElement extends ScalaMethodElement implements
 
     ScalaConstructorElement(ScalaClassElement declaringType, ScalaMethodData methodData, ScalaVisitorContext visitorContext) {
         super(declaringType, methodData, visitorContext);
+        annotateConfigurationInjectIfNecessary();
+    }
+
+    /**
+     * A constructor with its own view of its metadata, such as a read-only copy; see
+     * {@code ScalaClassElement.isolateMembers}.
+     */
+    ScalaConstructorElement(
+        ScalaClassElement declaringType,
+        ScalaMethodData methodData,
+        ScalaVisitorContext visitorContext,
+        ElementAnnotationMetadata elementAnnotationMetadata) {
+        super(declaringType, declaringType, methodData, visitorContext, elementAnnotationMetadata);
         annotateConfigurationInjectIfNecessary();
     }
 
@@ -74,7 +88,7 @@ public final class ScalaConstructorElement extends ScalaMethodElement implements
     private void annotateConfigurationInjectIfNecessary() {
         boolean configuration = declaringType.hasStereotype(ConfigurationReader.class)
             && constructorParametersAreBeanProperties();
-        if (configuration) {
+        if (configuration && !hasDeclaredAnnotation(ConfigurationInject.class)) {
             annotate(ConfigurationInject.class);
         }
         ParameterElement[] parameters = getParameters();

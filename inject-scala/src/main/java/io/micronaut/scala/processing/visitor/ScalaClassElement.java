@@ -931,8 +931,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     /**
-     * Builds this type's methods and fields through the factory it was built through, when that
-     * is not the context's. A read-only factory makes the type itself refuse to change, and the members
+     * Builds this type's members through the factory it was built through, when that is not the
+     * context's. A read-only factory makes the type itself refuse to change, and the members
      * have to as well: through the shared view a visitor annotating
      * {@code readOnlyClass.findMethod(...).get()} changed what every later visitor saw.
      *
@@ -951,14 +951,37 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         return factory == null ? shared : factory.buildMutable(shared.getAnnotationMetadata());
     }
 
+    /**
+     * {@link #isolated} for a method. A method's metadata gains defaults the first time it is
+     * read -- an {@code Option} configuration accessor its {@code @Bindable} -- and a read-only
+     * copy cannot take them. They are applied to the shared view first, as any lookup would
+     * apply them, so the copy has them and has nothing to add.
+     */
+    private ElementAnnotationMetadata isolatedMethodView(ScalaClassElement declaringElement, ScalaMethodData method, ElementAnnotationMetadata shared) {
+        if (memberMetadataFactory == null) {
+            return shared;
+        }
+        new ScalaMethodElement(declaringElement, this, method, visitorContext, shared).getMethodAnnotationMetadata();
+        return isolated(shared);
+    }
+
     final ScalaConstructorElement constructorElement(ScalaMethodData constructor) {
+        if (memberMetadataFactory != null) {
+            return constructorElements.computeIfAbsent(constructor, ignored -> {
+                // The shared element first, for the @ConfigurationInject it adds to the shared
+                // view as any lookup would; the copy then has it and adds nothing itself.
+                new ScalaConstructorElement(this, constructor, visitorContext);
+                return new ScalaConstructorElement(
+                    this, constructor, visitorContext, isolated(visitorContext.ownerScope(getName(), constructor).memberView()));
+            });
+        }
         return constructorElements.computeIfAbsent(constructor, ignored -> new ScalaConstructorElement(this, constructor, visitorContext));
     }
 
     final ScalaMethodElement methodElement(ScalaMethodData method) {
         if (memberMetadataFactory != null) {
             return methodElements.computeIfAbsent(method, ignored -> new ScalaMethodElement(
-                this, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).memberView())));
+                this, this, method, visitorContext, isolatedMethodView(this, method, visitorContext.ownerScope(getName(), method).memberView())));
         }
         return methodElements.computeIfAbsent(method, ignored -> new ScalaMethodElement(this, method, visitorContext));
     }
@@ -1011,7 +1034,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The method as read through this class
      */
     final ScalaMethodElement inheritedMethodElement(ScalaClassElement declaringElement, ScalaMethodData method) {
-        return new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).memberView()));
+        return new ScalaMethodElement(declaringElement, this, method, visitorContext, isolatedMethodView(declaringElement, method, visitorContext.ownerScope(getName(), method).memberView()));
     }
 
     /**
@@ -1036,7 +1059,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The accessor as a component of the property
      */
     final ScalaMethodElement propertyAccessorElement(ScalaClassElement declaringElement, ScalaMethodData method) {
-        return new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).propertyComponentView()));
+        return new ScalaMethodElement(declaringElement, this, method, visitorContext, isolatedMethodView(declaringElement, method, visitorContext.ownerScope(getName(), method).propertyComponentView()));
     }
 
     /**
@@ -1200,6 +1223,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             : new ScalaClassElement(classData, newTypeData, visitorContext, annotationMetadata);
         // Core re-annotates the produced type of a factory before reading its methods.
         copied.executableMethodsOnly = executableMethodsOnly;
+        // And a read-only type's copies, such as its parameterised views, stay read-only.
+        copied.memberMetadataFactory = memberMetadataFactory;
         return copied;
     }
 
