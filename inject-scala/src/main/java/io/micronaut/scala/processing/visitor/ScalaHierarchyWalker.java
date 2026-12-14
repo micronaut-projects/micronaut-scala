@@ -252,8 +252,9 @@ final class ScalaHierarchyWalker {
                 continue;
             }
             Map<String, ScalaTypeData> substitutions = type.typeArguments();
+            ScalaClassElement declaringElement = inheritedElement.parameterizedAs(type);
             inheritedData.methods().forEach(method ->
-                owner.addMethodElement(ScalaTypeSubstitutor.substitute(method, substitutions), inheritedElement, signatures, elements));
+                owner.addMethodElement(ScalaTypeSubstitutor.substitute(method, substitutions), declaringElement, signatures, elements));
             ScalaTypeData superType = ScalaTypeSubstitutor.substitute(inheritedData.superType(), substitutions);
             if (superType != null) {
                 queue.add(superType);
@@ -294,7 +295,7 @@ final class ScalaHierarchyWalker {
             : inheritedData.fields().stream()
                 .map(field -> ScalaTypeSubstitutor.substitute(field, substitutions))
                 .toList();
-        owner.addDeclaredFieldElements(inheritedElement, fields, result, fieldNames, elements);
+        owner.addDeclaredFieldElements(inheritedElement.parameterizedAs(type), fields, result, fieldNames, elements);
         collectInheritedFields(owner, ScalaTypeSubstitutor.substitute(inheritedData.superType(), substitutions), result, fieldNames, elements, visited, visitorContext);
         inheritedData.interfaces().forEach(interfaceType ->
             collectInheritedFields(owner, ScalaTypeSubstitutor.substitute(interfaceType, substitutions), result, fieldNames, elements, visited, visitorContext));

@@ -114,6 +114,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final Function<String, ScalaAnnotationTypeData> annotationTypeResolver;
     private final Function<String, ScalaClassData> classpathClassResolver;
     private final @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver;
+    // Set once close() has released the processing classloader, which then finds nothing.
+    private volatile boolean classLoaderClosed;
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -333,7 +335,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             }
         }
         for (ScalaFieldData field : classData.fields()) {
-            if (field == element) {
+            if (sameDeclaration(field, element)) {
                 return true;
             }
         }
@@ -346,15 +348,30 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     }
 
     private boolean ownsMethodElement(ScalaMethodData method, ScalaAnnotatedElementData element) {
-        if (method == element) {
+        if (sameDeclaration(method, element)) {
             return true;
         }
         for (ScalaParameterData parameter : method.parameters()) {
-            if (parameter == element) {
+            if (sameDeclaration(parameter, element)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Whether two member records are the same declaration. The record itself, or a copy of it:
+     * {@link ScalaTypeSubstitutor} makes a new record for every member of a parameterised class,
+     * and keeps the native compiler object it was made from. Matching the record alone missed
+     * every substituted member, so its declaring class -- and that class's type annotations --
+     * was never found for it.
+     */
+    @SuppressWarnings("ReferenceEquality")
+    private static boolean sameDeclaration(ScalaAnnotatedElementData candidate, ScalaAnnotatedElementData element) {
+        return candidate == element
+            || (candidate.getClass() == element.getClass()
+                && candidate.nativeType() == element.nativeType()
+                && candidate.name().equals(element.name()));
     }
 
     private boolean ownsPropertyElement(ScalaPropertyData property, ScalaAnnotatedElementData element) {
@@ -453,13 +470,24 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         return packageClassFileResolver.apply(packageName, bytes);
     }
 
+    /**
+     * A resource of the compilation, read through the processing classloader while it is open:
+     * it holds the output directory and the whole classpath, so its answer is final, a missing
+     * resource included. Searching every entry again after a miss reopened every jar of the
+     * classpath, once for each package without a {@code package-info}. The entries are read
+     * directly only once the loader is closed, or when it is not the plugin's own.
+     */
     private byte @Nullable [] readClasspathResource(String resourcePath) {
+        boolean loaderAnswers = !classLoaderClosed && classLoader instanceof ScalaProcessingClassLoader;
         try (InputStream stream = classLoader.getResourceAsStream(resourcePath)) {
             if (stream != null) {
                 return stream.readAllBytes();
             }
         } catch (IOException ignored) {
-            // Fall through to direct classpath scan (e.g. after processing closes the classloader).
+            loaderAnswers = false;
+        }
+        if (loaderAnswers) {
+            return null;
         }
         byte @Nullable [] fromOutput = readResourceFromEntry(outputDirectory, resourcePath);
         if (fromOutput != null) {
@@ -630,6 +658,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      */
     void close(boolean releaseClassLoader) {
         if (releaseClassLoader && classLoader instanceof ScalaProcessingClassLoader processingClassLoader) {
+            classLoaderClosed = true;
             try {
                 processingClassLoader.close();
             } catch (IOException e) {

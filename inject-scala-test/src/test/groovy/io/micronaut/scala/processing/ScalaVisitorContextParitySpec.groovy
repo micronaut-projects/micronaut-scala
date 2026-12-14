@@ -91,6 +91,8 @@ class Dummy
         given:
         boolean threwUnsupported = false
         boolean sharedMutated = true
+        boolean methodThrewUnsupported = false
+        boolean sharedMethodMutated = true
 
         when:
         ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
@@ -102,16 +104,83 @@ class Dummy
                 threwUnsupported = true
             }
             sharedMutated = ctx.getClassElement('probe.Target').orElseThrow().hasAnnotation('probe.Marker')
+            try {
+                readOnlyElement.findMethod('run').orElseThrow().annotate('probe.Marker')
+            } catch (UnsupportedOperationException ignored) {
+                methodThrewUnsupported = true
+            }
+            sharedMethodMutated = ctx.getClassElement('probe.Target').orElseThrow()
+                .findMethod('run').orElseThrow().hasAnnotation('probe.Marker')
         }) {
             ScalaCompiler.buildClassElement('probe.Target', '''
 package probe
-class Target
+class Target:
+  def run(): Unit = ()
 ''')
         }
 
         then:
         threwUnsupported
         !sharedMutated
+
+        and: 'its methods are read-only too, and the shared method is left as it was'
+        methodThrewUnsupported
+        !sharedMethodMutated
+    }
+
+    void 'a member inherited through a parameterised supertype is declared by the parameterised type'() {
+        given: 'a library class Base[T], compiled earlier and read from the classpath'
+        Path library = precompile(ScalaCompiler.SourceFile.scala('declib.Base', '''
+package declib
+
+class Base[T]:
+  def get(value: T): T = value
+  var held: T = null.asInstanceOf[T]
+'''))
+
+        when:
+        ClassElement child = buildClassElementAgainst([library], 'decapp.Child', '''
+package decapp
+
+class Child extends declib.Base[String]
+''')
+        def get = child.findMethod('get').orElseThrow()
+        def held = child.findField('held').orElseThrow()
+
+        then: 'the signature is substituted, and so is the type that declares it'
+        get.parameters[0].genericType.name == 'java.lang.String'
+        get.declaringType.name == 'declib.Base'
+        get.declaringType.typeArguments.get('T').name == 'java.lang.String'
+        held.declaringType.typeArguments.get('T').name == 'java.lang.String'
+    }
+
+    void 'a substituted member is enclosed by the class declaring it, for its type annotations'() {
+        given:
+        List<String> enclosingClasses = []
+
+        when: '''the member of a parameterised class is a new record, made by the substitution, and
+                 was matched to its class by identity alone'''
+        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
+            def get = ctx.getClassElement('subst.Child').orElseThrow().findMethod('get').orElseThrow()
+            def methodData = get.methodData
+            assert methodData.parameters().first().resolvedType().name() == 'java.lang.String'
+            enclosingClasses.addAll(ctx.annotationMetadataBuilder.buildHierarchy(methodData, true, false)
+                .findAll { it.getClass().simpleName == 'ScalaClassData' }
+                .collect { it.name() })
+        }) {
+            ScalaCompiler.buildClassElement('subst.Child', '''
+package subst
+
+@jakarta.inject.Named("base")
+class Base[T]:
+  def get(value: T): T = value
+
+class Child extends Base[String]
+''')
+        }
+
+        then:
+        enclosingClasses == ['subst.Base']
     }
 
     void 'element annotation metadata factory preserves type-use and generic placeholder annotations'() {

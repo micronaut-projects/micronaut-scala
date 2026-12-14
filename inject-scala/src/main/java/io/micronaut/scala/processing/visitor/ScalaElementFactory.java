@@ -46,9 +46,11 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
         }
         ScalaClassElement base = newClassElementForData(type);
         ElementAnnotationMetadata metadata = annotationMetadataFactory.build(base);
-        return type.enumType()
+        ScalaClassElement element = type.enumType()
             ? new ScalaEnumElement(type, visitorContext, metadata)
             : new ScalaClassElement(type, visitorContext, metadata);
+        element.isolateMembers(annotationMetadataFactory);
+        return element;
     }
 
     @Override

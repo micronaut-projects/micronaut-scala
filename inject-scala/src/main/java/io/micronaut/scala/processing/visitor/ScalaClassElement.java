@@ -37,6 +37,7 @@ import io.micronaut.inject.ast.PackageElement;
 import io.micronaut.inject.ast.PropertyElement;
 import io.micronaut.inject.ast.PropertyElementQuery;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
+import io.micronaut.inject.ast.annotation.ElementAnnotationMetadataFactory;
 import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
 import io.micronaut.inject.ast.beans.BeanElementBuilder;
 import io.micronaut.inject.ast.utils.AstBeanPropertiesUtils;
@@ -94,6 +95,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private int defaultBeanPropertiesVersion = -1;
     // Set on the type of an object's MODULE$ field only; see withExecutableMethodsOnly.
     private boolean executableMethodsOnly;
+    // Set on a type built through a factory other than the context's, such as a read-only one;
+    // see isolateMembers.
+    private @Nullable ElementAnnotationMetadataFactory memberMetadataFactory;
 
     ScalaClassElement(ScalaClassData classData, ScalaVisitorContext visitorContext) {
         this(classData, visitorContext, visitorContext.annotationMetadata(classData));
@@ -926,15 +930,44 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         });
     }
 
+    /**
+     * Builds this type's methods and fields through the factory it was built through, when that
+     * is not the context's. A read-only factory makes the type itself refuse to change, and the members
+     * have to as well: through the shared view a visitor annotating
+     * {@code readOnlyClass.findMethod(...).get()} changed what every later visitor saw.
+     *
+     * @param factory The factory this type was built through
+     */
+    final void isolateMembers(ElementAnnotationMetadataFactory factory) {
+        this.memberMetadataFactory = factory;
+    }
+
+    /**
+     * A member's view of its metadata as this type hands it out: the shared view, or a copy built
+     * by the factory this type was built through; see {@link #isolateMembers}.
+     */
+    private ElementAnnotationMetadata isolated(ElementAnnotationMetadata shared) {
+        ElementAnnotationMetadataFactory factory = memberMetadataFactory;
+        return factory == null ? shared : factory.buildMutable(shared.getAnnotationMetadata());
+    }
+
     final ScalaConstructorElement constructorElement(ScalaMethodData constructor) {
         return constructorElements.computeIfAbsent(constructor, ignored -> new ScalaConstructorElement(this, constructor, visitorContext));
     }
 
     final ScalaMethodElement methodElement(ScalaMethodData method) {
+        if (memberMetadataFactory != null) {
+            return methodElements.computeIfAbsent(method, ignored -> new ScalaMethodElement(
+                this, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).memberView())));
+        }
         return methodElements.computeIfAbsent(method, ignored -> new ScalaMethodElement(this, method, visitorContext));
     }
 
     final ScalaFieldElement fieldElement(ScalaFieldData field) {
+        if (memberMetadataFactory != null) {
+            return fieldElements.computeIfAbsent(field, ignored -> new ScalaFieldElement(
+                this, this, field, visitorContext, isolated(visitorContext.ownerScope(getName(), field).memberView())));
+        }
         return fieldElements.computeIfAbsent(field, ignored -> new ScalaFieldElement(this, field, visitorContext));
     }
 
@@ -978,7 +1011,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The method as read through this class
      */
     final ScalaMethodElement inheritedMethodElement(ScalaClassElement declaringElement, ScalaMethodData method) {
-        return new ScalaMethodElement(declaringElement, this, method, visitorContext, visitorContext.ownerScope(getName(), method).memberView());
+        return new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).memberView()));
     }
 
     /**
@@ -989,7 +1022,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The field as read through this class
      */
     final ScalaFieldElement inheritedFieldElement(ScalaClassElement declaringElement, ScalaFieldData field) {
-        return new ScalaFieldElement(declaringElement, this, field, visitorContext, visitorContext.ownerScope(getName(), field).memberView());
+        return new ScalaFieldElement(declaringElement, this, field, visitorContext, isolated(visitorContext.ownerScope(getName(), field).memberView()));
     }
 
     /**
@@ -1003,7 +1036,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The accessor as a component of the property
      */
     final ScalaMethodElement propertyAccessorElement(ScalaClassElement declaringElement, ScalaMethodData method) {
-        return new ScalaMethodElement(declaringElement, this, method, visitorContext, visitorContext.ownerScope(getName(), method).propertyComponentView());
+        return new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).propertyComponentView()));
     }
 
     /**
@@ -1014,7 +1047,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The field as a component of the property
      */
     final ScalaFieldElement propertyFieldElement(ScalaClassElement declaringElement, ScalaFieldData field) {
-        return new ScalaFieldElement(declaringElement, this, field, visitorContext, visitorContext.ownerScope(getName(), field).propertyComponentView());
+        return new ScalaFieldElement(declaringElement, this, field, visitorContext, isolated(visitorContext.ownerScope(getName(), field).propertyComponentView()));
     }
 
     @Override
@@ -1136,6 +1169,24 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         Map<String, ScalaTypeData> resolved = new LinkedHashMap<>();
         typeArguments.forEach((name, element) -> resolved.put(name, typeDataOf(element)));
         return copy(typeData.withTypeArguments(resolved), getAnnotationMetadata());
+    }
+
+    /**
+     * This declaration as a supertype reference names it: {@code Base[String]} rather than
+     * {@code Base[T]}. The members inherited through the reference are substituted, and the
+     * type they report as declaring them has to be as well, or
+     * {@code method.getDeclaringType().getTypeArguments()} answered {@code T} for a method whose
+     * own signature already said {@code String}.
+     *
+     * @param reference The supertype reference
+     * @return This element with the reference's type arguments, or this element when it has none
+     */
+    final ScalaClassElement parameterizedAs(ScalaTypeData reference) {
+        Map<String, ScalaTypeData> arguments = reference.typeArguments();
+        if (arguments.isEmpty() || classData == null) {
+            return this;
+        }
+        return (ScalaClassElement) copy(typeData.withTypeArguments(arguments), getAnnotationMetadata());
     }
 
     /**

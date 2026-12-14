@@ -18,6 +18,7 @@ package io.micronaut.scala.processing
 import io.micronaut.core.annotation.NullMarked
 import io.micronaut.inject.ast.ClassElement
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import io.micronaut.scala.processing.test.ScalaCompiler
 
 import javax.tools.JavaCompiler
 import javax.tools.StandardJavaFileManager
@@ -25,6 +26,7 @@ import javax.tools.ToolProvider
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.function.Consumer
 
 /**
  * Verifies package-info/package-object metadata and JSpecify @NullMarked/@NullUnmarked semantics.
@@ -96,6 +98,38 @@ class OptOutService:
         javaOut.parent.toFile().deleteDir()
     }
 
+    void 'an inherited member keeps the nullability defaults of the package that declares it'() {
+        given: 'pkgnull is @NullMarked by its package-info, and unmarked is not'
+        Path javaOut = compileJavaPackageInfo()
+
+        when:
+        ClassElement child = buildClassElementAgainst([javaOut], 'unmarked.Child', '''
+package pkgnull {
+  class Base:
+    def greet(input: String): String = input
+}
+
+package unmarked {
+  class Child extends pkgnull.Base:
+    def own(input: String): String = input
+}
+''')
+
+        then: 'what javac reports: the default is that of the declaration, not of the subclass'
+        !child.package.hasStereotype(NullMarked)
+        def greet = child.findMethod('greet').get()
+        greet.declaringType.name == 'pkgnull.Base'
+        greet.isNonNull()
+        greet.parameters[0].isNonNull()
+
+        and: 'a member the unmarked subclass declares itself has no default'
+        !child.findMethod('own').get().isNonNull()
+        !child.findMethod('own').get().parameters[0].isNonNull()
+
+        cleanup:
+        javaOut.parent.toFile().deleteDir()
+    }
+
     void 'reads Scaladoc comments from Scala package objects'() {
         given:
         ClassElement target = buildClassElement('docpkg.parent.sub.Target', '''
@@ -113,6 +147,39 @@ package docpkg.parent.sub {
 
         expect:
         target.package.name == 'docpkg.parent.sub'
+        target.package.documentation.orElse('').contains('Package documentation from package object.')
+    }
+
+    void 'a file with top-level definitions does not replace the package object of another file'() {
+        given:
+        ClassElement target = null
+
+        when: '''one file documents the package in its package object, and a later file of the same
+                 package declares a top-level def, which dotty wraps in an object of its own'''
+        ScalaCompiler.compile([
+            ScalaCompiler.SourceFile.scala('docsplit.sub.package', '''
+package docsplit
+
+/** Package documentation from package object. */
+package object sub:
+  val marker = 1
+'''),
+            ScalaCompiler.SourceFile.scala('docsplit.sub.Target', '''
+package docsplit.sub
+
+def helper(): Int = 1
+
+class Target
+''')
+        ], [], { ClassElement element ->
+            if (element.name == 'docsplit.sub.Target') {
+                target = element
+            }
+        } as Consumer<ClassElement>)
+
+        then:
+        target != null
+        target.package.name == 'docsplit.sub'
         target.package.documentation.orElse('').contains('Package documentation from package object.')
     }
 

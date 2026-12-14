@@ -72,6 +72,11 @@ abstract class AbstractScalaMemberElement extends AbstractScalaElement implement
      * walk here, every unannotated member of a `@NullMarked` Scala class reported neither
      * nullable nor non-null, so binding and validation treated it as unconstrained.</p>
      *
+     * <p>The walk starts from the type that declares the member, not the one it was looked up
+     * through: javac walks out from the declaration. A method inherited from a class in a
+     * `@NullMarked` package keeps its non-null defaults when a subclass in an unmarked package
+     * is asked for it.</p>
+     *
      * @return true when this member, or the type declaring it, is null-marked
      */
     protected boolean hasNullMarked() {
@@ -81,10 +86,11 @@ abstract class AbstractScalaMemberElement extends AbstractScalaElement implement
         if (hasStereotype(NullMarked.class)) {
             return true;
         }
-        if (getOwningType() instanceof ScalaClassElement scalaOwner) {
-            return scalaOwner.hasNullMarked();
+        ClassElement declaring = getDeclaringType();
+        if (declaring instanceof ScalaClassElement scalaDeclaring) {
+            return scalaDeclaring.hasNullMarked();
         }
-        return getOwningType().hasStereotype(NullMarked.class) && !getOwningType().hasAnnotation(NULL_UNMARKED);
+        return declaring.hasStereotype(NullMarked.class) && !declaring.hasAnnotation(NULL_UNMARKED);
     }
 
     @Override

@@ -140,7 +140,12 @@ private[processing] object ClassExtractor:
     tree match
       case packageDef: tpd.PackageDef =>
         packageDef.stats.foreach(stat => collectPackageTree(stat, packages))
-      case typeDef: tpd.TypeDef if typeDef.isClassDef && typeDef.symbol.denot.isPackageObject =>
+      // `isPackageObject` also holds for the `<file>$package` wrapper dotty makes for a file's
+      // top-level definitions, which carries no package's annotations or Scaladoc; collected, it
+      // replaced the `package object` of a package another file of the same package declared.
+      case typeDef: tpd.TypeDef if typeDef.isClassDef
+          && typeDef.symbol.denot.isPackageObject
+          && !typeDef.symbol.denot.isTopLevelDefinitionsObject =>
         val rawName = typeDef.symbol.enclosingPackageClass.fullName.toString
         val packageName = if rawName == "<empty>" || rawName == "_root_" then "" else rawName
         packages += ScalaPackageData(packageName, annotations(typeDef.symbol).asJava, typeDef)

@@ -395,16 +395,25 @@ private[processing] object SymbolUtils:
       // skipped, since it declares no beans and processing it would generate nothing.
       (hasFlag(symbol, Flags.ModuleClass) && annotations(symbol).isEmpty)
 
+  /**
+   * Whether a member has no bytecode: an `erased` one, or an `inline` one dotty does not retain.
+   * An inline member that overrides or implements one that is not inline is retained for
+   * runtime dispatch -- dotty's `isRetainedInline` -- so it is a method like any other, and a
+   * bean definition can call it. Skipping every inline member dropped its `@Executable`.
+   */
+  def omittedFromBytecode(symbol: Symbol)(using Context): Boolean =
+    hasFlag(symbol, Flags.Erased) || (hasFlag(symbol, Flags.Inline) && !symbol.denot.isRetainedInline)
+
   def skipMethod(symbol: Symbol)(using Context): Boolean =
     symbol == Symbols.NoSymbol ||
       symbol.denot.isConstructor ||
-      hasFlag(symbol, Flags.Erased | Flags.Inline) ||
+      omittedFromBytecode(symbol) ||
       (!hasFlag(symbol, Flags.Exported) && hasFlag(symbol, Flags.Synthetic | Flags.Artifact | Flags.Accessor))
 
   def skipAccessorCandidate(symbol: Symbol)(using Context): Boolean =
     symbol == Symbols.NoSymbol ||
       symbol.denot.isConstructor ||
-      hasFlag(symbol, Flags.Erased | Flags.Inline) ||
+      omittedFromBytecode(symbol) ||
       (!hasFlag(symbol, Flags.Exported) && hasFlag(symbol, Flags.Synthetic | Flags.Artifact))
 
   /**

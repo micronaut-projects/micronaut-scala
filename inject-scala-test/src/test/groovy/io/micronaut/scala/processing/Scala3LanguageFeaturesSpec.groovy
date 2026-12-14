@@ -102,6 +102,38 @@ class InlineBean:
         context?.close()
     }
 
+    void 'an inline override of a method that is not inline is retained, and is executable'() {
+        given: '''dotty keeps an inline member that overrides one that is not inline, for runtime
+                 dispatch, so its @Executable has a method to call'''
+        String source = '''
+package probe
+
+import io.micronaut.context.annotation.Executable
+import jakarta.inject.Singleton
+
+trait Greeter:
+  def greet(name: String): String
+
+@Singleton
+class InlineGreeter extends Greeter:
+  @Executable
+  inline override def greet(name: String): String = "hello " + name
+'''
+        ClassElement element = buildClassElement('probe.InlineGreeter', source)
+
+        when:
+        ApplicationContext context = buildContext(source)
+        BeanDefinition<?> definition = getBeanDefinition(context, 'probe.InlineGreeter')
+        def bean = getBean(context, 'probe.InlineGreeter')
+
+        then:
+        element.findMethod('greet').isPresent()
+        definition.findMethod('greet', String).get().invoke(bean, 'Scala') == 'hello Scala'
+
+        cleanup:
+        context?.close()
+    }
+
     void 'omits erased members and erased parameters from Micronaut models'() {
         given:
         String source = '''
