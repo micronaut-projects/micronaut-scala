@@ -80,8 +80,12 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private final IdentityHashMap<ElementQuery<?>, List<?>> enclosedElementCache = new IdentityHashMap<>();
     private int enclosedElementCacheVersion = -1;
     private @Nullable Map<String, ClassElement> typeArgumentElements;
-    private boolean superTypeResolved;
+    // Both hold use-site references, which copy the metadata of a classpath declaration when
+    // made; they are made again once a visitor has annotated anything since, as the bean
+    // properties are, so a later lookup sees what was added to the declaration.
+    private int superTypeVersion = -1;
     private @Nullable ClassElement resolvedSuperType;
+    private int interfacesVersion = -1;
     private @Nullable Collection<ClassElement> interfaceElements;
     private @Nullable List<? extends GenericPlaceholderElement> declaredGenericPlaceholders;
     private @Nullable List<PropertyElement> defaultBeanProperties;
@@ -247,21 +251,24 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     @Override
     public Optional<ClassElement> getSuperType() {
-        if (!superTypeResolved) {
+        int currentVersion = visitorContext.mutationVersion();
+        if (superTypeVersion != currentVersion) {
             ScalaTypeData superType = classData == null ? typeData.superType() : requiredData().superType();
             resolvedSuperType = superType == null ? null : elementFactory.newClassElement(superType);
-            superTypeResolved = true;
+            superTypeVersion = currentVersion;
         }
         return Optional.ofNullable(resolvedSuperType);
     }
 
     @Override
     public Collection<ClassElement> getInterfaces() {
-        if (interfaceElements == null) {
+        int currentVersion = visitorContext.mutationVersion();
+        if (interfaceElements == null || interfacesVersion != currentVersion) {
             Collection<ScalaTypeData> interfaces = classData == null ? typeData.interfaces() : requiredData().interfaces();
             interfaceElements = interfaces.stream()
                 .map(elementFactory::newClassElement)
                 .toList();
+            interfacesVersion = currentVersion;
         }
         return interfaceElements;
     }

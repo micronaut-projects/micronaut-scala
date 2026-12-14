@@ -19,8 +19,10 @@ import io.micronaut.core.beans.BeanIntrospector
 import io.micronaut.inject.ast.ClassElement
 import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.PropertyElement
+import io.micronaut.inject.visitor.VisitorContext
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import io.micronaut.scala.processing.test.ScalaCompiler
+import io.micronaut.scala.processing.test.ScalaVisitorContextCaptureVisitor
 
 import java.nio.file.Path
 import java.util.function.Consumer
@@ -118,5 +120,39 @@ class Holder
 
         then: 'the companion method is no creator, so the constructor is used and nothing failed'
         introspection.instantiate('w').name() == 'w'
+    }
+
+    void "a supertype looked up again sees what a visitor has since added to its declaration"() {
+        given: 'a classpath superclass and trait, compiled earlier'
+        Path library = precompile(ScalaCompiler.SourceFile.scala('suplib.Base', '''
+package suplib
+
+class Base
+trait Api
+'''))
+        Map<String, Boolean> seen = [:]
+
+        when: 'a visitor reads the supertypes, annotates their declarations, and reads them again'
+        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
+            if (seen) {
+                return
+            }
+            ClassElement child = ctx.getClassElement('supapp.Child').orElseThrow()
+            seen.superBefore = child.superType.orElseThrow().hasAnnotation('supapp.Marker')
+            seen.interfaceBefore = child.interfaces.first().hasAnnotation('supapp.Marker')
+            ctx.getClassElement('suplib.Base').orElseThrow().annotate('supapp.Marker')
+            ctx.getClassElement('suplib.Api').orElseThrow().annotate('supapp.Marker')
+            seen.superAfter = child.superType.orElseThrow().hasAnnotation('supapp.Marker')
+            seen.interfaceAfter = child.interfaces.first().hasAnnotation('supapp.Marker')
+        }) {
+            ScalaCompiler.compile([ScalaCompiler.SourceFile.scala('supapp.Child', '''
+package supapp
+
+class Child extends suplib.Base with suplib.Api
+''')], [], [library], { ClassElement element -> } as Consumer<ClassElement>)
+        }
+
+        then:
+        seen == [superBefore: false, interfaceBefore: false, superAfter: true, interfaceAfter: true]
     }
 }
