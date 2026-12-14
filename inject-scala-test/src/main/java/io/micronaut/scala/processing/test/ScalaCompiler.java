@@ -66,8 +66,9 @@ public final class ScalaCompiler {
     private static final int DEFAULT_RELEASE = 25;
 
     private static final List<Path> TEMP_DIRECTORIES = new CopyOnWriteArrayList<>();
-    private static volatile @Nullable String cachedClasspathValue;
-    private static volatile URL @Nullable [] cachedClasspathUrls;
+    // The classpath string and its URLs, published together: two volatile fields let a parallel
+    // caller pair a new string with the previous URLs.
+    private static volatile @Nullable ResolvedClasspath cachedClasspath;
 
     static {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -590,18 +591,16 @@ public final class ScalaCompiler {
         if (classpath == null || classpath.isEmpty()) {
             return new URL[0];
         }
-        String cachedValue = cachedClasspathValue;
-        URL[] cachedUrls = cachedClasspathUrls;
-        if (classpath.equals(cachedValue) && cachedUrls != null) {
-            return cachedUrls;
+        ResolvedClasspath cached = cachedClasspath;
+        if (cached != null && classpath.equals(cached.classpath())) {
+            return cached.urls();
         }
         List<String> entries = classpathEntries(classpath);
         URL[] resolved = new URL[entries.size()];
         for (int i = 0; i < entries.size(); i++) {
             resolved[i] = new File(entries.get(i)).toURI().toURL();
         }
-        cachedClasspathValue = classpath;
-        cachedClasspathUrls = resolved;
+        cachedClasspath = new ResolvedClasspath(classpath, resolved);
         return resolved;
     }
 
@@ -699,5 +698,15 @@ public final class ScalaCompiler {
         public static SourceFile java(String className, String source) {
             return new SourceFile(className, source, ".java");
         }
+    }
+
+    /**
+     * A classpath string and the URLs it resolves to. The array is never handed out to be
+     * changed: callers copy it into the URLs of their own classloader.
+     *
+     * @param classpath The classpath string
+     * @param urls Its entries as URLs
+     */
+    private record ResolvedClasspath(String classpath, URL[] urls) {
     }
 }

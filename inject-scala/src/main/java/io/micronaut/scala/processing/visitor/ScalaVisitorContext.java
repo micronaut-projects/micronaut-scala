@@ -756,9 +756,6 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     @Override
     public OutputStream visitClass(String classname, Element... originatingElements) throws IOException {
-        if (classLoader instanceof ScalaProcessingClassLoader processingClassLoader) {
-            processingClassLoader.clearMissingClasses();
-        }
         return outputVisitor.visitClass(classname, originatingElements);
     }
 

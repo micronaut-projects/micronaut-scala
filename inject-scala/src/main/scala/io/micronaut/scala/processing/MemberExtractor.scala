@@ -637,8 +637,11 @@ private[processing] object MemberExtractor:
       || !companion.isStatic then
       Nil
     else
+      // Selected by the annotation's symbol alone: decoding a candidate's annotations before its
+      // name is checked against the class's members would fail the compilation on an unrelated
+      // annotation of a method that cannot be forwarded.
       val candidateCreators = companion.moduleClass.info.decls.toList.filter { member =>
-        member.is(Flags.Method) && hasCreatorAnnotation(member)
+        member.is(Flags.Method) && forwardableCreator(member)
       }
       if candidateCreators.isEmpty then
         Nil
@@ -647,7 +650,7 @@ private[processing] object MemberExtractor:
           case member if member.name.isTermName => member.name.toString
         }.toSet
         candidateCreators
-          .filter(member => forwardedCreator(member, conflicting))
+          .filter(member => !conflicting.contains(member.name.toString))
           .filter(member => hasStaticForwarder(symbol, methodName(member.name)))
           // Modelled like any other method read from its symbol: every parameter list, the type
           // parameters, and each parameter's own annotations and default. The reduced form this
@@ -657,17 +660,19 @@ private[processing] object MemberExtractor:
           .map(member => methodData(member, constructor = false, owner = member.owner))
           .map(data => staticMethodData(data, conflicting))
 
-  private def hasCreatorAnnotation(member: Symbol)(using Context, AnnotationDefaults): Boolean =
+  /**
+   * Whether a companion member is a `@Creator` the backend could emit a forwarder for, judged
+   * without decoding any annotation: the name of the annotation's class is enough, and is what
+   * the modelled annotation would be named.
+   */
+  private def forwardableCreator(member: Symbol)(using Context): Boolean =
     !member.isType
       && !member.is(Flags.Deferred)
       && (member.owner ne Symbols.defn.ObjectClass)
       && !member.denot.isConstructor
       && !member.name.is(NameKinds.ExpandedName)
       && member.accessBoundary(Symbols.defn.RootClass) == Symbols.defn.RootClass
-      && annotations(member).exists(annotation => annotation.name() == CreatorAnnotationName)
-
-  def forwardedCreator(member: Symbol, conflicting: Set[String])(using Context, AnnotationDefaults): Boolean =
-    !conflicting.contains(member.name.toString) && hasCreatorAnnotation(member)
+      && modelledAnnotations(member).exists(annotation => className(annotation.symbol) == CreatorAnnotationName)
 
   /**
    * A companion method as the static forwarder the backend emits for it on the class.
