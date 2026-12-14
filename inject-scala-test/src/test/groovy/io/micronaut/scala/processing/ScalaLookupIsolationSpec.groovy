@@ -22,6 +22,7 @@ import io.micronaut.inject.ast.PropertyElement
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import io.micronaut.scala.processing.test.ScalaCompiler
 
+import java.nio.file.Path
 import java.util.function.Consumer
 
 /**
@@ -54,6 +55,37 @@ class Uses:
         then: 'the next caller gets the record components all the same'
         count == 2
         point.beanProperties*.name.sort() == ['label', 'x']
+    }
+
+    void "every caller may change the bean properties of an ordinary class, the first as well"() {
+        given: 'a class compiled earlier, so that no visitor has asked for its properties yet'
+        Path library = precompile(ScalaCompiler.SourceFile.scala('isolib.Bean', '''
+package isolib
+
+class Bean:
+  var name: String = ""
+  var size: Int = 0
+'''))
+        ClassElement uses = buildClassElementAgainst([library], 'isolation.UsesBean', '''
+package isolation
+
+class UsesBean:
+  def bean: isolib.Bean = null
+''')
+        ClassElement bean = uses.getEnclosedElements(ElementQuery.ALL_METHODS.named('bean'))[0].returnType
+
+        when: 'the first caller, which resolved the properties, removes them'
+        bean.beanProperties.clear()
+
+        and: 'a later caller, answered from the cache, does the same'
+        List<PropertyElement> second = bean.beanProperties
+        List<String> names = second*.name.sort()
+        second.clear()
+
+        then:
+        noExceptionThrown()
+        names == ['name', 'size']
+        bean.beanProperties*.name.sort() == ['name', 'size']
     }
 
     void "a companion method that is no creator is not read for its annotations"() {

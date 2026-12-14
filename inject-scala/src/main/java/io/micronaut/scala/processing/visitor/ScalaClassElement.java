@@ -332,9 +332,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     @Override
     public List<PropertyElement> getBeanProperties() {
         int currentVersion = visitorContext.mutationVersion();
-        // The cache keeps a snapshot and every caller gets a list of its own: the record and
-        // field-only paths return a mutable list, and a visitor removing a property from it
-        // removed it for every visitor after.
+        // The cache keeps a snapshot and every caller, first or not, gets a mutable list of its
+        // own: a visitor removing a property from a shared list removed it for every visitor
+        // after, and whether it could do so at all depended on which visitor asked first.
         if (defaultBeanProperties != null && defaultBeanPropertiesVersion == currentVersion) {
             return new ArrayList<>(defaultBeanProperties);
         }
@@ -343,7 +343,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             defaultBeanProperties = List.copyOf(resolved);
             defaultBeanPropertiesVersion = currentVersion;
         }
-        return resolved;
+        return new ArrayList<>(resolved);
     }
 
     @Override
