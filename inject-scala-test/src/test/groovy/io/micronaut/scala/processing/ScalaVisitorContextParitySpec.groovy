@@ -98,8 +98,9 @@ class Dummy
             def readOnlyFactory = ctx.elementAnnotationMetadataFactory.readOnly()
             def write = { String key, def element, Closure sharedLookup ->
                 element.annotate('ro.Marker')
-                kept[key] = element.hasAnnotation('ro.Marker')
-                shared[key] = sharedLookup().hasAnnotation('ro.Marker')
+                // Declared: a method also sees the marker through its class, which is written first.
+                kept[key] = element.hasDeclaredAnnotation('ro.Marker')
+                shared[key] = sharedLookup().hasDeclaredAnnotation('ro.Marker')
             }
             ClassElement target = ctx.getClassElement('ro.Target', readOnlyFactory).orElseThrow()
             def sharedTarget = { ctx.getClassElement('ro.Target').orElseThrow() }

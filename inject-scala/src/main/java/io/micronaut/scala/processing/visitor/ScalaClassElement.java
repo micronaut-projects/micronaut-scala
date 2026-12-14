@@ -933,7 +933,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     /**
      * Builds this type's members through the factory it was built through, when that is not the
-     * context's. A read-only factory makes the type itself refuse to change, and the members
+     * context's. An element built through a read-only factory accepts annotation changes and
+     * keeps them to itself, out of the metadata shared with every other lookup, and its members
      * have to as well: through the shared view a visitor annotating
      * {@code readOnlyClass.findMethod(...).get()} changed what every later visitor saw.
      *
