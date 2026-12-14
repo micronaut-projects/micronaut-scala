@@ -34,6 +34,7 @@ import io.micronaut.inject.ast.GenericPlaceholderElement;
 import io.micronaut.inject.ast.MemberElement;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.PackageElement;
+import io.micronaut.inject.ast.ParameterElement;
 import io.micronaut.inject.ast.PropertyElement;
 import io.micronaut.inject.ast.PropertyElementQuery;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
@@ -952,36 +953,33 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     /**
-     * {@link #isolated} for a method. A method's metadata gains defaults the first time it is
-     * read -- an {@code Option} configuration accessor its {@code @Bindable} -- and a read-only
-     * copy cannot take them. They are applied to the shared view first, as any lookup would
-     * apply them, so the copy has them and has nothing to add.
+     * The method or constructor, with its parameters read through the factory this type was
+     * built through as well; see {@link #isolateMembers}.
      */
-    private ElementAnnotationMetadata isolatedMethodView(ScalaClassElement declaringElement, ScalaMethodData method, ElementAnnotationMetadata shared) {
-        if (memberMetadataFactory == null) {
-            return shared;
+    private <M extends ScalaMethodElement> M withIsolatedParameters(M method) {
+        ElementAnnotationMetadataFactory factory = memberMetadataFactory;
+        if (factory != null) {
+            for (ParameterElement parameter : method.getParameters()) {
+                if (parameter instanceof AbstractScalaElement scalaParameter) {
+                    scalaParameter.readThrough(factory);
+                }
+            }
         }
-        new ScalaMethodElement(declaringElement, this, method, visitorContext, shared).getMethodAnnotationMetadata();
-        return isolated(shared);
+        return method;
     }
 
     final ScalaConstructorElement constructorElement(ScalaMethodData constructor) {
         if (memberMetadataFactory != null) {
-            return constructorElements.computeIfAbsent(constructor, ignored -> {
-                // The shared element first, for the @ConfigurationInject it adds to the shared
-                // view as any lookup would; the copy then has it and adds nothing itself.
-                new ScalaConstructorElement(this, constructor, visitorContext);
-                return new ScalaConstructorElement(
-                    this, constructor, visitorContext, isolated(visitorContext.ownerScope(getName(), constructor).memberView()));
-            });
+            return constructorElements.computeIfAbsent(constructor, ignored -> withIsolatedParameters(new ScalaConstructorElement(
+                this, constructor, visitorContext, isolated(visitorContext.ownerScope(getName(), constructor).memberView()))));
         }
         return constructorElements.computeIfAbsent(constructor, ignored -> new ScalaConstructorElement(this, constructor, visitorContext));
     }
 
     final ScalaMethodElement methodElement(ScalaMethodData method) {
         if (memberMetadataFactory != null) {
-            return methodElements.computeIfAbsent(method, ignored -> new ScalaMethodElement(
-                this, this, method, visitorContext, isolatedMethodView(this, method, visitorContext.ownerScope(getName(), method).memberView())));
+            return methodElements.computeIfAbsent(method, ignored -> withIsolatedParameters(new ScalaMethodElement(
+                this, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).memberView()))));
         }
         return methodElements.computeIfAbsent(method, ignored -> new ScalaMethodElement(this, method, visitorContext));
     }
@@ -1034,7 +1032,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The method as read through this class
      */
     final ScalaMethodElement inheritedMethodElement(ScalaClassElement declaringElement, ScalaMethodData method) {
-        return new ScalaMethodElement(declaringElement, this, method, visitorContext, isolatedMethodView(declaringElement, method, visitorContext.ownerScope(getName(), method).memberView()));
+        return withIsolatedParameters(new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).memberView())));
     }
 
     /**
@@ -1059,7 +1057,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The accessor as a component of the property
      */
     final ScalaMethodElement propertyAccessorElement(ScalaClassElement declaringElement, ScalaMethodData method) {
-        return new ScalaMethodElement(declaringElement, this, method, visitorContext, isolatedMethodView(declaringElement, method, visitorContext.ownerScope(getName(), method).propertyComponentView()));
+        return withIsolatedParameters(new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).propertyComponentView())));
     }
 
     /**
@@ -1218,14 +1216,28 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * still produced. Every {@code with...} goes through here.
      */
     ClassElement copy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
-        ScalaClassElement copied = classData == null
-            ? new ScalaClassElement(newTypeData, visitorContext, annotationMetadata)
-            : new ScalaClassElement(classData, newTypeData, visitorContext, annotationMetadata);
+        ScalaClassElement copied = newCopy(newTypeData, annotationMetadata);
         // Core re-annotates the produced type of a factory before reading its methods.
         copied.executableMethodsOnly = executableMethodsOnly;
         // And a read-only type's copies, such as its parameterised views, stay read-only.
         copied.memberMetadataFactory = memberMetadataFactory;
+        if (memberMetadataFactory != null) {
+            copied.readThrough(memberMetadataFactory);
+        }
         return copied;
+    }
+
+    /**
+     * A new element of this kind for {@link #copy}, which sets what every copy shares.
+     *
+     * @param newTypeData The type data of the copy
+     * @param annotationMetadata The metadata of the copy
+     * @return The copy
+     */
+    ScalaClassElement newCopy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
+        return classData == null
+            ? new ScalaClassElement(newTypeData, visitorContext, annotationMetadata)
+            : new ScalaClassElement(classData, newTypeData, visitorContext, annotationMetadata);
     }
 
     /**

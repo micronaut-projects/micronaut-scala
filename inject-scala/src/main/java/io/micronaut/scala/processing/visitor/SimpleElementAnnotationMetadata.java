@@ -24,18 +24,24 @@ import java.lang.annotation.Annotation;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+/**
+ * An element's own annotation metadata.
+ *
+ * <p>Writes change only this element's copy, which is what a read-only factory gives: as in
+ * core's {@code AbstractElementAnnotationMetadataFactory}, an element built through one keeps
+ * what a visitor writes to it, and the metadata shared with every other lookup of the same
+ * declaration is never changed. Core relies on that: it annotates its read-only view of an
+ * adapted interface with {@code @Adapter}. Rejecting the write failed every adapter method.</p>
+ */
 final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata {
 
     private AnnotationMetadata annotationMetadata;
-    private final boolean readOnly;
     private final ScalaAnnotationMetadataBuilder annotationMetadataBuilder;
 
     SimpleElementAnnotationMetadata(
         AnnotationMetadata annotationMetadata,
-        boolean readOnly,
         ScalaAnnotationMetadataBuilder annotationMetadataBuilder) {
         this.annotationMetadata = annotationMetadata;
-        this.readOnly = readOnly;
         this.annotationMetadataBuilder = annotationMetadataBuilder;
     }
 
@@ -46,7 +52,6 @@ final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata
 
     @Override
     public <T extends Annotation> AnnotationMetadata annotate(String annotationType, Consumer<AnnotationValueBuilder<T>> consumer) {
-        checkMutable();
         AnnotationValueBuilder<T> builder = AnnotationValue.builder(annotationType, annotationMetadataBuilder.getRetentionPolicy(annotationType));
         consumer.accept(builder);
         return annotate(builder.build());
@@ -54,7 +59,6 @@ final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata
 
     @Override
     public <T extends Annotation> AnnotationMetadata annotate(AnnotationValue<T> annotationValue) {
-        checkMutable();
         annotationMetadata = annotationMetadataBuilder.annotate(annotationMetadata, annotationValue);
         annotationMetadataBuilder.recordMutation();
         return annotationMetadata;
@@ -62,7 +66,6 @@ final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata
 
     @Override
     public AnnotationMetadata removeAnnotation(String annotationType) {
-        checkMutable();
         annotationMetadata = annotationMetadataBuilder.removeAnnotation(annotationMetadata, annotationType);
         annotationMetadataBuilder.recordMutation();
         return annotationMetadata;
@@ -70,7 +73,6 @@ final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata
 
     @Override
     public <T extends Annotation> AnnotationMetadata removeAnnotationIf(Predicate<AnnotationValue<T>> predicate) {
-        checkMutable();
         annotationMetadata = annotationMetadataBuilder.removeAnnotationIf(annotationMetadata, predicate);
         annotationMetadataBuilder.recordMutation();
         return annotationMetadata;
@@ -78,15 +80,8 @@ final class SimpleElementAnnotationMetadata implements ElementAnnotationMetadata
 
     @Override
     public AnnotationMetadata removeStereotype(String annotationType) {
-        checkMutable();
         annotationMetadata = annotationMetadataBuilder.removeStereotype(annotationMetadata, annotationType);
         annotationMetadataBuilder.recordMutation();
         return annotationMetadata;
-    }
-
-    private void checkMutable() {
-        if (readOnly) {
-            throw new UnsupportedOperationException("Annotation metadata is read only");
-        }
     }
 }

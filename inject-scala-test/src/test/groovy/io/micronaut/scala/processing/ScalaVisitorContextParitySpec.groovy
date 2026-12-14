@@ -87,74 +87,34 @@ class Dummy
         tempRoot.toFile().deleteDir()
     }
 
-    void 'getClassElement honors custom ElementAnnotationMetadataFactory without mutating shared metadata'() {
-        given:
-        boolean threwUnsupported = false
-        boolean sharedMutated = true
-        boolean methodThrewUnsupported = false
-        boolean sharedMethodMutated = true
-
-        when:
-        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
-            def readOnlyFactory = ctx.elementAnnotationMetadataFactory.readOnly()
-            ClassElement readOnlyElement = ctx.getClassElement('probe.Target', readOnlyFactory).orElseThrow()
-            try {
-                readOnlyElement.annotate('probe.Marker')
-            } catch (UnsupportedOperationException ignored) {
-                threwUnsupported = true
-            }
-            sharedMutated = ctx.getClassElement('probe.Target').orElseThrow().hasAnnotation('probe.Marker')
-            try {
-                readOnlyElement.findMethod('run').orElseThrow().annotate('probe.Marker')
-            } catch (UnsupportedOperationException ignored) {
-                methodThrewUnsupported = true
-            }
-            sharedMethodMutated = ctx.getClassElement('probe.Target').orElseThrow()
-                .findMethod('run').orElseThrow().hasAnnotation('probe.Marker')
-        }) {
-            ScalaCompiler.buildClassElement('probe.Target', '''
-package probe
-class Target:
-  def run(): Unit = ()
-''')
-        }
-
-        then:
-        threwUnsupported
-        !sharedMutated
-
-        and: 'its methods are read-only too, and the shared method is left as it was'
-        methodThrewUnsupported
-        !sharedMethodMutated
-    }
-
-    void 'every member reached through a read-only class element is read-only and readable'() {
-        given:
-        Map<String, Boolean> threw = [:]
-        Map<String, Boolean> sharedMutated = [:]
+    void 'a read-only class element and every member reached through it keep their writes to themselves'() {
+        given: 'as in core, where an element built through a read-only factory takes a write for itself'
+        Map<String, Boolean> kept = [:]
+        Map<String, Boolean> shared = [:]
         String optionalDefault = null
 
         when:
         ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
             def readOnlyFactory = ctx.elementAnnotationMetadataFactory.readOnly()
-            def attempt = { String key, Closure write ->
-                try {
-                    write()
-                    threw[key] = false
-                } catch (UnsupportedOperationException ignored) {
-                    threw[key] = true
-                }
+            def write = { String key, def element, Closure sharedLookup ->
+                element.annotate('ro.Marker')
+                kept[key] = element.hasAnnotation('ro.Marker')
+                shared[key] = sharedLookup().hasAnnotation('ro.Marker')
             }
             ClassElement target = ctx.getClassElement('ro.Target', readOnlyFactory).orElseThrow()
-            attempt('constructor') { target.primaryConstructor.orElseThrow().annotate('ro.Marker') }
-            sharedMutated.constructor = ctx.getClassElement('ro.Target').orElseThrow()
-                .primaryConstructor.orElseThrow().hasAnnotation('ro.Marker')
+            def sharedTarget = { ctx.getClassElement('ro.Target').orElseThrow() }
+            write('class', target, sharedTarget)
+            write('method', target.findMethod('run').orElseThrow()) { sharedTarget().findMethod('run').orElseThrow() }
+            write('constructor', target.primaryConstructor.orElseThrow()) { sharedTarget().primaryConstructor.orElseThrow() }
+            write('constructorParameter', target.primaryConstructor.orElseThrow().parameters[0]) {
+                sharedTarget().primaryConstructor.orElseThrow().parameters[0]
+            }
 
             ClassElement box = ctx.getClassElement('ro.Box', readOnlyFactory).orElseThrow()
                 .withTypeArguments([ctx.getClassElement('java.lang.String').orElseThrow()])
-            attempt('parameterised') { box.findMethod('get').orElseThrow().annotate('ro.Marker') }
-            sharedMutated.parameterised = ctx.getClassElement('ro.Box').orElseThrow()
-                .findMethod('get').orElseThrow().hasAnnotation('ro.Marker')
+            def sharedBox = { ctx.getClassElement('ro.Box').orElseThrow() }
+            write('parameterisedClass', box, sharedBox)
+            write('parameterisedMethod', box.findMethod('get').orElseThrow()) { sharedBox().findMethod('get').orElseThrow() }
 
             optionalDefault = ctx.getClassElement('ro.Settings', readOnlyFactory).orElseThrow()
                 .findMethod('getName').orElseThrow()
@@ -166,7 +126,8 @@ package ro
 
 class Marker extends scala.annotation.StaticAnnotation
 
-class Target(val size: Int)
+class Target(val size: Int):
+  def run(): Unit = ()
 
 class Box[T]:
   def get(value: T): T = value
@@ -177,11 +138,12 @@ trait Settings:
 ''')
         }
 
-        then: 'a constructor, and a method of a parameterised view, cannot be annotated'
-        threw.constructor
-        threw.parameterised
-        !sharedMutated.constructor
-        !sharedMutated.parameterised
+        then: 'the class, its methods, constructor and parameters, and a parameterised view of it, keep the write'
+        def keys = ['class', 'method', 'constructor', 'constructorParameter', 'parameterisedClass', 'parameterisedMethod']
+        kept == keys.collectEntries { [it, true] }
+
+        and: 'no later lookup through the context sees it'
+        shared == keys.collectEntries { [it, false] }
 
         and: 'the default an optional configuration accessor gains on first read is there'
         optionalDefault == ''
