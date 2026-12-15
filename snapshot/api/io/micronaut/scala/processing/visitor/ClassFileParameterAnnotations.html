@@ -58,6 +58,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#parse(byte%5B%5D)" tabindex="0">parse(byte[])</a></li>
+<li><a href="#staticMethodNames(byte%5B%5D)" tabindex="0">staticMethodNames(byte[])</a></li>
 <li><a href="#forMethod(java.lang.String,java.util.List)" tabindex="0">forMethod(String, List)</a></li>
 <li><a href="#privateFields()" tabindex="0">privateFields()</a></li>
 <li><a href="#privateMethods()" tabindex="0">privateMethods()</a></li>
@@ -196,6 +197,13 @@ return type and parameter types.</div>
 <div class="block">The private methods of the class, which the compiler does not enter at all; see
 <a href="#privateFields()"><code>privateFields()</code></a>.</div>
 </div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#staticMethodNames(byte%5B%5D)" class="member-name-link">staticMethodNames</a><wbr>(byte[]&nbsp;bytes)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="block">The names of the static methods a class file declares: how a class compiled elsewhere is
+asked whether it has a static forwarder, which the settings of the compilation reading it
+cannot say.</div>
+</div>
 </div>
 </div>
 </div>
@@ -224,6 +232,23 @@ return type and parameter types.</div>
 <dd><code>bytes</code> - The class file</dd>
 <dt>Returns:</dt>
 <dd>Its parameter annotations</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="staticMethodNames(byte[])">
+<h3>staticMethodNames</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">staticMethodNames</span><wbr><span class="parameters">(byte[]&nbsp;bytes)</span></div>
+<div class="block">The names of the static methods a class file declares: how a class compiled elsewhere is
+asked whether it has a static forwarder, which the settings of the compilation reading it
+cannot say.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>bytes</code> - The class file</dd>
+<dt>Returns:</dt>
+<dd>The names of its static methods</dd>
 </dl>
 </div>
 </section>

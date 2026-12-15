@@ -66,6 +66,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#addDocumentation(java.util.Map)" tabindex="0">addDocumentation(Map)</a></li>
 <li><a href="#processTypeVisitors()" tabindex="0">processTypeVisitors()</a></li>
 <li><a href="#processBeanDefinitions()" tabindex="0">processBeanDefinitions()</a></li>
+<li><a href="#close()" tabindex="0">close()</a></li>
 </ol>
 </li>
 </ol>
@@ -132,13 +133,18 @@ loadScripts(document, 'script');</script>
 <div class="block">Adds the documentation comments found on a compilation unit's declarations.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#processBeanDefinitions()" class="member-name-link">processBeanDefinitions</a>()</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#close()" class="member-name-link">close</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Generates bean definitions for collected source classes.</div>
+<div class="block">Ends processing for the compilation run and releases what it holds open.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#processTypeVisitors()" class="member-name-link">processTypeVisitors</a>()</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#processBeanDefinitions()" class="member-name-link">processBeanDefinitions</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Generates bean definitions for collected source classes.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#processTypeVisitors()" class="member-name-link">processTypeVisitors</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Processes type element visitors once all source classes have been collected.</div>
 </div>
 </div>
@@ -240,6 +246,16 @@ collected alongside the model rather than inside it.</p></div>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">processBeanDefinitions</span>()</div>
 <div class="block">Generates bean definitions for collected source classes.</div>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="close()">
+<h3>close</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">close</span>()</div>
+<div class="block">Ends processing for the compilation run and releases what it holds open. Nothing is
+processed after this.</div>
 </div>
 </section>
 </li>

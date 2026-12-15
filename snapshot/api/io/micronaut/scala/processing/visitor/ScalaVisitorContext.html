@@ -186,7 +186,9 @@ implements io.micronaut.inject.visitor.VisitorContext, io.micronaut.inject.visit
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#fail(java.lang.String,io.micronaut.inject.ast.Element)" class="member-name-link">fail</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;message,
  @Nullable io.micronaut.inject.ast.Element&nbsp;element)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Reports an error, and fails the compilation by doing so.</div>
+</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#finish()" class="member-name-link">finish</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
@@ -210,7 +212,10 @@ implements io.micronaut.inject.visitor.VisitorContext, io.micronaut.inject.visit
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>io.micronaut.inject.ast.ClassElement[]</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getClassElements(java.lang.String,java.lang.String...)" class="member-name-link">getClassElements</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;aPackage,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;stereotypes)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The classes of a package: the ones compiled here, then the ones the compilation classpath
+has, as <code>JavaVisitorContext</code> lists both through <code>Elements.getPackageElement</code>.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html" title="class or interface in java.nio.file" class="external-link">Path</a>&gt;</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getClassesOutputPath()" class="member-name-link">getClassesOutputPath</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
@@ -467,9 +472,21 @@ implements io.micronaut.inject.visitor.VisitorContext, io.micronaut.inject.visit
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">io.micronaut.inject.ast.ClassElement[]</span>&nbsp;<span class="element-name">getClassElements</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;aPackage,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>...&nbsp;stereotypes)</span></div>
+<div class="block">The classes of a package: the ones compiled here, then the ones the compilation classpath
+has, as <code>JavaVisitorContext</code> lists both through <code>Elements.getPackageElement</code>.
+
+<p><code>"*"</code> is every class, which is what <code>VisitorUtils.collectImportedElements</code>
+and <code>VisitorContext.getClassElements(PackageElement)</code> ask for; matched as a
+stereotype it matched nothing, so <code>@ClassImport(packages = ...)</code> imported nothing.
+No stereotype at all is every class too, as in the Kotlin module.</p></div>
 <dl class="notes">
 <dt>Specified by:</dt>
 <dd><code>getClassElements</code>&nbsp;in interface&nbsp;<code>io.micronaut.inject.visitor.VisitorContext</code></dd>
+<dt>Parameters:</dt>
+<dd><code>aPackage</code> - The package name</dd>
+<dd><code>stereotypes</code> - The stereotypes to filter by, or <code>"*"</code> for every class</dd>
+<dt>Returns:</dt>
+<dd>The classes</dd>
 </dl>
 </div>
 </section>
@@ -517,9 +534,21 @@ implements io.micronaut.inject.visitor.VisitorContext, io.micronaut.inject.visit
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">fail</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;message,
  @Nullable io.micronaut.inject.ast.Element&nbsp;element)</span></div>
+<div class="block">Reports an error, and fails the compilation by doing so.
+
+<p>It does not throw, which is the contract of the other three languages:
+<code>JavaVisitorContext</code>, <code>GroovyVisitorContext</code> and <code>KotlinVisitorContext</code>
+all print the message and return, and Micronaut's own visitors are written for that --
+<code>VisitorUtils.collectImportedElements</code> fails for one missing class and continues
+with the next. Throwing as well made every failure abandon the visitor's remaining work
+and, once the engine caught the exception, reported the same message a second time.
+Code that has to stop throws a <code>ProcessingException</code> instead, as core does.</p></div>
 <dl class="notes">
 <dt>Specified by:</dt>
 <dd><code>fail</code>&nbsp;in interface&nbsp;<code>io.micronaut.inject.visitor.VisitorContext</code></dd>
+<dt>Parameters:</dt>
+<dd><code>message</code> - The message</dd>
+<dd><code>element</code> - The element the error concerns, if any</dd>
 </dl>
 </div>
 </section>
