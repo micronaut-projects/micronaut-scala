@@ -1,0 +1,53 @@
+import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.api.tasks.compile.JavaCompile
+import org.gradle.api.tasks.scala.ScalaCompile
+
+/**
+ * Shared build configuration for Scala 3 integration test suites compiled with the Micronaut Scala
+ * compiler plugin on JDK 25.
+ */
+plugins {
+    id "io.micronaut.build.internal.convention-test-library"
+    id "scala"
+}
+
+def catalog = extensions.getByType(VersionCatalogsExtension).named("libs")
+def scalaVersion = catalog.findVersion("scala3").get().requiredVersion
+def javaTarget = 25
+
+dependencies {
+    scalaCompilerPlugins(project(":micronaut-inject-scala-compiler"))
+}
+
+configurations.configureEach {
+    // Gradle resolves its own Zinc into a `zinc` configuration, and Zinc is built for Scala 2.13:
+    // pinning org.scala-lang inside it fails the build.
+    if (name == "zinc") {
+        return
+    }
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.scala-lang") {
+            useVersion(scalaVersion)
+            because("the examples must compile against the compiler version this plugin variant publishes")
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release.set(javaTarget)
+}
+
+tasks.withType(ScalaCompile).configureEach {
+    // Without an explicit target, Gradle derives `-Xunchecked-java-output-version` from the
+    // shared convention's compatibility settings and hands scalac a release it rejects.
+    sourceCompatibility = javaTarget.toString()
+    targetCompatibility = javaTarget.toString()
+    scalaCompileOptions.additionalParameters.addAll([
+        "-release:${javaTarget}".toString(),
+        // The plugin reads the JDK compiler API through `java.compiler`, which is not in
+        // the default module graph of a non-modular compilation.
+        "-J--add-modules=java.compiler"
+    ])
+    scalaCompileOptions.forkOptions.jvmArgs =
+        (scalaCompileOptions.forkOptions.jvmArgs ?: []) + "--add-modules=java.compiler"
+}

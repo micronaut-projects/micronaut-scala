@@ -16,6 +16,11 @@
 package io.micronaut.docs.data
 
 import io.micronaut.context.ApplicationContext
+import io.micronaut.data.annotation.Repository
+import io.micronaut.data.jdbc.annotation.JdbcRepository
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.docs.data.reference.JavaBook
+import io.micronaut.docs.data.reference.JavaBookRepository
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
@@ -134,5 +139,32 @@ class BookRepositorySpec extends Specification {
 
         then:
         repository.count() == 0
+    }
+
+    void "Scala repository metadata and execution match the reference Java repository"() {
+        given:
+        def javaRepository = context.getBean(JavaBookRepository)
+        javaRepository.deleteAll()
+        def scalaDefinition = context.getBeanDefinition(BookRepository)
+        def javaDefinition = context.getBeanDefinition(JavaBookRepository)
+
+        when:
+        def savedScala = repository.save(new Book(0L, 'Dune', 412))
+        def savedJava = javaRepository.save(new JavaBook(null, 'Dune', 412))
+
+        then:
+        scalaDefinition.enumValue(JdbcRepository, 'dialect', Dialect).orElse(null) == Dialect.H2
+        javaDefinition.enumValue(JdbcRepository, 'dialect', Dialect).orElse(null) == Dialect.H2
+        scalaDefinition.hasStereotype(Repository)
+        javaDefinition.hasStereotype(Repository)
+        scalaDefinition.findMethod('findByTitle', String).isPresent()
+        javaDefinition.findMethod('findByTitle', String).isPresent()
+        savedScala.title() == savedJava.title()
+        savedScala.pages() == savedJava.pages()
+        repository.findByTitle('Dune').size() == 1
+        javaRepository.findByTitle('Dune').size() == 1
+
+        cleanup:
+        javaRepository?.deleteAll()
     }
 }

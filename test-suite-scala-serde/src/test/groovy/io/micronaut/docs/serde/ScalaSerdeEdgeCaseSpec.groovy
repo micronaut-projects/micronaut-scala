@@ -30,7 +30,6 @@ import io.micronaut.serde.ObjectMapper
 import io.micronaut.serde.config.annotation.SerdeConfig
 import io.micronaut.serde.exceptions.SerdeException
 import spock.lang.AutoCleanup
-import spock.lang.PendingFeature
 import spock.lang.Shared
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -74,11 +73,6 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
         mapper.writeValueAsString(EdgeFixtures.drawing()) == '{"circle":{"radius":1.5}}'
     }
 
-    @PendingFeature(reason = '''the enum serde now hands an enum case with data to the object
-        deserializer, but the introspection the plugin generates for such a case instantiates it
-        through a synthesized static valueOf(String) -- the plugin treats every symbol carrying
-        Flags.Enum as a Java-style enum, and dotty sets that flag on an enum's case classes too --
-        so instantiation fails with NoSuchMethodError. A compiler-plugin defect, not a runtime one''')
     void "an enum case that carries data is read back as the case class it is"() {
         expect:
         mapper.readValue('{"radius":2.0}', Shape.Circle) == EdgeFixtures.circle()

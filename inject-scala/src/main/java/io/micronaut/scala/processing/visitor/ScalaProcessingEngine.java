@@ -840,25 +840,13 @@ public final class ScalaProcessingEngine {
      * @param work The processing to run with the properties in place
      */
     private void withMicronautOptionsAsSystemProperties(Runnable work) {
-        Map<String, String> previous = new LinkedHashMap<>();
-        List<String> added = new ArrayList<>();
-        options.entrySet().stream()
-            .filter(entry -> entry.getKey().startsWith(VisitorContext.MICRONAUT_BASE_OPTION_NAME))
-            .forEach(entry -> {
-                String existing = System.getProperty(entry.getKey());
-                if (existing == null) {
-                    added.add(entry.getKey());
-                } else {
-                    previous.put(entry.getKey(), existing);
-                }
-                System.setProperty(entry.getKey(), entry.getValue());
-            });
-        try {
-            work.run();
-        } finally {
-            previous.forEach(System::setProperty);
-            added.forEach(System::clearProperty);
-        }
+        Map<String, String> properties = new LinkedHashMap<>();
+        options.forEach((key, value) -> {
+            if (key.startsWith(VisitorContext.MICRONAUT_BASE_OPTION_NAME)) {
+                properties.put(key, value);
+            }
+        });
+        withSystemProperties(properties, work);
     }
 
     private void startBeanElementVisitors(ScalaVisitorContext context) {
