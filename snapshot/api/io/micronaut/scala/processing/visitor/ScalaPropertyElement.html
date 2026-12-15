@@ -566,7 +566,12 @@ everything inside it. Core leaves that to the language module -- `isNonNull()` o
 shared `AnnotatedElement` only asks whether the stereotype is present -- and the Java
 module implements it by walking from the member out to its owning type. Without the same
 walk here, every unannotated member of a `@NullMarked` Scala class reported neither
-nullable nor non-null, so binding and validation treated it as unconstrained.</p></div>
+nullable nor non-null, so binding and validation treated it as unconstrained.</p>
+
+<p>The walk starts from the type that declares the member, not the one it was looked up
+through: javac walks out from the declaration. A method inherited from a class in a
+`@NullMarked` package keeps its non-null defaults when a subclass in an unmarked package
+is asked for it.</p></div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>true when this member, or the type declaring it, is null-marked</dd>

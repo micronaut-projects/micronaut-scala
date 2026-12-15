@@ -213,8 +213,9 @@ is built for version <code>1.0.0-SNAPSHOT</code>. The build requires JDK 25.</p>
 <div class="paragraph">
 <p>The integration supports dependency injection, bean introspection, AOP,
 configuration properties and annotation metadata. Runtime support includes
-converters for Scala collections and <code>Option</code>, along with Micronaut
-Serialization support for collections, <code>Option</code> and Scala 3 enums.</p>
+converters for Scala collections, <code>Option</code>, Scala 3 enums, <code>BigDecimal</code>,
+<code>BigInt</code>, <code>FiniteDuration</code> and <code>Future</code>, along with Micronaut Serialization
+support for collections, <code>Option</code> and Scala 3 enums.</p>
 </div>
 <div class="paragraph">
 <p>Scala 2 is not supported.</p>
@@ -1039,7 +1040,7 @@ java {
 
 dependencies {
     implementation("org.scala-lang:scala3-library_3:3.9.0")
-    implementation("io.micronaut:micronaut-context:5.2.21")
+    implementation("io.micronaut:micronaut-context:5.2.26")
 
     scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-SNAPSHOT")
     runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-SNAPSHOT")
@@ -1130,7 +1131,7 @@ the Scala Maven plugin version and compile executions are configured.</p>
 <pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">scalaVersion := "3.9.0"
 
 libraryDependencies ++= Seq(
-  "io.micronaut" % "micronaut-context" % "5.2.21",
+  "io.micronaut" % "micronaut-context" % "5.2.26",
   "io.micronaut.scala" % "micronaut-runtime-scala" % "1.0.0-SNAPSHOT" % Runtime
 )
 
@@ -1159,7 +1160,7 @@ The default binary-version suffix <code>_3</code> does not identify a published 
   def scalaVersion = "3.9.0"
 
   def ivyDeps = Agg(
-    ivy"io.micronaut:micronaut-context:5.2.21",
+    ivy"io.micronaut:micronaut-context:5.2.26",
     ivy"io.micronaut.scala:micronaut-runtime-scala:1.0.0-SNAPSHOT"
   )
 
@@ -1252,7 +1253,8 @@ track generated bean definitions; see <a href="#limitations">Limitations</a>.</p
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.processing.project.dir</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The project directory passed to processing code.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The project directory returned by <code>VisitorContext.getProjectDir()</code>. When omitted,
+it falls back to the parent of the enclosing <code>build</code> or <code>target</code> directory.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.processing.annotations</code></p></td>
@@ -1555,10 +1557,17 @@ compilation classpath.</p>
 <h2 id="_comments_from_dependencies">Comments from dependencies</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>The plugin reads comments from the sources being compiled. Class files from
+<p>The plugin reads comments from the sources being compiled, including Scaladoc on
+classes, members and <code>package object</code> declarations (exposed via
+<code>PackageElement.getDocumentation()</code>). Class files from
 another module or library do not retain Scaladoc, so those types do not provide
 comments through this mechanism. If needed, document the member that exposes
 the dependency type in your own sources.</p>
+</div>
+<div class="paragraph">
+<p>Annotations declared in compiled Java <code>package-info.class</code> files on the
+compilation classpath (such as JSpecify <code>@NullMarked</code> and <code>@NullUnmarked</code>) are
+also exposed on <code>PackageElement</code>.</p>
 </div>
 <div class="paragraph">
 <p><code>GuideExamplesSpec</code> checks the generated metadata for the <code>MailerConfig</code>
@@ -2427,6 +2436,11 @@ A compilation that fails after generating files can also leave stale output.</p>
 classes remain after a failed compilation.</p>
 </div>
 <div class="paragraph">
+<p>Compiling to a jar archive (<code>-d app.jar</code>) or an in-memory virtual output is not
+supported: compile to a class output directory so generated bean definitions and
+service descriptors can be written to disk.</p>
+</div>
+<div class="paragraph">
 <p>Recompiling only some sources does retain the definitions for unchanged sources.
 Each bean has its own registration marker, so a partial compilation does not
 replace a shared list of all beans.</p>
@@ -2454,11 +2468,29 @@ The element model reports that JVM visibility.</p>
 <p>Scala <code>val</code> and <code>var</code> properties have private backing fields and accessor
 methods. A query for public fields will not find those backing fields.</p>
 </li>
+<li>
+<p><code>inline</code> methods (<code>inline def</code>, <code>transparent inline def</code>), <code>inline val</code> members
+and <code>erased</code> members or parameters are omitted from the element model because
+Scala 3 does not emit them in JVM bytecode. The exception is an <code>inline</code>
+method that overrides or implements a method that is not <code>inline</code>: Scala 3
+keeps it in the bytecode for dynamic dispatch, so it stays in the model and can
+carry <code>@Executable</code>.</p>
+</li>
+<li>
+<p><code>export</code> clauses produce forwarder methods on the exporting class, matching the
+methods emitted in bytecode.</p>
+</li>
+<li>
+<p>Scala 3 syntax does not allow annotations directly on a <code>package object</code>. Use
+a Java <code>package-info.java</code> on the classpath (or joint compilation classpath)
+when package-level annotations such as JSpecify <code>@NullMarked</code> are needed;
+Scaladoc on a <code>package object</code> is still exposed on <code>PackageElement</code>.</p>
+</li>
 </ul>
 </div>
 <div class="paragraph">
-<p>The model also includes trait parameters, <code>inline</code> methods and extension
-methods declared in a class body.</p>
+<p>The model continues to include trait parameters and extension methods declared in
+a class body.</p>
 </div>
 </div>
 </div>
