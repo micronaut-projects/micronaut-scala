@@ -239,9 +239,12 @@ private[processing] object ClassExtractor:
 
   def inheritsExecutableMethods(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
     symbol.isClass && symbol.asClass.baseClasses.drop(1).exists { base =>
-      base != Symbols.defn.ObjectClass && base != Symbols.defn.AnyClass
-        && base.info.decls.toList.exists(member =>
-          member.is(Flags.Method) && !member.isConstructor
+      base != Symbols.defn.ObjectClass
+        && base != Symbols.defn.AnyClass
+        // `Scope.exists` is `filter(p).nonEmpty` in the supported releases, so it would model the
+        // annotations of every later method after a match; the iterator stops at the first.
+        && base.info.decls.iterator.exists(member =>
+          member.is(Flags.Method) && !member.isConstructor && member.denot.annotations.nonEmpty
             && annotations(member).exists(hasStereotype(_, ExecutableAnnotationName, Set.empty)))
     }
 

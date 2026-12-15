@@ -62,12 +62,21 @@ public final class ScalaAnnotationMetadataBuilder extends AbstractAnnotationMeta
     private final Map<String, ScalaAnnotationTypeData> nativeAnnotationTypes = new LinkedHashMap<>();
     /** Names already looked up and not resolvable, so the compiler is asked only once each. */
     private final Set<String> unresolvableAnnotationTypes = new HashSet<>();
+    private int mutationVersion;
 
     public ScalaAnnotationMetadataBuilder(VisitorContext visitorContext) {
         this.visitorContext = visitorContext;
         this.services = visitorContext instanceof ScalaVisitorContext scalaVisitorContext
             ? scalaVisitorContext.annotationServices() : null;
         this.valueNormalizer = new ScalaAnnotationValueNormalizer(this, visitorContext);
+    }
+
+    int mutationVersion() {
+        return mutationVersion;
+    }
+
+    void recordMutation() {
+        mutationVersion++;
     }
 
     @Override

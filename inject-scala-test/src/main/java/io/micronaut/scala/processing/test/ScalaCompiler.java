@@ -66,6 +66,9 @@ public final class ScalaCompiler {
     private static final int DEFAULT_RELEASE = 25;
 
     private static final List<Path> TEMP_DIRECTORIES = new CopyOnWriteArrayList<>();
+    // The classpath string and its URLs, published together: two volatile fields let a parallel
+    // caller pair a new string with the previous URLs.
+    private static volatile @Nullable ResolvedClasspath cachedClasspath;
 
     static {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -569,19 +572,36 @@ public final class ScalaCompiler {
 
     private static URLClassLoader newClassLoader(Path outputDirectory, List<Path> precompiled) {
         String classpath = System.getProperty("micronaut.scala.test.classpath");
-        List<URL> urls = new ArrayList<>();
         try {
-            urls.add(outputDirectory.toUri().toURL());
-            for (Path directory : precompiled) {
-                urls.add(directory.toUri().toURL());
+            URL[] baseUrls = baseClasspathUrls(classpath);
+            int prefixSize = 1 + precompiled.size();
+            URL[] urls = new URL[prefixSize + baseUrls.length];
+            urls[0] = outputDirectory.toUri().toURL();
+            for (int i = 0; i < precompiled.size(); i++) {
+                urls[i + 1] = precompiled.get(i).toUri().toURL();
             }
-            for (String path : classpathEntries(classpath)) {
-                urls.add(new File(path).toURI().toURL());
-            }
-            return new URLClassLoader(urls.toArray(URL[]::new), ScalaCompiler.class.getClassLoader());
+            System.arraycopy(baseUrls, 0, urls, prefixSize, baseUrls.length);
+            return new URLClassLoader(urls, ScalaCompiler.class.getClassLoader());
         } catch (MalformedURLException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static URL[] baseClasspathUrls(@Nullable String classpath) throws MalformedURLException {
+        if (classpath == null || classpath.isEmpty()) {
+            return new URL[0];
+        }
+        ResolvedClasspath cached = cachedClasspath;
+        if (cached != null && classpath.equals(cached.classpath())) {
+            return cached.urls();
+        }
+        List<String> entries = classpathEntries(classpath);
+        URL[] resolved = new URL[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            resolved[i] = new File(entries.get(i)).toURI().toURL();
+        }
+        cachedClasspath = new ResolvedClasspath(classpath, resolved);
+        return resolved;
     }
 
     private static List<String> classpathEntries(String classpath) {
@@ -678,5 +698,15 @@ public final class ScalaCompiler {
         public static SourceFile java(String className, String source) {
             return new SourceFile(className, source, ".java");
         }
+    }
+
+    /**
+     * A classpath string and the URLs it resolves to. The array is never handed out to be
+     * changed: callers copy it into the URLs of their own classloader.
+     *
+     * @param classpath The classpath string
+     * @param urls Its entries as URLs
+     */
+    private record ResolvedClasspath(String classpath, URL[] urls) {
     }
 }

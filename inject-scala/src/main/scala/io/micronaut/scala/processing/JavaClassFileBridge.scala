@@ -168,12 +168,17 @@ private[processing] object JavaClassFileBridge:
   def classFileAnnotationDefaults(symbol: Symbol)(using Context, AnnotationDefaults): Map[String, Object] =
     if !symbol.isClass then Map.empty
     else
-      classFileParameterAnnotations(symbol.asClass) match
-        case None => Map.empty
-        case Some(reader) =>
-          reader.annotationDefaults.asScala.toList
-            .flatMap((member, value) => Option(classFileAnnotationValue(value)).map(member -> _))
-            .toMap
+      caches match
+        case Some(run) if run.classFileDefaults.containsKey(symbol) => run.classFileDefaults.get(symbol)
+        case other =>
+          val defaults = classFileParameterAnnotations(symbol.asClass) match
+            case None => Map.empty[String, Object]
+            case Some(reader) =>
+              reader.annotationDefaults.asScala.toList
+                .flatMap((member, value) => Option(classFileAnnotationValue(value)).map(member -> _))
+                .toMap
+          other.foreach(_.classFileDefaults.put(symbol, defaults))
+          defaults
 
   /**
    * A member the compiler did not enter, as the identity an element built from it is keyed on.
@@ -438,9 +443,14 @@ private[processing] object JavaClassFileBridge:
    * `NoAbstractFile` there -- so a library jar's forwarders were never found.
    */
   def classFileStaticMethods(cls: Symbol)(using Context): Set[String] =
-    summon[Context].platform.classPath.findClassFile(className(cls)) match
-      case Some(classFile) =>
-        try ClassFileParameterAnnotations.staticMethodNames(classFile.toByteArray).asScala.toSet
-        catch case _: Exception => Set.empty
-      case None => Set.empty
+    caches match
+      case Some(run) if run.staticMethods.containsKey(cls) => run.staticMethods.get(cls)
+      case other =>
+        val methods = summon[Context].platform.classPath.findClassFile(className(cls)) match
+          case Some(classFile) =>
+            try ClassFileParameterAnnotations.staticMethodNames(classFile.toByteArray).asScala.toSet
+            catch case _: Exception => Set.empty[String]
+          case None => Set.empty[String]
+        other.foreach(_.staticMethods.put(cls, methods))
+        methods
 

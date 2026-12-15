@@ -18,6 +18,7 @@ package io.micronaut.scala.processing.visitor;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,14 @@ import java.util.Objects;
 
 /**
  * Applies type-variable substitutions across reduced Scala compiler model records.
+ *
+ * <p>A type's model carries its supertypes, their arguments and the bounds of its variables, and
+ * the models of a library's types share those parts: every collection type of the Scala library
+ * reaches {@code IterableOps[A, CC, C]} many times over. Each substitution therefore remembers
+ * what it made of a part it has seen, by identity, and answers it again rather than walking it
+ * again. Without that the walk followed every path through the shared parts, which is exponential
+ * in their depth, and a class extending {@code AbstractIterable[String]} took minutes and
+ * gigabytes to compile.</p>
  */
 final class ScalaTypeSubstitutor {
 
@@ -42,7 +51,11 @@ final class ScalaTypeSubstitutor {
      * @return The resolved property
      */
     static ScalaPropertyData substitute(ScalaPropertyData property, Map<String, ScalaTypeData> substitutions) {
-        ScalaTypeData resolvedType = substitute(property.type(), substitutions);
+        return substitute(property, substitutions, new Memo());
+    }
+
+    private static ScalaPropertyData substitute(ScalaPropertyData property, Map<String, ScalaTypeData> substitutions, Memo memo) {
+        ScalaTypeData resolvedType = substitute(property.type(), substitutions, memo);
         if (substitutions.isEmpty() || resolvedType == null || resolvedType.equals(property.type())) {
             return property;
         }
@@ -74,6 +87,10 @@ final class ScalaTypeSubstitutor {
      * @return The method model with bindings applied
      */
     static ScalaMethodData substitute(ScalaMethodData method, Map<String, ScalaTypeData> substitutions) {
+        return substitute(method, substitutions, new Memo());
+    }
+
+    private static ScalaMethodData substitute(ScalaMethodData method, Map<String, ScalaTypeData> substitutions, Memo memo) {
         if (substitutions.isEmpty()) {
             return method;
         }
@@ -81,20 +98,20 @@ final class ScalaTypeSubstitutor {
             method.name(),
             method.returnType(),
             method.parameters().stream()
-                .map(parameter -> substitute(parameter, substitutions))
+                .map(parameter -> substitute(parameter, substitutions, memo))
                 .toList(),
             method.typeParameters().stream()
-                .map(typeParameter -> substituteBounds(typeParameter, substitutions))
+                .map(typeParameter -> substituteBounds(typeParameter, substitutions, memo))
                 .toList(),
             method.thrownTypes().stream()
-                .map(thrownType -> substitute(thrownType, substitutions))
+                .map(thrownType -> substitute(thrownType, substitutions, memo))
                 .toList(),
             method.annotations(),
             method.modifiers(),
             method.constructor(),
             method.nativeType(),
             method.overriddenMethods(),
-            substitute(method.resolvedReturnType(), substitutions)
+            substitute(method.resolvedReturnType(), substitutions, memo)
         );
     }
 
@@ -108,10 +125,14 @@ final class ScalaTypeSubstitutor {
      * @return The type-parameter model with substituted bounds
      */
     static ScalaTypeData substituteBounds(ScalaTypeData typeParameter, Map<String, ScalaTypeData> substitutions) {
+        return substituteBounds(typeParameter, substitutions, new Memo());
+    }
+
+    private static ScalaTypeData substituteBounds(ScalaTypeData typeParameter, Map<String, ScalaTypeData> substitutions, Memo memo) {
         if (!typeParameter.genericPlaceholder() || substitutions.isEmpty()) {
             return typeParameter;
         }
-        List<ScalaTypeData> bounds = substitute(typeParameter.bounds(), substitutions);
+        List<ScalaTypeData> bounds = substitute(typeParameter.bounds(), substitutions, memo);
         if (bounds.equals(typeParameter.bounds())) {
             return typeParameter;
         }
@@ -137,6 +158,10 @@ final class ScalaTypeSubstitutor {
     }
 
     static ScalaParameterData substitute(ScalaParameterData parameter, Map<String, ScalaTypeData> substitutions) {
+        return substitute(parameter, substitutions, new Memo());
+    }
+
+    private static ScalaParameterData substitute(ScalaParameterData parameter, Map<String, ScalaTypeData> substitutions, Memo memo) {
         return new ScalaParameterData(
             parameter.name(),
             parameter.type(),
@@ -145,7 +170,7 @@ final class ScalaTypeSubstitutor {
             parameter.defaultAccessorStatic(),
             parameter.nativeType(),
             parameter.overriddenParameters(),
-            substitute(parameter.resolvedType(), substitutions)
+            substitute(parameter.resolvedType(), substitutions, memo)
         );
     }
 
@@ -163,6 +188,7 @@ final class ScalaTypeSubstitutor {
         if (substitutions.isEmpty()) {
             return data;
         }
+        Memo memo = new Memo();
         return new ScalaClassData(
             data.name(),
             data.annotations(),
@@ -171,12 +197,12 @@ final class ScalaTypeSubstitutor {
             data.interfaceType(),
             data.enumType(),
             data.typeParameters(),
-            substitute(data.superType(), substitutions),
-            substitute(data.interfaces(), substitutions),
-            data.constructors().stream().map(constructor -> substitute(constructor, substitutions)).toList(),
-            data.methods().stream().map(method -> substitute(method, substitutions)).toList(),
-            data.fields().stream().map(field -> substitute(field, substitutions)).toList(),
-            data.properties().stream().map(property -> substitute(property, substitutions)).toList(),
+            substitute(data.superType(), substitutions, memo),
+            substitute(data.interfaces(), substitutions, memo),
+            data.constructors().stream().map(constructor -> substitute(constructor, substitutions, memo)).toList(),
+            data.methods().stream().map(method -> substitute(method, substitutions, memo)).toList(),
+            data.fields().stream().map(field -> substitute(field, substitutions, memo)).toList(),
+            data.properties().stream().map(property -> substitute(property, substitutions, memo)).toList(),
             data.enclosingTypeName(),
             data.nativeType(),
             data.nestedTypeNames()
@@ -184,6 +210,10 @@ final class ScalaTypeSubstitutor {
     }
 
     static ScalaFieldData substitute(ScalaFieldData field, Map<String, ScalaTypeData> substitutions) {
+        return substitute(field, substitutions, new Memo());
+    }
+
+    private static ScalaFieldData substitute(ScalaFieldData field, Map<String, ScalaTypeData> substitutions, Memo memo) {
         return new ScalaFieldData(
             field.name(),
             field.type(),
@@ -192,14 +222,28 @@ final class ScalaTypeSubstitutor {
             field.enumConstant(),
             field.constantValue(),
             field.nativeType(),
-            substitute(field.resolvedType(), substitutions)
+            substitute(field.resolvedType(), substitutions, memo)
         );
     }
 
     static @Nullable ScalaTypeData substitute(@Nullable ScalaTypeData type, Map<String, ScalaTypeData> substitutions) {
+        return substitute(type, substitutions, new Memo());
+    }
+
+    private static @Nullable ScalaTypeData substitute(@Nullable ScalaTypeData type, Map<String, ScalaTypeData> substitutions, Memo memo) {
         if (type == null || substitutions.isEmpty()) {
             return type;
         }
+        ScalaTypeData known = memo.get(type);
+        if (known != null) {
+            return known;
+        }
+        ScalaTypeData substituted = substituteUncached(type, substitutions, memo);
+        memo.put(type, substituted);
+        return substituted;
+    }
+
+    private static ScalaTypeData substituteUncached(ScalaTypeData type, Map<String, ScalaTypeData> substitutions, Memo memo) {
         if (type.genericPlaceholder() && type.variableName() != null) {
             ScalaTypeData replacement = substitutions.get(type.variableName());
             if (replacement != null) {
@@ -212,7 +256,7 @@ final class ScalaTypeSubstitutor {
             // signature an adapter is generated against.
             if (!type.bounds().isEmpty()) {
                 ScalaTypeData bound = type.bounds().get(0);
-                ScalaTypeData resolved = substitute(bound, substitutions);
+                ScalaTypeData resolved = substitute(bound, substitutions, memo);
                 if (resolved != null && !resolved.equals(bound)) {
                     return withAddedArrayDimensions(resolved, type.arrayDimensions());
                 }
@@ -222,17 +266,17 @@ final class ScalaTypeSubstitutor {
             // `? extends E` is an E once E is known. The bound is what every caller reads --
             // what the collection holds -- so the resolved bound stands in for the wildcard.
             ScalaTypeData bound = type.upperBounds().get(0);
-            ScalaTypeData resolved = substitute(bound, substitutions);
+            ScalaTypeData resolved = substitute(bound, substitutions, memo);
             if (resolved != null && !resolved.equals(bound)) {
                 return resolved;
             }
         }
-        Map<String, ScalaTypeData> typeArguments = substitute(type.typeArguments(), substitutions);
-        ScalaTypeData superType = substitute(type.superType(), substitutions);
-        List<ScalaTypeData> interfaces = substitute(type.interfaces(), substitutions);
-        List<ScalaTypeData> bounds = substitute(type.bounds(), substitutions);
-        List<ScalaTypeData> upperBounds = substitute(type.upperBounds(), substitutions);
-        List<ScalaTypeData> lowerBounds = substitute(type.lowerBounds(), substitutions);
+        Map<String, ScalaTypeData> typeArguments = substitute(type.typeArguments(), substitutions, memo);
+        ScalaTypeData superType = substitute(type.superType(), substitutions, memo);
+        List<ScalaTypeData> interfaces = substitute(type.interfaces(), substitutions, memo);
+        List<ScalaTypeData> bounds = substitute(type.bounds(), substitutions, memo);
+        List<ScalaTypeData> upperBounds = substitute(type.upperBounds(), substitutions, memo);
+        List<ScalaTypeData> lowerBounds = substitute(type.lowerBounds(), substitutions, memo);
         if (typeArguments.equals(type.typeArguments())
             && Objects.equals(superType, type.superType())
             && interfaces.equals(type.interfaces())
@@ -261,7 +305,7 @@ final class ScalaTypeSubstitutor {
         );
     }
 
-    static Map<String, ScalaTypeData> substitute(Map<String, ScalaTypeData> types, Map<String, ScalaTypeData> substitutions) {
+    private static Map<String, ScalaTypeData> substitute(Map<String, ScalaTypeData> types, Map<String, ScalaTypeData> substitutions, Memo memo) {
         if (types.isEmpty()) {
             return types;
         }
@@ -269,7 +313,7 @@ final class ScalaTypeSubstitutor {
         boolean changed = false;
         for (Map.Entry<String, ScalaTypeData> entry : types.entrySet()) {
             ScalaTypeData original = entry.getValue();
-            ScalaTypeData replacement = substitute(original, substitutions);
+            ScalaTypeData replacement = substitute(original, substitutions, memo);
             substituted.put(entry.getKey(), replacement);
             changed |= !Objects.equals(replacement, original);
         }
@@ -277,13 +321,17 @@ final class ScalaTypeSubstitutor {
     }
 
     static List<ScalaTypeData> substitute(List<ScalaTypeData> types, Map<String, ScalaTypeData> substitutions) {
+        return substitute(types, substitutions, new Memo());
+    }
+
+    private static List<ScalaTypeData> substitute(List<ScalaTypeData> types, Map<String, ScalaTypeData> substitutions, Memo memo) {
         if (types.isEmpty()) {
             return types;
         }
         List<ScalaTypeData> substituted = new ArrayList<>(types.size());
         boolean changed = false;
         for (ScalaTypeData type : types) {
-            ScalaTypeData replacement = substitute(type, substitutions);
+            ScalaTypeData replacement = substitute(type, substitutions, memo);
             substituted.add(replacement);
             changed |= !Objects.equals(replacement, type);
         }
@@ -301,5 +349,20 @@ final class ScalaTypeSubstitutor {
         return useSiteDimensions == 0
             ? replacement
             : replacement.withArrayDimensions(replacement.arrayDimensions() + useSiteDimensions);
+    }
+
+    /**
+     * What one substitution made of each type part it has seen, keyed by identity.
+     */
+    private static final class Memo {
+        private final IdentityHashMap<ScalaTypeData, ScalaTypeData> substituted = new IdentityHashMap<>();
+
+        @Nullable ScalaTypeData get(ScalaTypeData type) {
+            return substituted.get(type);
+        }
+
+        void put(ScalaTypeData type, ScalaTypeData result) {
+            substituted.put(type, result);
+        }
     }
 }
