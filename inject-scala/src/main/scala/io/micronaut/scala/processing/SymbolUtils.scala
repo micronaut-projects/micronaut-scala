@@ -395,29 +395,40 @@ private[processing] object SymbolUtils:
       // skipped, since it declares no beans and processing it would generate nothing.
       (hasFlag(symbol, Flags.ModuleClass) && annotations(symbol).isEmpty)
 
+  /**
+   * Whether a member has no bytecode: an `erased` one, or an `inline` one dotty does not retain.
+   * An inline member that overrides or implements one that is not inline is retained for
+   * runtime dispatch -- dotty's `isRetainedInline` -- so it is a method like any other, and a
+   * bean definition can call it. Skipping every inline member dropped its `@Executable`.
+   */
+  def omittedFromBytecode(symbol: Symbol)(using Context): Boolean =
+    hasFlag(symbol, Flags.Erased) || (hasFlag(symbol, Flags.Inline) && !symbol.denot.isRetainedInline)
+
   def skipMethod(symbol: Symbol)(using Context): Boolean =
     symbol == Symbols.NoSymbol ||
       symbol.denot.isConstructor ||
-      hasFlag(symbol, Flags.Synthetic | Flags.Artifact | Flags.Accessor)
+      omittedFromBytecode(symbol) ||
+      (!hasFlag(symbol, Flags.Exported) && hasFlag(symbol, Flags.Synthetic | Flags.Artifact | Flags.Accessor))
 
   def skipAccessorCandidate(symbol: Symbol)(using Context): Boolean =
     symbol == Symbols.NoSymbol ||
       symbol.denot.isConstructor ||
-      hasFlag(symbol, Flags.Synthetic) ||
-      hasFlag(symbol, Flags.Artifact)
+      omittedFromBytecode(symbol) ||
+      (!hasFlag(symbol, Flags.Exported) && hasFlag(symbol, Flags.Synthetic | Flags.Artifact))
 
   /**
    * Whether a `val`-shaped declaration has no field of its own. A nested `object` is a module
    * val in the tree and a class of its own in the class file; an abstract `val` is an abstract
-   * accessor and nothing else; and a `lazy val` is stored in a field the compiler names for
-   * itself, `name$lzy1`, behind the accessor that initialises it. Modelling any of them as a field
-   * named for the declaration described a member the class does not have.
+   * accessor and nothing else; a `lazy val` is stored in a field the compiler names for
+   * itself, `name$lzy1`, behind the accessor that initialises it; and an `inline` or `erased`
+   * member is omitted from bytecode altogether.
    */
   def skipField(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
     symbol == Symbols.NoSymbol ||
       hasFlag(symbol, Flags.Module) ||
       hasFlag(symbol, Flags.Deferred) ||
       hasFlag(symbol, Flags.Lazy) ||
+      hasFlag(symbol, Flags.Erased | Flags.Inline) ||
       ((hasFlag(symbol, Flags.Synthetic) || hasFlag(symbol, Flags.Artifact)) && annotations(symbol).isEmpty)
 
   def hasFlag(symbol: Symbol, flag: Flags.FlagSet)(using Context): Boolean =

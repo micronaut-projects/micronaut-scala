@@ -190,7 +190,7 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
                 baseAnnotationMetadata,
                 true
             )
-            : new SimpleElementAnnotationMetadata(MutableAnnotationMetadata.of(presetAnnotationMetadata), false, visitorContext.getScalaAnnotationMetadataBuilder());
+            : new SimpleElementAnnotationMetadata(MutableAnnotationMetadata.of(presetAnnotationMetadata), visitorContext.getScalaAnnotationMetadataBuilder());
     }
 
     @Override

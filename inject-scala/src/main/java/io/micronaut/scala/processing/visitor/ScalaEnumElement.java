@@ -16,10 +16,10 @@
 package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.core.annotation.AnnotationMetadata;
-import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.EnumConstantElement;
 import io.micronaut.inject.ast.EnumElement;
 import io.micronaut.inject.ast.MethodElement;
+import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +34,15 @@ final class ScalaEnumElement extends ScalaClassElement implements EnumElement {
 
     ScalaEnumElement(ScalaClassData classData, ScalaVisitorContext visitorContext) {
         super(classData, visitorContext);
+        this.classData = classData;
+        this.visitorContext = visitorContext;
+    }
+
+    ScalaEnumElement(
+        ScalaClassData classData,
+        ScalaVisitorContext visitorContext,
+        ElementAnnotationMetadata elementAnnotationMetadata) {
+        super(classData, visitorContext, elementAnnotationMetadata);
         this.classData = classData;
         this.visitorContext = visitorContext;
     }
@@ -76,7 +85,7 @@ final class ScalaEnumElement extends ScalaClassElement implements EnumElement {
     }
 
     @Override
-    ClassElement copy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
+    ScalaClassElement newCopy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
         return new ScalaEnumElement(classData, newTypeData, visitorContext, annotationMetadata);
     }
 }

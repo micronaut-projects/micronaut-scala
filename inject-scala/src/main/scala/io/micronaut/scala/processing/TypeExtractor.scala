@@ -381,12 +381,21 @@ private[processing] object TypeExtractor:
 
   def explicitNullableType(tpe: Type)(using Context): (Type, Boolean) =
     tpe match
-      case orType: OrType if isNullType(orType.tp1) =>
-        (orType.tp2, true)
-      case orType: OrType if isNullType(orType.tp2) =>
-        (orType.tp1, true)
+      case orType: OrType =>
+        val parts = flattenOrTypes(orType)
+        val nonNull = parts.filterNot(isNullType)
+        val hasNull = nonNull.size < parts.size
+        if !hasNull || nonNull.isEmpty then
+          (tpe, false)
+        else
+          (nonNull.reduceLeft((left, right) => OrType(left, right, soft = false)), true)
       case _ =>
         (tpe, false)
+
+  private def flattenOrTypes(tpe: Type)(using Context): List[Type] =
+    tpe match
+      case orType: OrType => flattenOrTypes(orType.tp1) ++ flattenOrTypes(orType.tp2)
+      case other => List(other)
 
   def isNullType(tpe: Type)(using Context): Boolean =
     typeName(tpe.widenDealias) == "scala.Null"

@@ -190,9 +190,10 @@ public final class ScalaParameterElement extends AbstractScalaElement implements
     @Override
     public boolean isNonNull() {
         return ParameterElement.super.isNonNull()
-            || methodElement instanceof AbstractScalaMemberElement member
-            && member.hasNullMarked()
-            && !isNullable();
+            || (!hasAnnotation(AbstractScalaMemberElement.NULL_UNMARKED)
+                && methodElement instanceof AbstractScalaMemberElement member
+                && member.hasNullMarked()
+                && !isNullable());
     }
 
     private record ParameterElementKey(MethodElement methodElement, String name) {

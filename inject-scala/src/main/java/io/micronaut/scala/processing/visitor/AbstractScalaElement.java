@@ -20,6 +20,7 @@ import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.AnnotationValueBuilder;
 import io.micronaut.inject.annotation.MutableAnnotationMetadata;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
+import io.micronaut.inject.ast.annotation.ElementAnnotationMetadataFactory;
 import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
 import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.ElementModifier;
@@ -36,7 +37,7 @@ abstract class AbstractScalaElement implements Element {
     private final String name;
     private final Object nativeType;
     private final Set<ElementModifier> modifiers;
-    private final ElementAnnotationMetadata elementAnnotationMetadata;
+    private ElementAnnotationMetadata elementAnnotationMetadata;
     private final ScalaAnnotationMetadataBuilder annotationMetadataBuilder;
 
     AbstractScalaElement(
@@ -51,7 +52,6 @@ abstract class AbstractScalaElement implements Element {
             modifiers,
             new SimpleElementAnnotationMetadata(
                 annotationMetadata == null ? new MutableAnnotationMetadata() : annotationMetadata,
-                false,
                 annotationMetadataBuilder
             ),
             annotationMetadataBuilder
@@ -80,6 +80,17 @@ abstract class AbstractScalaElement implements Element {
         this.modifiers = modifiers == null ? Set.of() : Set.copyOf(modifiers);
         this.elementAnnotationMetadata = elementAnnotationMetadata;
         this.annotationMetadataBuilder = annotationMetadataBuilder;
+    }
+
+    /**
+     * Reads and writes this element's metadata through the given factory from now on, as an
+     * element of a type built through that factory must: a read-only type's copies and the
+     * parameters of its methods are read-only too.
+     *
+     * @param factory The factory the element's type was built through
+     */
+    final void readThrough(ElementAnnotationMetadataFactory factory) {
+        elementAnnotationMetadata = factory.buildMutable(elementAnnotationMetadata.getAnnotationMetadata());
     }
 
     /**

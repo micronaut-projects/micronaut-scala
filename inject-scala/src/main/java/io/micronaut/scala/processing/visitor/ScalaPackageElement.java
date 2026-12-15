@@ -17,20 +17,21 @@ package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.inject.annotation.MutableAnnotationMetadata;
 import io.micronaut.inject.ast.PackageElement;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Set;
 
 /**
- * Scala package element backed by a package name.
+ * Scala package element backed by a package name and optional package metadata.
  */
 final class ScalaPackageElement extends AbstractScalaElement implements PackageElement {
 
-    ScalaPackageElement(String packageName, ScalaVisitorContext visitorContext) {
+    ScalaPackageElement(String packageName, @Nullable ScalaPackageData packageData, ScalaVisitorContext visitorContext) {
         super(
             packageName,
-            packageName,
+            packageData == null ? packageName : packageData.nativeType(),
             Set.of(),
-            new MutableAnnotationMetadata(),
+            packageData == null ? new MutableAnnotationMetadata() : visitorContext.annotationMetadata(packageData),
             visitorContext.getScalaAnnotationMetadataBuilder()
         );
     }

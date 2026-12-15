@@ -28,17 +28,9 @@ import io.micronaut.inject.annotation.MutableAnnotationMetadata;
  */
 public final class ScalaElementAnnotationMetadataFactory implements ElementAnnotationMetadataFactory {
 
-    private final boolean readOnly;
     private final ScalaAnnotationMetadataBuilder annotationMetadataBuilder;
 
     public ScalaElementAnnotationMetadataFactory(ScalaAnnotationMetadataBuilder annotationMetadataBuilder) {
-        this(false, annotationMetadataBuilder);
-    }
-
-    private ScalaElementAnnotationMetadataFactory(
-        boolean readOnly,
-        ScalaAnnotationMetadataBuilder annotationMetadataBuilder) {
-        this.readOnly = readOnly;
         this.annotationMetadataBuilder = annotationMetadataBuilder;
     }
 
@@ -49,22 +41,25 @@ public final class ScalaElementAnnotationMetadataFactory implements ElementAnnot
 
     @Override
     public ElementAnnotationMetadata buildTypeAnnotations(ClassElement element) {
-        return buildMutable(AnnotationMetadata.EMPTY_METADATA);
+        return buildMutable(element.getTypeAnnotationMetadata().getAnnotationMetadata());
     }
 
     @Override
     public ElementAnnotationMetadata buildGenericTypeAnnotations(GenericElement element) {
-        return buildMutable(AnnotationMetadata.EMPTY_METADATA);
+        return buildMutable(element.getGenericTypeAnnotationMetadata().getAnnotationMetadata());
     }
 
     @Override
     public ElementAnnotationMetadata buildMutable(AnnotationMetadata annotationMetadata) {
         MutableAnnotationMetadata mutable = MutableAnnotationMetadata.of(annotationMetadata);
-        return new SimpleElementAnnotationMetadata(mutable, readOnly, annotationMetadataBuilder);
+        return new SimpleElementAnnotationMetadata(mutable, annotationMetadataBuilder);
     }
 
     @Override
+    // Every element this factory builds already has a copy of its own, so a read-only factory
+    // differs only in being another factory: the element factory then builds the members of a
+    // type through it too, and a write to any of them stays on that element, as in core.
     public ElementAnnotationMetadataFactory readOnly() {
-        return new ScalaElementAnnotationMetadataFactory(true, annotationMetadataBuilder);
+        return new ScalaElementAnnotationMetadataFactory(annotationMetadataBuilder);
     }
 }
