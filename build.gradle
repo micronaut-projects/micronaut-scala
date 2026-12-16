@@ -6,10 +6,6 @@ plugins {
     id "io.micronaut.build.internal.convention-quality"
 }
 
-repositories {
-    mavenCentral()
-}
-
 def scalaVersion = libs.versions.scala3.get()
 def scalaPluginProjectPath = ":micronaut-inject-scala-compiler"
 def scalaTestProjectPath = ":micronaut-inject-scala-test-compiler"
