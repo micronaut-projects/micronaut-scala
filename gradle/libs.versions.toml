@@ -22,7 +22,7 @@ micronaut-data = "5.2.5"
 micronaut-sql = "7.2.1"
 h2 = "2.5.252"
 jackson = "3.2.2"
-native-gradle-plugin = "1.1.20"
+native-gradle-plugin = "1.1.21"
 slf4j = "2.0.20"
 spock = "2.5-groovy-6.0"
 tomlj="2.2.0"
@@ -39,7 +39,7 @@ error_prone_core = "2.52.0"
 # application that imports this platform.
 #
 graal = "25.5.5.0.3"
-groovy = "6.0.0"
+groovy = "6.0.1"
 sonatype-scan = "4.1.2-01"
 micronaut-docs = "3.0.0"
 
