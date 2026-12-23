@@ -127,12 +127,9 @@ it writes a plain case class as `{}` without reporting an error. Reading the sam
 class works.
 
 Use Micronaut Serialization where you can. If an application needs Jackson
-Databind, add Jackson's Scala module at the same version as Jackson:
+Databind, add Jackson's Scala module. The Micronaut BOM manages its version:
 
-[source,kotlin]
-----
-runtimeOnly("tools.jackson.module:jackson-module-scala_3:<jackson version>")
-----
+dependency:tools.jackson.module:jackson-module-scala_3[scope="runtimeOnly"]
 
 Micronaut finds the module on the classpath and registers it, unless
 `jackson.module-scan` is `false`. It also handles `Option` and Scala
