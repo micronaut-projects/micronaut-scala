@@ -362,6 +362,7 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
         then:
         vertex.x() == 1
         vertex.y() == 2
+        vertex.label() == 'built at 1, 2'
     }
 
     void "an import written as #form generates an introspection"() {

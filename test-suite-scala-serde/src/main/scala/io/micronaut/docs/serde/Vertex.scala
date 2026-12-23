@@ -17,9 +17,11 @@ package io.micronaut.docs.serde
 
 import tools.jackson.databind.annotation.{JsonDeserialize, JsonPOJOBuilder}
 
-/** A class read through its builder, which the annotation mapper looks up as it is processed. */
+/** A class read through its builder, which the annotation mapper looks up as it is processed.
+  * Only the builder sets the label.
+  */
 @JsonDeserialize(builder = classOf[VertexBuilder])
-class Vertex(val x: Int, val y: Int)
+class Vertex(val x: Int, val y: Int, val label: String)
 
 @JsonPOJOBuilder(withPrefix = "with", buildMethodName = "build")
 class VertexBuilder:
@@ -34,4 +36,4 @@ class VertexBuilder:
     currentY = y
     this
 
-  def build(): Vertex = Vertex(currentX, currentY)
+  def build(): Vertex = Vertex(currentX, currentY, s"built at $currentX, $currentY")
