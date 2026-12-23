@@ -67,7 +67,8 @@ class ScalaContainerElementValidationSpec extends Specification {
             'tags[0]<list element>',
             'lines',
             'numbers[0]<list element>',
-            'names[0]<list element>'
+            'names[0]<list element>',
+            'owners[1]<list element>'
         ] as Set
     }
 

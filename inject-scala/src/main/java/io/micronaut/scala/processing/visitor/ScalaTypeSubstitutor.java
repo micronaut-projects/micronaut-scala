@@ -247,7 +247,7 @@ final class ScalaTypeSubstitutor {
         if (type.genericPlaceholder() && type.variableName() != null) {
             ScalaTypeData replacement = substitutions.get(type.variableName());
             if (replacement != null) {
-                return withAddedArrayDimensions(replacement, type.arrayDimensions());
+                return asUsed(replacement, type);
             }
             // A variable bound by another -- `<S extends E> S save(S)` -- is not itself in the
             // substitutions, but once E is Book there is nothing S can be but a Book. Only when
@@ -258,7 +258,7 @@ final class ScalaTypeSubstitutor {
                 ScalaTypeData bound = type.bounds().get(0);
                 ScalaTypeData resolved = substitute(bound, substitutions, memo);
                 if (resolved != null && !resolved.equals(bound)) {
-                    return withAddedArrayDimensions(resolved, type.arrayDimensions());
+                    return asUsed(resolved, type);
                 }
             }
         }
@@ -349,6 +349,40 @@ final class ScalaTypeSubstitutor {
         return useSiteDimensions == 0
             ? replacement
             : replacement.withArrayDimensions(replacement.arrayDimensions() + useSiteDimensions);
+    }
+
+    /**
+     * A type variable's replacement with what is written on the use of the variable: its array
+     * dimensions, and its annotations. {@code List[T @NotNull]} is a
+     * {@code List[String @NotNull]} once {@code T} is {@code String}.
+     */
+    private static ScalaTypeData asUsed(ScalaTypeData replacement, ScalaTypeData use) {
+        ScalaTypeData type = withAddedArrayDimensions(replacement, use.arrayDimensions());
+        if (!use.annotatedTypeUse() || use.annotations().isEmpty()) {
+            return type;
+        }
+        List<ScalaAnnotationData> annotations = new ArrayList<>(use.annotations());
+        type.annotations().stream()
+            .filter(annotation -> use.annotations().stream().noneMatch(written -> written.name().equals(annotation.name())))
+            .forEach(annotations::add);
+        return new ScalaTypeData(
+            type.name(),
+            type.primitive(),
+            type.arrayDimensions(),
+            type.interfaceType(),
+            type.typeArguments(),
+            type.superType(),
+            type.interfaces(),
+            annotations,
+            true,
+            type.nativeType(),
+            type.genericPlaceholder(),
+            type.variableName(),
+            type.bounds(),
+            type.wildcard(),
+            type.upperBounds(),
+            type.lowerBounds()
+        );
     }
 
     /**

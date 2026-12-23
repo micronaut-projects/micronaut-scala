@@ -111,7 +111,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final Map<String, IdentityHashMap<Object, OwnerScopedAnnotationMetadata.Scope>> ownerScopes = new HashMap<>();
     // By owning type and native declaration; see declaredType.
     private final Map<String, IdentityHashMap<Object, ClassElement>> declaredTypes = new HashMap<>();
-    private final Map<String, IdentityHashMap<Object, ClassElement>> resolvedTypes = new HashMap<>();
+    private final Map<String, IdentityHashMap<Object, Map<List<Object>, ClassElement>>> resolvedTypes = new HashMap<>();
     private final List<AbstractBeanDefinitionBuilder> beanDefinitionBuilders = new ArrayList<>();
     private final Map<String, String> options;
     private final Function<String, ScalaAnnotationTypeData> annotationTypeResolver;
@@ -623,14 +623,24 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         if (owner.getName().equals(declaringType.getName()) && type == declared) {
             return sharedType(owner.getName(), declaration, type);
         }
-        IdentityHashMap<Object, ClassElement> types = (type == declared ? declaredTypes : resolvedTypes)
-            .computeIfAbsent(owner.getName(), ignored -> new IdentityHashMap<>());
-        ClassElement element = types.get(declaration);
-        if (element == null) {
-            element = startingFrom(sharedType(declaringType.getName(), declaration, declared), type);
-            types.put(declaration, element);
-        }
-        return element;
+        // One declaration has several types when its owner has type parameters: the `T` of a
+        // member is an `Int` read through `Box[Int]`, and a `Long` read through `Box[Long]`.
+        return resolvedTypes.computeIfAbsent(owner.getName(), ignored -> new IdentityHashMap<>())
+            .computeIfAbsent(declaration, ignored -> new HashMap<>())
+            .computeIfAbsent(typeUseKey(type), ignored -> startingFrom(sharedType(declaringType.getName(), declaration, declared), type));
+    }
+
+    /**
+     * What tells one use of a type from another: the type, its annotations and its arguments.
+     */
+    private static List<Object> typeUseKey(ScalaTypeData type) {
+        List<Object> key = new ArrayList<>();
+        key.add(type.name());
+        key.add(type.arrayDimensions());
+        key.add(type.genericPlaceholder() ? String.valueOf(type.variableName()) : "");
+        key.add(type.annotations());
+        type.typeArguments().values().forEach(argument -> key.add(typeUseKey(argument)));
+        return key;
     }
 
     private ClassElement sharedType(String owner, Object declaration, ScalaTypeData type) {

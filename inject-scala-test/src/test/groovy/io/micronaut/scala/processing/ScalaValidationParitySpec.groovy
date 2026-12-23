@@ -15,6 +15,7 @@
  */
 package io.micronaut.scala.processing
 
+import io.micronaut.core.annotation.AnnotationMetadata
 import io.micronaut.inject.ValidatedBeanDefinition
 import io.micronaut.inject.ast.ClassElement
 import io.micronaut.inject.visitor.VisitorContext
@@ -132,6 +133,49 @@ class Box(val names: List[String @NotBlank], val nested: Map[String, List[String
         and: 'a type without a constraint is not marked'
         !marked(types.plain)
         !marked(types.plain.typeArguments.values()[0])
+    }
+
+    void "keeps what is added to a use of a type apart for each binding and on a copy"() {
+        given:
+        def result = [:]
+
+        when:
+        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
+            def property = { String name -> ctx.getClassElement('bound.Holder').orElseThrow().beanProperties.find { it.name == name }.type }
+            def field = { ClassElement type, String name -> type.fields.find { it.name == name }.genericType }
+            def marked = { it.typeAnnotationMetadata.hasAnnotation('bound.Marker') }
+
+            result.int = field(property('ints'), 'entries').typeArguments.values()[1].name
+            result.long = field(property('longs'), 'entries').typeArguments.values()[1].name
+
+            def nested = field(property('ints'), 'nested')
+            def inner = nested.typeArguments.values()[1]
+            inner.annotate('bound.Marker')
+            def innerCopy = inner.withTypeArguments(inner.typeArguments)
+            result.copy = marked(innerCopy)
+            result.nestedCopy = marked(nested.withTypeArguments(nested.typeArguments + [(nested.typeArguments.keySet()[1]): innerCopy]).typeArguments.values()[1])
+            result.preset = marked(inner.withAnnotationMetadata(AnnotationMetadata.EMPTY_METADATA))
+            innerCopy.annotate('bound.Other')
+            result.original = inner.typeAnnotationMetadata.hasAnnotation('bound.Other')
+
+            result.bound = field(property('ints'), 'values').typeArguments.values()[0].typeAnnotationMetadata.annotationNames*.toString()
+                .any { it.startsWith('jakarta.validation.constraints.NotNull') }
+        }) {
+            buildClassElement('bound.Holder', '''
+package bound
+
+import jakarta.validation.constraints.{NotBlank, NotNull}
+
+class Box[T](val entries: Map[String @NotBlank, T], val nested: Map[String, List[String @NotBlank]], val values: List[T @NotNull])
+class Holder(val ints: Box[Integer], val longs: Box[java.lang.Long])
+''')
+        }
+
+        then:
+        result == [
+            int: 'java.lang.Integer', long: 'java.lang.Long',
+            copy: true, nestedCopy: true, preset: true, original: false, bound: true
+        ]
     }
 
     void "keeps an annotation of a type argument to the declaration and the owner it was added through"() {

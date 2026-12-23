@@ -102,6 +102,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private @Nullable ElementAnnotationMetadataFactory memberMetadataFactory;
     // The annotations of this use of the type, or null for one without an annotated type use
     private @Nullable ElementAnnotationMetadata typeUseMetadata;
+    // Whether the annotations were given to withAnnotationMetadata, and so are all this has
+    private boolean presetAnnotationMetadata;
 
     ScalaClassElement(ScalaClassData classData, ScalaVisitorContext visitorContext) {
         this(classData, visitorContext, visitorContext.annotationMetadata(classData));
@@ -245,11 +247,21 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @param declared The type as the declaring type has it
      */
     final void startTypeUsesFrom(ScalaClassElement declared) {
-        if (typeUseMetadata == null || declared.typeUseMetadata == null) {
+        if (typeUseMetadata == null) {
             return;
         }
-        if (declared.typeUseMetadata.getAnnotationMetadata() instanceof MutableAnnotationMetadata shared) {
-            typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, visitorContext.getScalaAnnotationMetadataBuilder())
+        // A type variable has its annotations as an element, and is a use of a type once bound
+        ElementAnnotationMetadata declaredUse = declared.typeUseMetadata == null && declared.typeData.annotatedTypeUse()
+            ? declared.getElementAnnotationMetadata() : declared.typeUseMetadata;
+        if (declaredUse != null && declaredUse.getAnnotationMetadata() instanceof MutableAnnotationMetadata shared) {
+            // The type that a variable is bound to can have annotations of its own
+            boolean addsAnnotations = !shared.getAnnotationNames().containsAll(typeUseMetadata.getAnnotationMetadata().getAnnotationNames());
+            MutableAnnotationMetadata start = shared;
+            if (addsAnnotations) {
+                start = MutableAnnotationMetadata.of(shared);
+                start.addAnnotationMetadata(MutableAnnotationMetadata.of(typeUseMetadata.getAnnotationMetadata()));
+            }
+            typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(start, visitorContext.getScalaAnnotationMetadataBuilder())
                 .propertyComponentView();
         }
         Map<String, ClassElement> declaredArguments = declared.getTypeArguments();
@@ -267,7 +279,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     @Override
     public AnnotationMetadata getAnnotationMetadata() {
         AnnotationMetadata annotationMetadata = super.getAnnotationMetadata();
-        if (typeUseMetadata == null) {
+        if (typeUseMetadata == null || presetAnnotationMetadata) {
             return annotationMetadata;
         }
         if (typeData.annotatedTypeUse() || annotationMetadata.isEmpty()) {
@@ -278,7 +290,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     @Override
     protected MutableAnnotationMetadataDelegate<?> getAnnotationMetadataToWrite() {
-        return typeUseMetadata == null ? super.getAnnotationMetadataToWrite() : typeUseMetadata;
+        return typeUseMetadata == null || presetAnnotationMetadata ? super.getAnnotationMetadataToWrite() : typeUseMetadata;
     }
 
     @Override
@@ -845,7 +857,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The view
      */
     ScalaClassElement withExecutableMethodsOnly() {
-        ScalaClassElement view = (ScalaClassElement) copy(typeData, getAnnotationMetadata());
+        ScalaClassElement view = (ScalaClassElement) copy(typeData, copiedAnnotationMetadata());
         view.executableMethodsOnly = true;
         return view;
     }
@@ -1226,7 +1238,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (arrayDimensions == getArrayDimensions()) {
             return this;
         }
-        return copy(typeData.withArrayDimensions(arrayDimensions), getAnnotationMetadata());
+        return copy(typeData.withArrayDimensions(arrayDimensions), copiedAnnotationMetadata());
     }
 
     @Override
@@ -1261,7 +1273,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         Map<String, ScalaTypeData> resolved = new LinkedHashMap<>();
         typeArguments.forEach((name, element) -> resolved.put(name, typeDataOf(element)));
         ScalaTypeData newTypeData = typeData.withTypeArguments(resolved);
-        ClassElement copied = copy(newTypeData, getAnnotationMetadata());
+        ClassElement copied = copy(newTypeData, copiedAnnotationMetadata());
         if (copied instanceof ScalaClassElement scalaCopy && ScalaVisitorContext.hasAnnotatedTypeUse(newTypeData)) {
             // The arguments as given, with what visitors have added to them
             Map<String, ClassElement> arguments = new LinkedHashMap<>(elementFactory.typeArguments(newTypeData));
@@ -1290,7 +1302,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (arguments.isEmpty() || classData == null) {
             return this;
         }
-        return (ScalaClassElement) copy(typeData.withTypeArguments(arguments), getAnnotationMetadata());
+        return (ScalaClassElement) copy(typeData.withTypeArguments(arguments), copiedAnnotationMetadata());
     }
 
     /**
@@ -1304,14 +1316,26 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         copied.executableMethodsOnly = executableMethodsOnly;
         // And a read-only type's copies, such as its parameterised views, stay read-only.
         copied.memberMetadataFactory = memberMetadataFactory;
-        if (typeUseMetadata != null && newTypeData.typeArguments().equals(typeData.typeArguments())) {
-            // The arguments keep what visitors have added to them
-            copied.typeArgumentElements = getTypeArguments();
+        if (typeUseMetadata != null) {
+            // What visitors have added to this use of the type, and to its arguments
+            copied.typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
+                MutableAnnotationMetadata.of(typeUseMetadata.getAnnotationMetadata()), visitorContext.getScalaAnnotationMetadataBuilder()).memberView();
+            copied.presetAnnotationMetadata = presetAnnotationMetadata;
+            if (newTypeData.typeArguments().equals(typeData.typeArguments())) {
+                copied.typeArgumentElements = getTypeArguments();
+            }
         }
         if (memberMetadataFactory != null) {
             copied.readThrough(memberMetadataFactory);
         }
         return copied;
+    }
+
+    /**
+     * The annotations for a {@link #copy}, which is given those of the use of the type apart.
+     */
+    private AnnotationMetadata copiedAnnotationMetadata() {
+        return typeUseMetadata == null ? getAnnotationMetadata() : super.getAnnotationMetadata();
     }
 
     /**
@@ -1365,7 +1389,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return A reference element for this declaration
      */
     ScalaClassElement useSiteReference() {
-        return (ScalaClassElement) copy(typeData, MutableAnnotationMetadata.of(getAnnotationMetadata()));
+        return (ScalaClassElement) copy(typeData, MutableAnnotationMetadata.of(copiedAnnotationMetadata()));
     }
 
     @Override
@@ -1374,7 +1398,11 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         // dropped the array dimensions and the type arguments the element had been given, and
         // the introspection visitor calls this on every property type: `Array[Inner]` was
         // written as `Inner`, and a bound `Repo[Book, Long]` went back to `Repo[E, ID]`.
-        return copy(typeData, annotationMetadata);
+        ClassElement copied = copy(typeData, annotationMetadata);
+        if (copied instanceof ScalaClassElement scalaCopy) {
+            scalaCopy.presetAnnotationMetadata = true;
+        }
+        return copied;
     }
 
     @Override

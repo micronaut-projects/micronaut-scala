@@ -45,10 +45,10 @@ trait Tagged[T]:
   def tags: List[String @NotBlank]
   def key: T
 
-abstract class Named[T](val names: List[String @NotBlank], val owner: T)
+abstract class Named[T](val names: List[String @NotBlank], val owner: T, val owners: List[T @NotNull])
 
 @Introspected
-class Body extends Named[String](List(""), "o"), Tagged[String]:
+class Body extends Named[String](List(""), "o", List("o", null)), Tagged[String]:
   val tags: List[String @NotBlank] = List("")
   val key: String = "k"
   var lines: Option[String @NotBlank] = Some("")
