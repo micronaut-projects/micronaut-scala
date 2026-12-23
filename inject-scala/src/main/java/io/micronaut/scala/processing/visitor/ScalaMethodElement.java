@@ -223,7 +223,7 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
     @Override
     public ClassElement getReturnType() {
         if (returnType == null) {
-            returnType = visitorContext.getElementFactory().newClassElement(methodData.returnType());
+            returnType = visitorContext.declaredType(declaringType, owningType, methodData.nativeType(), methodData.returnType(), methodData.returnType());
         }
         return returnType;
     }
@@ -238,7 +238,7 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             return getReturnType();
         }
         if (genericReturnType == null) {
-            genericReturnType = visitorContext.getElementFactory().newClassElement(methodData.resolvedReturnType());
+            genericReturnType = visitorContext.declaredType(declaringType, owningType, methodData.nativeType(), methodData.returnType(), methodData.resolvedReturnType());
         }
         return genericReturnType;
     }

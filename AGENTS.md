@@ -28,10 +28,11 @@ projects apply only the `base` plugin and publish nothing.
   publishes `micronaut-inject-scala-test_<scalaVersion>`, and **runs the test
   suite**.
 - `runtime-scala/` — the application-side type converters and Micronaut Serialization
-  codecs (`io.micronaut.scala.convert` and `io.micronaut.scala.serde`), published
+  codecs (`io.micronaut.scala.convert` and `io.micronaut.scala.serde`) and the validation
+  value extractors (`io.micronaut.scala.validation`), published
   as `micronaut-runtime-scala`.
 - `test-suite-scala/` (and sibling `test-suite-scala-data/`, `test-suite-scala-openapi/`,
-  `test-suite-scala-serde/`) — the guide's Scala examples and integration specs, sharing
+  `test-suite-scala-serde/`, `test-suite-scala-validation/`) — the guide's Scala examples and integration specs, sharing
   the `io.micronaut.build.internal.convention-scala-test-suite` convention plugin in
   `buildSrc`. `test-suite-scala/src/main/scala` is where `snippet::` in the guide resolves
   against directory name and `source=main`, and its examples are run by `src/test/groovy`.

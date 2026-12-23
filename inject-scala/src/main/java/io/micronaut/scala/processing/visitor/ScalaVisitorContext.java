@@ -15,6 +15,8 @@
  */
 package io.micronaut.scala.processing.visitor;
 
+import io.micronaut.core.annotation.AnnotationMetadata;
+import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.convert.ArgumentConversionContext;
 import io.micronaut.core.convert.value.MutableConvertibleValues;
 import io.micronaut.core.convert.value.MutableConvertibleValuesMap;
@@ -109,6 +111,9 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * {@link OwnerScopedAnnotationMetadata}.
      */
     private final Map<String, IdentityHashMap<Object, OwnerScopedAnnotationMetadata.Scope>> ownerScopes = new HashMap<>();
+    // By owning type and native declaration; see declaredType.
+    private final Map<String, IdentityHashMap<Object, ClassElement>> declaredTypes = new HashMap<>();
+    private final Map<String, IdentityHashMap<Object, Map<List<Object>, ClassElement>>> resolvedTypes = new HashMap<>();
     private final List<AbstractBeanDefinitionBuilder> beanDefinitionBuilders = new ArrayList<>();
     private final Map<String, String> options;
     private final Function<String, ScalaAnnotationTypeData> annotationTypeResolver;
@@ -588,6 +593,135 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             annotationMetadataKey(element),
             ignored -> annotationMetadataBuilder.buildMetadata(element)
         );
+    }
+
+    /**
+     * The type of a member or parameter as read through one owning type. Micronaut Validation
+     * marks the constrained elements of a field's type, and the property of the field, which is
+     * another element, has to have the mark. So a type with an annotated type use is one element
+     * for every lookup of the same declaration through the same owner. It is not shared further,
+     * since one type model can stand for several declarations, as when an alias names it.
+     *
+     * <p>Read through a subclass, or through a read-only class, the type starts from the
+     * annotations it has in the declaring type and keeps its own changes to itself, as
+     * {@link #ownerScope} has it for the members.</p>
+     *
+     * @param declaringType The type which has the declaration
+     * @param owner The type the declaration is read through
+     * @param declaration The native type of the member or parameter
+     * @param declared The type as declared
+     * @param type The type to return an element for: the declared one, or that with the type
+     *     variables of the declaring type bound
+     * @return The type element
+     */
+    @SuppressWarnings("ReferenceEquality")
+    ClassElement declaredType(ClassElement declaringType, ClassElement owner, @Nullable Object declaration, ScalaTypeData declared, ScalaTypeData type) {
+        if (declaration == null || !hasAnnotatedTypeUse(type)) {
+            return elementFactory.newClassElement(type);
+        }
+        if (owner instanceof ScalaClassElement scalaOwner && scalaOwner.isIsolated()) {
+            return startingFrom(sharedType(declaringType.getName(), declaration, declared), type);
+        }
+        if (owner.getName().equals(declaringType.getName()) && type == declared) {
+            return sharedType(owner.getName(), declaration, type);
+        }
+        // One declaration has several types when its owner has type parameters: the `T` of a
+        // member is an `Int` read through `Box[Int]`, and a `Long` read through `Box[Long]`.
+        return resolvedTypes.computeIfAbsent(owner.getName(), ignored -> new IdentityHashMap<>())
+            .computeIfAbsent(declaration, ignored -> new HashMap<>())
+            .computeIfAbsent(typeUseKey(type), ignored -> startingFrom(sharedType(declaringType.getName(), declaration, declared), type));
+    }
+
+    /**
+     * What tells one use of a type from another: the type, its annotations, its arguments, the
+     * declaration of a variable and the bounds of a wildcard.
+     */
+    private static List<Object> typeUseKey(ScalaTypeData type) {
+        List<Object> key = new ArrayList<>();
+        key.add(type.name());
+        key.add(type.arrayDimensions());
+        if (type.genericPlaceholder()) {
+            // The symbol tells the `A` of one declaration from that of another
+            key.add(String.valueOf(type.variableName()));
+            key.add(Optional.ofNullable(type.nativeType()));
+        }
+        key.add(type.annotations());
+        key.add(type.boundAnnotations());
+        key.add(type.typeArguments().values().stream().map(ScalaVisitorContext::typeUseKey).toList());
+        if (type.wildcard()) {
+            // Named for its upper bound, which is `Object` for every `? >: Book`
+            key.add(type.upperBounds().stream().map(ScalaVisitorContext::typeUseKey).toList());
+            key.add(type.lowerBounds().stream().map(ScalaVisitorContext::typeUseKey).toList());
+        }
+        return key;
+    }
+
+    private ClassElement sharedType(String owner, Object declaration, ScalaTypeData type) {
+        IdentityHashMap<Object, ClassElement> types = declaredTypes.computeIfAbsent(owner, ignored -> new IdentityHashMap<>());
+        ClassElement element = types.get(declaration);
+        if (element == null) {
+            element = elementFactory.newClassElement(type);
+            types.put(declaration, element);
+        }
+        return element;
+    }
+
+    private ClassElement startingFrom(ClassElement declared, ScalaTypeData type) {
+        ClassElement element = elementFactory.newClassElement(type);
+        if (element instanceof ScalaClassElement scalaElement && declared instanceof ScalaClassElement scalaDeclared) {
+            scalaElement.startTypeUsesFrom(scalaDeclared);
+        }
+        return element;
+    }
+
+    /**
+     * The annotations written on a use of a type, for the element of that use to change.
+     *
+     * @param type The type
+     * @return The metadata, or {@code null} for a type without an annotated type use
+     */
+    OwnerScopedAnnotationMetadata.@Nullable Scope typeUseMetadata(ScalaTypeData type) {
+        if (!hasAnnotatedTypeUse(type)) {
+            return null;
+        }
+        return new OwnerScopedAnnotationMetadata.Scope(
+            type.annotatedTypeUse() ? MutableAnnotationMetadata.of(annotationMetadata(type)) : new MutableAnnotationMetadata(),
+            annotationMetadataBuilder
+        );
+    }
+
+    /**
+     * A copy of the metadata with more annotations. A repeatable annotation is added to those
+     * which are there, and any other only when the metadata has none of its type.
+     *
+     * @param metadata The metadata
+     * @param annotations The annotations to add
+     * @return The copy
+     */
+    MutableAnnotationMetadata withAnnotations(AnnotationMetadata metadata, List<ScalaAnnotationData> annotations) {
+        MutableAnnotationMetadata result = MutableAnnotationMetadata.of(metadata);
+        for (ScalaAnnotationData annotation : annotations) {
+            ScalaAnnotationTypeData annotationType = annotation.annotationType();
+            boolean repeatable = annotationType != null && annotationType.repeatableContainerName() != null;
+            if (!repeatable && result.hasDeclaredAnnotation(annotation.name())) {
+                continue;
+            }
+            AnnotationMetadata added = annotationMetadataBuilder.buildMetadata(new ScalaTypeData(
+                Object.class.getName(), false, 0, false, Map.of(), null, List.of(), List.of(annotation), true, null));
+            if (repeatable) {
+                added.getDeclaredAnnotationValuesByName(annotation.name()).forEach(value -> annotationMetadataBuilder.annotate(result, value));
+            } else {
+                AnnotationValue<?> value = added.getDeclaredAnnotation(annotation.name());
+                if (value != null) {
+                    annotationMetadataBuilder.annotate(result, value);
+                }
+            }
+        }
+        return result;
+    }
+
+    static boolean hasAnnotatedTypeUse(ScalaTypeData type) {
+        return type.annotatedTypeUse() || type.typeArguments().values().stream().anyMatch(ScalaVisitorContext::hasAnnotatedTypeUse);
     }
 
     /**

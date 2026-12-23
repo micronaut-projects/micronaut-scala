@@ -190,9 +190,14 @@ public final class ScalaParameterElement extends AbstractScalaElement implements
     @Override
     public ClassElement getType() {
         if (type == null) {
-            type = visitorContext.getElementFactory().newClassElement(parameterData.type());
+            type = declaredType(parameterData.type());
         }
         return type;
+    }
+
+    private ClassElement declaredType(ScalaTypeData parameterType) {
+        return visitorContext.declaredType(
+            methodElement.getDeclaringType(), methodElement.getOwningType(), parameterData.nativeType(), parameterData.type(), parameterType);
     }
 
     /**
@@ -207,7 +212,7 @@ public final class ScalaParameterElement extends AbstractScalaElement implements
             return getType();
         }
         if (genericType == null) {
-            genericType = visitorContext.getElementFactory().newClassElement(parameterData.resolvedType());
+            genericType = declaredType(parameterData.resolvedType());
         }
         return genericType;
     }
