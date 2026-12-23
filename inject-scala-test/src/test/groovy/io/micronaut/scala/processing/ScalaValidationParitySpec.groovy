@@ -155,6 +155,12 @@ class Box(val names: List[String @NotBlank], val nested: Map[String, List[String
             result.lowerInteger = lower('lowerInteger')
             result.lowerString = lower('lowerString')
 
+            def variable = { String owner ->
+                def box = ctx.getClassElement(owner).orElseThrow().beanProperties.find { it.name == 'box' }.type
+                field(box, 'entries').typeArguments.values()[1].declaringElement.orElseThrow().name
+            }
+            result.variables = [variable('bound.First'), variable('bound.Second')]
+
             def nested = field(property('ints'), 'nested')
             def inner = nested.typeArguments.values()[1]
             inner.annotate('bound.Marker')
@@ -174,6 +180,8 @@ package bound
 import jakarta.validation.constraints.{NotBlank, NotNull}
 
 class Box[T](val entries: Map[String @NotBlank, T], val nested: Map[String, List[String @NotBlank]], val values: List[T @NotNull])
+class First[A](val box: Box[A])
+class Second[A](val box: Box[A])
 class Holder(
   val ints: Box[Integer],
   val longs: Box[java.lang.Long],
@@ -187,6 +195,7 @@ class Holder(
         result == [
             int: 'java.lang.Integer', long: 'java.lang.Long',
             lowerInteger: ['java.lang.Integer'], lowerString: ['java.lang.String'],
+            variables: ['bound.First', 'bound.Second'],
             copy: true, nestedCopy: true, preset: true, original: false, bound: true
         ]
     }

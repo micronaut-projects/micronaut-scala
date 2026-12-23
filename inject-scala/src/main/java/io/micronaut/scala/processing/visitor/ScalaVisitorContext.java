@@ -633,14 +633,18 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     }
 
     /**
-     * What tells one use of a type from another: the type, its annotations, its arguments and the
-     * bounds of a wildcard.
+     * What tells one use of a type from another: the type, its annotations, its arguments, the
+     * declaration of a variable and the bounds of a wildcard.
      */
     private static List<Object> typeUseKey(ScalaTypeData type) {
         List<Object> key = new ArrayList<>();
         key.add(type.name());
         key.add(type.arrayDimensions());
-        key.add(type.genericPlaceholder() ? String.valueOf(type.variableName()) : "");
+        if (type.genericPlaceholder()) {
+            // The symbol tells the `A` of one declaration from that of another
+            key.add(String.valueOf(type.variableName()));
+            key.add(Optional.ofNullable(type.nativeType()));
+        }
         key.add(type.annotations());
         key.add(type.boundAnnotations());
         key.add(type.typeArguments().values().stream().map(ScalaVisitorContext::typeUseKey).toList());
