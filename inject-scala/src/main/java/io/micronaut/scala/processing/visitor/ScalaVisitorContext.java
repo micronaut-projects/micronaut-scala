@@ -139,6 +139,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     // cannot ride along inside the extracted data the way annotations do.
     private final Map<Object, String> documentation;
     private TypeElementVisitor.VisitorKind visitorKind = TypeElementVisitor.VisitorKind.ISOLATING;
+    private boolean visitingTypes;
 
     public ScalaVisitorContext(
         File outputDirectory,
@@ -833,6 +834,14 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         this.visitorKind = visitorKind;
     }
 
+    /**
+     * @param visitingTypes Whether the type element visitors are running, whose kind is known. The
+     *                      visitors of bean elements which run later have none.
+     */
+    void setVisitingTypes(boolean visitingTypes) {
+        this.visitingTypes = visitingTypes;
+    }
+
     List<AbstractBeanDefinitionBuilder> getBeanElementBuilders() {
         List<AbstractBeanDefinitionBuilder> current = new ArrayList<>(beanDefinitionBuilders);
         beanDefinitionBuilders.clear();
@@ -1156,8 +1165,11 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         OutputStream outputStream = outputVisitor.visitClass(classname, originatingElements);
         ScalaGeneratedClass generatedClass = generatedClass(classname);
         generatedClass.addFile(outputDirectory.toPath().resolve(classname.replace('.', '/') + ".class"));
+        if (originatingElements.length == 0) {
+            generatedClass.addOrigin(null);
+        }
         for (Element element : originatingElements) {
-            generatedClass.addOrigin(originOf(element));
+            generatedClass.addOrigin(declaredOriginOf(element));
         }
         return outputStream;
     }
@@ -1186,6 +1198,15 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         return generatedClasses.computeIfAbsent(classname, name -> new ScalaGeneratedClass());
     }
 
+    /**
+     * The origin of a class written by a visitor. The elements an aggregating visitor names are only
+     * the ones this compilation has: an incremental one can have a single contributor of a class
+     * which describes many. An isolating visitor states that there is no more than the one it names.
+     */
+    private @Nullable Object declaredOriginOf(@Nullable Element element) {
+        return visitingTypes && visitorKind == TypeElementVisitor.VisitorKind.ISOLATING ? originOf(element) : null;
+    }
+
     private static @Nullable Object originOf(@Nullable Element element) {
         // A factory method can be inherited from a class in another source. The definition is
         // generated for the factory, so it belongs to the source of that one.
@@ -1204,7 +1225,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         outputVisitor.visitServiceDescriptor(type, classname, originatingElement);
         ScalaGeneratedClass generatedClass = generatedClass(classname);
         generatedClass.addFile(outputDirectory.toPath().resolve("META-INF/micronaut/" + type + "/" + classname));
-        generatedClass.addOrigin(originOf(originatingElement));
+        generatedClass.addOrigin(declaredOriginOf(originatingElement));
     }
 
     @Override

@@ -67,8 +67,9 @@ public final class ScalaGeneratedClass {
     }
 
     /**
-     * The native types of the elements the class was generated for. They are {@code null} for an
-     * element without one, and for a use of the class which names no element.
+     * The native types of the elements the class was generated for. One is {@code null} if it is not
+     * known: the element has none, no element was named, or there can be others which are not part
+     * of this compilation.
      *
      * @return The native types
      */

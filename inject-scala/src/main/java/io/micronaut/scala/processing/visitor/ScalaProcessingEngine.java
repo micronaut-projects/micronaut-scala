@@ -269,6 +269,7 @@ public final class ScalaProcessingEngine {
 
     private void processTypeVisitors(ScalaVisitorContext context) {
         List<LoadedScalaVisitor> loadedVisitors = loadTypeElementVisitors(context);
+        context.setVisitingTypes(true);
         for (LoadedScalaVisitor loadedVisitor : loadedVisitors) {
             context.setVisitorKind(loadedVisitor.getVisitor().getVisitorKind());
             try {
@@ -320,6 +321,7 @@ public final class ScalaProcessingEngine {
             }
         }
         context.setVisitorKind(TypeElementVisitor.VisitorKind.ISOLATING);
+        context.setVisitingTypes(false);
     }
 
     /**

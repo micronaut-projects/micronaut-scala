@@ -25,9 +25,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Generates a class for each {@code Contributor}, one registry for all of them, and a class it
- * registers without naming an element. Not registered as a service for the other tests: the
- * functional spec packages it.
+ * Generates one registry for every {@code Contributor}, next to {@link Isolating}, which generates
+ * classes for each of them. Not registered as services for the other tests: the functional spec
+ * packages them.
  */
 public final class RegistryGeneratingVisitor implements TypeElementVisitor<Object, Object> {
 
@@ -52,12 +52,6 @@ public final class RegistryGeneratingVisitor implements TypeElementVisitor<Objec
         if (contributors.isEmpty()) {
             return;
         }
-        for (ClassElement contributor : contributors) {
-            write(context, "demo.Own" + contributor.getSimpleName(), contributor);
-            context.visitServiceDescriptor(SERVICE, "demo.Own" + contributor.getSimpleName(), contributor);
-            write(context, "demo.Listed" + contributor.getSimpleName(), contributor);
-            context.visitServiceDescriptor(SERVICE, "demo.Listed" + contributor.getSimpleName());
-        }
         write(context, "demo.Registry", contributors.toArray(Element[]::new));
         context.visitServiceDescriptor(SERVICE, "demo.Registry", contributors.get(0));
         contributors.clear();
@@ -69,6 +63,31 @@ public final class RegistryGeneratingVisitor implements TypeElementVisitor<Objec
             out.write(0);
         } catch (IOException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Generates a class which names its element, one which a shared service file lists, and one for
+     * which only the service descriptor names the element.
+     */
+    public static final class Isolating implements TypeElementVisitor<Object, Object> {
+
+        @Override
+        public VisitorKind getVisitorKind() {
+            return VisitorKind.ISOLATING;
+        }
+
+        @Override
+        public void visitClass(ClassElement element, VisitorContext context) {
+            String name = element.getSimpleName();
+            if (name.startsWith("Contributor")) {
+                write(context, "demo.Own" + name, element);
+                context.visitServiceDescriptor(SERVICE, "demo.Own" + name, element);
+                write(context, "demo.Listed" + name, element);
+                context.visitServiceDescriptor(SERVICE, "demo.Listed" + name);
+                write(context, "demo.Unnamed" + name);
+                context.visitServiceDescriptor(SERVICE, "demo.Unnamed" + name, element);
+            }
         }
     }
 }

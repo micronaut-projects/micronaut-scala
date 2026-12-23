@@ -195,9 +195,9 @@ private final class ProcessingState(options: JMap[String, String]):
    * They are registered as local classes, which are products of a source and nothing more. A
    * non-local class would also have to be a class of the API which Zinc extracts from the source.
    *
-   * A class is only registered if everything it was generated for is in one source of this run.
-   * A visitor can generate one class for several sources, a registry for example. Zinc would
-   * delete it with the first of them, and nothing would write it again for the others.
+   * A class is only registered if everything it was generated for is known and in one source of
+   * this run. An aggregating visitor can generate one class for several sources, a registry for
+   * example. Zinc would delete it with one of them, and nothing would write it again for the others.
    */
   private def registerOutputs()(using ctx: Context): Unit =
     val callback = ctx.incCallback

@@ -277,18 +277,20 @@ $body
         definition(bean).getText('ISO-8859-1')
     }
 
-    /** A jar with a visitor which generates a class for several sources. */
+    /** A jar with a visitor which generates a class for several sources, and one for single ones. */
     private String registryVisitorJar() {
-        def type = RegistryGeneratingVisitor
+        def types = [RegistryGeneratingVisitor, RegistryGeneratingVisitor.Isolating]
         def target = projectDir.resolve('visitor.jar').toFile()
-        String path = type.name.replace('.', '/') + '.class'
         target.withOutputStream { out ->
             def jar = new java.util.jar.JarOutputStream(out)
-            jar.putNextEntry(new java.util.zip.ZipEntry(path))
-            type.classLoader.getResourceAsStream(path).withStream { input -> jar << input }
-            jar.closeEntry()
+            types.each { type ->
+                String path = type.name.replace('.', '/') + '.class'
+                jar.putNextEntry(new java.util.zip.ZipEntry(path))
+                type.classLoader.getResourceAsStream(path).withStream { input -> jar << input }
+                jar.closeEntry()
+            }
             jar.putNextEntry(new java.util.zip.ZipEntry('META-INF/services/io.micronaut.inject.visitor.TypeElementVisitor'))
-            jar << type.name.bytes
+            jar << types*.name.join('\n').bytes
             jar.closeEntry()
             jar.finish()
         }
@@ -307,10 +309,20 @@ $body
         def marked = { String name -> new File(classes, "META-INF/micronaut/demo.Service/demo.$name").exists() }
 
         expect:
-        ['Registry', 'OwnContributorA', 'OwnContributorB'].every { exists(it) && marked(it) }
+        ['Registry', 'OwnContributorA', 'OwnContributorB', 'UnnamedContributorA'].every { exists(it) && marked(it) }
         exists('ListedContributorA')
 
-        when: 'the source which is named first is deleted'
+        when: 'one source changes, so the visitor of the registry sees that one alone'
+        def other = new File(classes, 'demo/OwnContributorB.class')
+        long untouched = other.lastModified()
+        writeSource('ContributorA', 'class ContributorA:\n  def value: Int = 1')
+        rerun()
+
+        then:
+        ['Registry', 'OwnContributorA', 'OwnContributorB', 'UnnamedContributorA'].every { exists(it) && marked(it) }
+        other.lastModified() == untouched
+
+        when: 'that source is deleted'
         sourceDir().resolve('ContributorA.scala').toFile().delete()
         rerun()
 
@@ -323,6 +335,10 @@ $body
         !marked('OwnContributorA')
         exists('OwnContributorB')
         marked('OwnContributorB')
+
+        and: 'a class which was written without naming an element is kept, with its marker'
+        exists('UnnamedContributorA')
+        marked('UnnamedContributorA')
 
         and: 'a class which a shared service file still lists is kept'
         new File(classes, 'META-INF/services/demo.Service').text.contains('demo.ListedContributorA')
