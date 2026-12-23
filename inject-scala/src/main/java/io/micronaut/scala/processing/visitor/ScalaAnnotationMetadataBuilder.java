@@ -30,6 +30,7 @@ import java.lang.annotation.Annotation;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.Array;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -142,13 +143,13 @@ public final class ScalaAnnotationMetadataBuilder extends AbstractAnnotationMeta
 
     @Override
     protected boolean hasAnnotation(Object element, String annotation) {
-        return getAnnotationsForType(element).stream()
+        return writtenAnnotations(element).stream()
             .anyMatch(annotationData -> annotationData.name().equals(annotation));
     }
 
     @Override
     protected boolean hasAnnotations(Object element) {
-        return !getAnnotationsForType(element).isEmpty();
+        return !writtenAnnotations(element).isEmpty();
     }
 
     @Override
@@ -173,8 +174,36 @@ public final class ScalaAnnotationMetadataBuilder extends AbstractAnnotationMeta
         return String.valueOf(element);
     }
 
+    /**
+     * The annotations of an element, with those written in the container of a repeatable
+     * annotation in place of the container, as {@code JavaAnnotationMetadataBuilder} has them.
+     * Core collects them in the container again, and processes the annotations each has itself,
+     * which it does not do for the values of a container.
+     */
     @Override
     protected List<? extends ScalaAnnotationData> getAnnotationsForType(Object element) {
+        List<ScalaAnnotationData> written = writtenAnnotations(element);
+        List<ScalaAnnotationData> expanded = new ArrayList<>(written.size());
+        for (ScalaAnnotationData annotation : written) {
+            List<ScalaAnnotationData> repeats = containedRepeats(annotation);
+            expanded.addAll(repeats);
+            if (repeats.isEmpty() || annotation.values().size() > 1) {
+                expanded.add(annotation);
+            }
+        }
+        return expanded;
+    }
+
+    private List<ScalaAnnotationData> containedRepeats(ScalaAnnotationData annotation) {
+        if (!(annotation.values().get(AnnotationMetadata.VALUE_MEMBER) instanceof ScalaAnnotationData[] values)) {
+            return List.of();
+        }
+        return Arrays.stream(values)
+            .filter(value -> annotation.name().equals(getRepeatableName(value)))
+            .toList();
+    }
+
+    private static List<ScalaAnnotationData> writtenAnnotations(Object element) {
         if (element instanceof ScalaAnnotatedElementData annotated) {
             return annotated.annotations();
         }

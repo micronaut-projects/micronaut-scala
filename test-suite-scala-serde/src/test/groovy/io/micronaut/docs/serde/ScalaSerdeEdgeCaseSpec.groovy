@@ -355,6 +355,26 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
         e.message.contains('Urgent')
     }
 
+    void "a class with a builder is read through it"() {
+        when: 'the class is looked up while its builder is'
+        def vertex = mapper.readValue('{"x":1,"y":2}', Vertex)
+
+        then:
+        vertex.x() == 1
+        vertex.y() == 2
+    }
+
+    void "an import written as #form generates an introspection"() {
+        expect:
+        mapper.writeValueAsString(value) == '{"name":"a"}'
+
+        where:
+        form                    | value
+        'a container'           | new Coordinate('a')
+        'the first of a repeat' | new District('a')
+        'the last of a repeat'  | new Harbour('a')
+    }
+
     @Unroll
     void "#type.simpleName is available in the bootstrap context"() {
         expect: '''the bootstrap context, which reads distributed configuration before the

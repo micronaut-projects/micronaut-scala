@@ -48,6 +48,28 @@ class Holder
                 *.stringValue()*.get() == ['first', 'second']
     }
 
+    void 'annotations written in their container are processed as repeated ones are'() {
+        when:
+        def metadata = { String annotations -> buildClassElement('probe.Holder', """
+package probe
+
+import jakarta.validation.constraints.Size
+
+$annotations
+class Holder
+""").annotationMetadata }
+        def container = metadata('@Size.List(Array(new Size(min = 1), new Size(max = 5)))')
+        def repeated = metadata('@Size(min = 1) @Size(max = 5)')
+
+        then: 'the annotations of the repeated annotation are there too, by which visitors are selected'
+        container.hasStereotype('jakarta.validation.Constraint')
+        container.getAnnotationValuesByName('jakarta.validation.constraints.Size')*.values == [[min: 1], [max: 5]]
+
+        and:
+        container.annotationNames == repeated.annotationNames
+        container.stereotypeAnnotationNames == repeated.stereotypeAnnotationNames
+    }
+
     void 'thrown types keep the order they were written in'() {
         given:
         def element = buildClassElement('probe.Holder', '''
