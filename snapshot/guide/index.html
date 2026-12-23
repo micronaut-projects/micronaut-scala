@@ -64,19 +64,21 @@
                                 
                                 <div class="toc-item" style="margin-left:0"><a href="#serialization"><strong>9</strong><span>Serialization</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#data"><strong>10</strong><span>Micronaut Data</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#validation"><strong>10</strong><span>Validation</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#dependencies"><strong>11</strong><span>Artifacts and Dependencies</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#data"><strong>11</strong><span>Micronaut Data</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#testing"><strong>12</strong><span>Testing</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#dependencies"><strong>12</strong><span>Artifacts and Dependencies</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#limitations"><strong>13</strong><span>Limitations</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#testing"><strong>13</strong><span>Testing</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#troubleshooting"><strong>14</strong><span>Troubleshooting</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#limitations"><strong>14</strong><span>Limitations</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#repository"><strong>15</strong><span>Repository</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#troubleshooting"><strong>15</strong><span>Troubleshooting</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#releaseHistory"><strong>16</strong><span>Release History</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#repository"><strong>16</strong><span>Repository</span></a></div>
+                                
+                                <div class="toc-item" style="margin-left:0"><a href="#releaseHistory"><strong>17</strong><span>Release History</span></a></div>
                                 
                             </div>
                         </div>
@@ -125,19 +127,21 @@
         
         <div class="toc-item" style="margin-left:0px" id="toc-item-serialization"><a href="#serialization"><strong>9</strong><span>Serialization</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-data"><a href="#data"><strong>10</strong><span>Micronaut Data</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-validation"><a href="#validation"><strong>10</strong><span>Validation</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-dependencies"><a href="#dependencies"><strong>11</strong><span>Artifacts and Dependencies</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-data"><a href="#data"><strong>11</strong><span>Micronaut Data</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-testing"><a href="#testing"><strong>12</strong><span>Testing</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-dependencies"><a href="#dependencies"><strong>12</strong><span>Artifacts and Dependencies</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-limitations"><a href="#limitations"><strong>13</strong><span>Limitations</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-testing"><a href="#testing"><strong>13</strong><span>Testing</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-troubleshooting"><a href="#troubleshooting"><strong>14</strong><span>Troubleshooting</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-limitations"><a href="#limitations"><strong>14</strong><span>Limitations</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-repository"><a href="#repository"><strong>15</strong><span>Repository</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-troubleshooting"><a href="#troubleshooting"><strong>15</strong><span>Troubleshooting</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-releaseHistory"><a href="#releaseHistory"><strong>16</strong><span>Release History</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-repository"><a href="#repository"><strong>16</strong><span>Repository</span></a></div>
+        
+        <div class="toc-item" style="margin-left:0px" id="toc-item-releaseHistory"><a href="#releaseHistory"><strong>17</strong><span>Release History</span></a></div>
         
         </div>
     </div>
@@ -1908,7 +1912,133 @@ when supplying Java annotation arguments.</p>
 </div>
 </div>
 
-<h1 id="data"><a class="anchor" href="#data"></a>10 Micronaut Data</h1>
+<h1 id="validation"><a class="anchor" href="#validation"></a>10 Validation</h1>
+
+<div class='contribute-btn'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-scala/edit/master/src/main/docs/guide/validation.adoc"'>
+        <i class='fa fa-pencil-square-o'></i> Improve this doc
+    </button>
+</div>
+
+
+<div class="paragraph">
+<p><a href="https://micronaut-projects.github.io/micronaut-validation/latest/guide/">Micronaut Validation</a>
+validates Scala beans and method arguments. Write the constraint before a
+constructor parameter to validate its value, and after a type argument to validate
+the elements of a container:</p>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Introspected
+class Playlist(
+  val owner: Option[String @Size(min = 1)],
+  val tracks: List[Track @Valid],
+  val tags: Set[String @NotBlank],
+  val ratings: Map[String @NotBlank, Integer @Min(value = 1)]
+)
+
+@Introspected
+case class Track(@NotBlank title: String)</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The validation processor runs in the Scala compiler, so put it on the compilation
+classpath and not only in <code>annotationProcessor</code>. Add the Scala runtime support, which
+reads the elements of Scala types:</p>
+</div>
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">compileOnly(<span class="hljs-string">"io.micronaut.validation:micronaut-validation-processor")</span></code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;dependency&gt;
+    &lt;groupId&gt;io.micronaut.validation&lt;/groupId&gt;
+    &lt;artifactId&gt;micronaut-validation-processor&lt;/artifactId&gt;
+    &lt;scope&gt;provided&lt;/scope&gt;
+&lt;/dependency&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+build = [
+    <span class="hljs-string">"io.micronaut.validation:micronaut-validation-processor"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
+</div>
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">implementation(<span class="hljs-string">"io.micronaut.validation:micronaut-validation")</span></code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;dependency&gt;
+    &lt;groupId&gt;io.micronaut.validation&lt;/groupId&gt;
+    &lt;artifactId&gt;micronaut-validation&lt;/artifactId&gt;
+&lt;/dependency&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+runtime = [
+    <span class="hljs-string">"io.micronaut.validation:micronaut-validation"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
+</div>
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">runtimeOnly(<span class="hljs-string">"io.micronaut.scala:micronaut-runtime-scala")</span></code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;dependency&gt;
+    &lt;groupId&gt;io.micronaut.scala&lt;/groupId&gt;
+    &lt;artifactId&gt;micronaut-runtime-scala&lt;/artifactId&gt;
+    &lt;scope&gt;runtime&lt;/scope&gt;
+&lt;/dependency&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+runtime = [
+    <span class="hljs-string">"io.micronaut.scala:micronaut-runtime-scala"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
+</div>
+<div class="paragraph">
+<p>Constraints apply to the elements of <code>Option</code>, <code>Seq</code>, <code>Set</code> and <code>Map</code> and of their
+subtypes, such as <code>List</code> and <code>Vector</code>. A container declared as another type, such as
+<code>Iterable</code>, needs a <code>ValueExtractor</code> bean of your own.</p>
+</div>
+<div class="paragraph">
+<p>An empty <code>Option</code> is validated as <code>null</code>, as an empty <code>java.util.Optional</code> is. Most
+constraints, including <code>@Size</code> and <code>@Min</code>, accept <code>null</code>. <code>@NotNull</code>, <code>@NotEmpty</code> and
+<code>@NotBlank</code> reject it, so use <code>@Size(min = 1)</code> for a value which may be absent but
+not empty.</p>
+</div>
+
+<h1 id="data"><a class="anchor" href="#data"></a>11 Micronaut Data</h1>
 
 <div class='contribute-btn'>
     <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-scala/edit/master/src/main/docs/guide/data.adoc"'>
@@ -2224,7 +2354,7 @@ module also compares generated query metadata with an equivalent Java repository
 </div>
 </div>
 
-<h1 id="dependencies"><a class="anchor" href="#dependencies"></a>11 Artifacts and Dependencies</h1>
+<h1 id="dependencies"><a class="anchor" href="#dependencies"></a>12 Artifacts and Dependencies</h1>
 
 <div class='contribute-btn'>
     <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-scala/edit/master/src/main/docs/guide/dependencies.adoc"'>
@@ -2339,7 +2469,7 @@ See <a href="#introduction">Supported versions</a> for the available compiler va
 </div>
 </div>
 
-<h1 id="testing"><a class="anchor" href="#testing"></a>12 Testing</h1>
+<h1 id="testing"><a class="anchor" href="#testing"></a>13 Testing</h1>
 
 <div class='contribute-btn'>
     <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-scala/edit/master/src/main/docs/guide/testing.adoc"'>
@@ -2479,7 +2609,7 @@ and inspect the elements produced by the compiler.</p>
 </div>
 </div>
 
-<h1 id="limitations"><a class="anchor" href="#limitations"></a>13 Limitations</h1>
+<h1 id="limitations"><a class="anchor" href="#limitations"></a>14 Limitations</h1>
 
 <div class='contribute-btn'>
     <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-scala/edit/master/src/main/docs/guide/limitations.adoc"'>
@@ -2571,7 +2701,7 @@ a class body.</p>
 </div>
 </div>
 
-<h1 id="troubleshooting"><a class="anchor" href="#troubleshooting"></a>14 Troubleshooting</h1>
+<h1 id="troubleshooting"><a class="anchor" href="#troubleshooting"></a>15 Troubleshooting</h1>
 
 <div class='contribute-btn'>
     <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-scala/edit/master/src/main/docs/guide/troubleshooting.adoc"'>
@@ -2718,7 +2848,7 @@ confirm that the visitor using the option is on the compilation classpath. See
 </div>
 </div>
 
-<h1 id="repository"><a class="anchor" href="#repository"></a>15 Repository</h1>
+<h1 id="repository"><a class="anchor" href="#repository"></a>16 Repository</h1>
 
 <div class='contribute-btn'>
     <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-scala/edit/master/src/main/docs/guide/repository.adoc"'>
@@ -2770,7 +2900,7 @@ integrations.</p>
 and contribution process.</p>
 </div>
 
-<h1 id="releaseHistory"><a class="anchor" href="#releaseHistory"></a>16 Release History</h1>
+<h1 id="releaseHistory"><a class="anchor" href="#releaseHistory"></a>17 Release History</h1>
 
 <div class='contribute-btn'>
     <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-scala/edit/master/src/main/docs/guide/releaseHistory.adoc"'>
