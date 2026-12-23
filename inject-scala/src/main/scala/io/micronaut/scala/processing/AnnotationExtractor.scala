@@ -245,10 +245,12 @@ private[processing] object AnnotationExtractor:
   )(using Context, AnnotationDefaults): ScalaAnnotationData =
     val symbol = annotation.symbol
     val name = className(symbol)
-    val annotationType = annotationTypeData(symbol, visitedAnnotationTypes)
+    val annotationType =
+      if visitedAnnotationTypes.isEmpty then embeddedAnnotationTypeData(symbol)
+      else annotationTypeData(symbol, visitedAnnotationTypes)
     ScalaAnnotationData(
       name,
-      annotationValues(annotation, annotationType).asInstanceOf[JMap[CharSequence, Object]],
+      annotationValuesFromArguments(annotation.arguments, symbol, annotationType).asInstanceOf[JMap[CharSequence, Object]],
       annotationType
     )
 
@@ -311,7 +313,7 @@ private[processing] object AnnotationExtractor:
     )
 
   /**
-   * The type of an annotation written as a value of another one, or `null` inside the declaration
+   * The type of an annotation written as a value of another one or on a member, or `null` inside the declaration
    * of that type itself, for which the metadata builder resolves the type by name. A type cut
    * short here would be cached as part of the type around it, and registered as the type.
    */
@@ -446,12 +448,6 @@ private[processing] object AnnotationExtractor:
     value match
       case classValueData: ScalaClassValueData => classValueData.name()
       case other => other.toString
-
-  def annotationValues(
-      annotation: dotty.tools.dotc.core.Annotations.Annotation,
-      annotationType: ScalaAnnotationTypeData | Null
-  )(using Context, AnnotationDefaults): JMap[String, Object] =
-    normalizeAnnotationArgumentValues(annotationArgumentValues(annotation.arguments), annotationType)
 
   def annotationArgumentValues(arguments: List[tpd.Tree])(using Context, AnnotationDefaults): JMap[String, Object] =
     val values = LinkedHashMap[String, Object]()
@@ -720,15 +716,10 @@ private[processing] object AnnotationExtractor:
         val symbol = annotationClassSymbol(apply)
         if isAnnotationSymbol(symbol) then
           val annotationType = embeddedAnnotationTypeData(symbol)
-          val values =
-            if annotationType == null then
-              // The type is left out inside its own declaration, but not the names of its members
-              normalizeAnnotationArgumentValues(annotationArgumentValues(apply.args), annotationMemberNames(symbol))
-            else annotationValuesFromArguments(apply.args, annotationType)
           Some(
             ScalaAnnotationData(
               className(symbol),
-              values.asInstanceOf[JMap[CharSequence, Object]],
+              annotationValuesFromArguments(apply.args, symbol, annotationType).asInstanceOf[JMap[CharSequence, Object]],
               annotationType
             )
           )
@@ -760,9 +751,14 @@ private[processing] object AnnotationExtractor:
 
   def annotationValuesFromArguments(
       arguments: List[tpd.Tree],
+      symbol: Symbol,
       annotationType: ScalaAnnotationTypeData | Null
   )(using Context, AnnotationDefaults): JMap[String, Object] =
-    normalizeAnnotationArgumentValues(annotationArgumentValues(arguments), annotationType)
+    val values = annotationArgumentValues(arguments)
+    if annotationType == null && isAnnotationSymbol(symbol) then
+      // The type is left out inside its own declaration, but not the names of its members
+      normalizeAnnotationArgumentValues(values, annotationMemberNames(symbol))
+    else normalizeAnnotationArgumentValues(values, annotationType)
 
   // A class literal carries its referenced type in a `ClazzTag` constant on the tree's
   // *type*, whatever tree shape it takes -- `classOf[Foo]` types as

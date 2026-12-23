@@ -74,22 +74,94 @@ class ScalaUnloadableAnnotationServiceSpec extends Specification {
         !warnings.any { it.contains('services.Unloadable') }
     }
 
-    private List<String> compileWith(Class<?> serviceType, String error) {
-        Path source = workDirectory.resolve('Unloadable.java')
-        Files.writeString(source, """
+    void "reports an annotation validator without its superclass"() {
+        given:
+        Path classes = unloadable(AnnotatedElementValidator, 'java.lang.IllegalStateException()', 'Base')
+        Files.delete(classes.resolve('services/Base.class'))
+
+        expect:
+        compile(classes).count { it.contains('AnnotatedElementValidator [services.Unloadable] will be ignored') && it.contains('services.Base') } == 1
+    }
+
+    void "a mapper with an invalid class does not keep the others from being used"() {
+        given: 'a mapper compiled for a later Java version, listed with one which works'
+        Path classes = unloadable(AnnotationMapper, 'java.lang.IllegalStateException()')
+        Path invalid = classes.resolve('services/Unloadable.class')
+        byte[] bytes = Files.readAllBytes(invalid)
+        bytes[6] = 0x7f
+        Files.write(invalid, bytes)
+        javac(classes, 'WorkingMapper', """
 package services;
 
-public class Unloadable {
-    public Unloadable() {
-        throw new $error;
+import io.micronaut.core.annotation.AnnotationValue;
+import io.micronaut.inject.annotation.NamedAnnotationMapper;
+import io.micronaut.inject.visitor.VisitorContext;
+import java.lang.annotation.Annotation;
+import java.util.List;
+
+public class WorkingMapper implements NamedAnnotationMapper {
+    @Override
+    public String getName() {
+        return "jakarta.inject.Named";
+    }
+
+    @Override
+    public List<AnnotationValue<?>> map(AnnotationValue<Annotation> annotation, VisitorContext visitorContext) {
+        return List.of(AnnotationValue.builder("services.Mapped").build());
     }
 }
 """)
+        Files.writeString(classes.resolve('META-INF/services/' + AnnotationMapper.name), 'services.Unloadable\nservices.WorkingMapper\n')
+        boolean mapped = false
+
+        when:
+        def warnings = compile(classes) { ClassElement element -> mapped |= element.hasAnnotation('services.Mapped') }
+
+        then:
+        mapped
+        warnings.count { it.contains('AnnotationMapper [services.Unloadable] will be ignored') && it.contains('UnsupportedClassVersionError') } == 1
+    }
+
+    void "a fatal error with a cause of its own is not reported as an ignored service"() {
+        when:
+        compileWith(AnnotationMapper, 'java.lang.InternalError("fatal", new RuntimeException("cause"))')
+
+        then:
+        def e = thrown(Throwable)
+        [e, e.cause, e.cause?.cause].any { it instanceof InternalError || it?.message?.contains('fatal') }
+    }
+
+    private List<String> compileWith(Class<?> serviceType, String error) {
+        compile(unloadable(serviceType, error))
+    }
+
+    private Path unloadable(Class<?> serviceType, String error, String superclass = 'Object') {
         Path classes = Files.createDirectories(workDirectory.resolve('classes'))
-        assert ToolProvider.systemJavaCompiler.run(null, null, null, '-d', classes.toString(), source.toString()) == 0
+        if (superclass != 'Object') {
+            javac(classes, superclass, "package services; public class $superclass { }")
+        }
+        javac(classes, 'Unloadable', """
+package services;
+
+public class Unloadable extends $superclass {
+    public Unloadable() {
+        if (true) throw new $error;
+    }
+}
+""")
         Path services = Files.createDirectories(classes.resolve('META-INF/services'))
         Files.writeString(services.resolve(serviceType.name), 'services.Unloadable' + System.lineSeparator())
+        classes
+    }
 
+    private void javac(Path classes, String name, String source) {
+        Path file = workDirectory.resolve(name + '.java')
+        Files.writeString(file, source)
+        String classpath = classes.toString() + File.pathSeparator + System.getProperty('micronaut.scala.test.classpath')
+        assert ToolProvider.systemJavaCompiler.run(null, null, null, '-proc:none', '-d', classes.toString(), '-classpath', classpath, file.toString()) == 0
+    }
+
+    private static List<String> compile(Path classes, Closure<?> visitor = { ClassElement element -> }) {
         ScalaCompiler.compile(
             [ScalaCompiler.SourceFile.scala('unloadable.Engine', '''
 package unloadable
@@ -102,7 +174,7 @@ class Engine
 ''')],
             [],
             [classes],
-            { ClassElement element -> } as Consumer<ClassElement>
+            visitor as Consumer<ClassElement>
         ).warnings()
     }
 }

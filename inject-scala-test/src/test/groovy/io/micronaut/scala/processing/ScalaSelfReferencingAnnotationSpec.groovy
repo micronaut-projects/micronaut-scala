@@ -144,6 +144,38 @@ class Marked
         element.hasStereotype('jakarta.inject.Singleton')
     }
 
+    void "models an annotation on one of its own members"() {
+        given:
+        Path source = workDirectory.resolve('Marker.java')
+        Files.writeString(source, '''
+package member;
+
+@jakarta.inject.Singleton
+public @interface Marker {
+    @Marker("described")
+    String value();
+}
+''')
+        Path library = Files.createDirectories(workDirectory.resolve('classes'))
+        assert ToolProvider.systemJavaCompiler.run(null, null, null, '-d', library.toString(),
+            '-classpath', System.getProperty('micronaut.scala.test.classpath'), source.toString()) == 0
+
+        when:
+        def element = buildClassElementAgainst([library], 'member.Marked', '''
+package member
+
+@Marker("a")
+class Marked:
+  def marker: Marker = null
+''')
+        def member = element.findMethod('marker').get().returnType.findMethod('value').get()
+
+        then:
+        element.stringValue('member.Marker').get() == 'a'
+        element.hasStereotype('jakarta.inject.Singleton')
+        member.stringValue('member.Marker').get() == 'described'
+    }
+
     void "models an annotation on the classpath which names itself"() {
         given:
         Path source = workDirectory.resolve('Marker.java')

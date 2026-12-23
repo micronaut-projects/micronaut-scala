@@ -15,7 +15,6 @@
  */
 package io.micronaut.scala.processing.visitor;
 
-import io.micronaut.core.io.service.ServiceDefinition;
 import io.micronaut.core.io.service.SoftServiceLoader;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
@@ -132,17 +131,13 @@ final class ScalaAnnotationServices {
     @Nullable AnnotatedElementValidator elementValidator() {
         if (!elementValidatorLoaded) {
             elementValidatorLoaded = true;
-            for (ServiceDefinition<AnnotatedElementValidator> definition : SoftServiceLoader.load(AnnotatedElementValidator.class, classLoader).disableFork()) {
+            for (String name : serviceNames(AnnotatedElementValidator.class)) {
                 try {
-                    if (definition.isPresent()) {
-                        elementValidator = definition.load();
-                        break;
-                    }
+                    elementValidator = instantiate(AnnotatedElementValidator.class, name);
+                    break;
                 } catch (Throwable e) {
                     // Without it an invalid annotation value compiles, so its loss is always reported.
-                    Throwable cause = rootCause(e);
-                    rethrowIfFatal(cause);
-                    reportIgnored(AnnotatedElementValidator.class, definition, cause);
+                    reportIgnored(AnnotatedElementValidator.class, name, rootCause(e));
                 }
             }
         }
@@ -152,34 +147,40 @@ final class ScalaAnnotationServices {
     /**
      * Every service of a kind on the classpath, keyed by the annotation or package it applies
      * to. One whose own dependencies are not on this classpath is skipped, as the static registry
-     * skips it; one that fails in any other way is skipped with a warning. Loaded one definition
-     * at a time for that reason: {@code collectAll()} fails as a whole when any one of them does.
+     * skips it; one that fails in any other way is skipped with a warning. Each is loaded on its
+     * own for that reason: {@code SoftServiceLoader} finds none when the class of one is invalid.
      */
     private <S> Map<String, List<S>> byName(Class<S> serviceType, Function<S, @Nullable String> keyOf) {
         Map<String, List<S>> services = new HashMap<>();
-        for (ServiceDefinition<S> definition : SoftServiceLoader.load(serviceType, classLoader).disableFork()) {
+        for (String name : serviceNames(serviceType)) {
             try {
-                if (!definition.isPresent()) {
-                    continue;
-                }
-                S service = definition.load();
+                S service = instantiate(serviceType, name);
                 String key = keyOf.apply(service);
                 if (StringUtils.isNotEmpty(key)) {
                     services.computeIfAbsent(key, ignored -> new ArrayList<>(2)).add(service);
                 }
             } catch (Throwable e) {
                 Throwable cause = rootCause(e);
-                rethrowIfFatal(cause);
                 if (!(cause instanceof ClassNotFoundException || cause instanceof NoClassDefFoundError || cause instanceof TypeNotPresentException)) {
-                    reportIgnored(serviceType, definition, cause);
+                    reportIgnored(serviceType, name, cause);
                 }
             }
         }
         return services;
     }
 
-    private void reportIgnored(Class<?> serviceType, ServiceDefinition<?> definition, Throwable e) {
-        String message = serviceType.getSimpleName() + " [" + definition.getName() + "] will be ignored due to loading error: " + e;
+    private List<String> serviceNames(Class<?> serviceType) {
+        List<String> names = new ArrayList<>();
+        SoftServiceLoader.<String>newCollector(serviceType.getName(), name -> true, classLoader, name -> name).collect(names, false);
+        return names;
+    }
+
+    private <S> S instantiate(Class<S> serviceType, String name) throws ReflectiveOperationException {
+        return serviceType.cast(Class.forName(name, false, classLoader).getDeclaredConstructor().newInstance());
+    }
+
+    private void reportIgnored(Class<?> serviceType, String name, Throwable e) {
+        String message = serviceType.getSimpleName() + " [" + name + "] will be ignored due to loading error: " + e;
         if (e instanceof IncompatibleClassChangeError) {
             message += ". It may need another version of Micronaut than " + VersionUtils.MICRONAUT_VERSION + ", which this compiler plugin contains";
         }
@@ -187,13 +188,16 @@ final class ScalaAnnotationServices {
     }
 
     /**
-     * Why a service failed to load: the service loader wraps the exception of its constructor.
+     * Why a service failed to load, which is wrapped when its constructor throws it. A fatal error
+     * anywhere among the causes is thrown again.
      */
     private static Throwable rootCause(Throwable e) {
         Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         Throwable cause = e;
+        rethrowIfFatal(cause);
         while (visited.add(cause) && cause.getCause() != null) {
             cause = cause.getCause();
+            rethrowIfFatal(cause);
         }
         return cause;
     }
