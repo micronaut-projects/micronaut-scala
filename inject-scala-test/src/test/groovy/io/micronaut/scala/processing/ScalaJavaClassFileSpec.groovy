@@ -22,8 +22,15 @@ import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.EnumElement
 import io.micronaut.inject.ast.FieldElement
 import io.micronaut.inject.ast.MethodElement
+import io.micronaut.scala.processing.fixtures.ClassFiles
 import io.micronaut.scala.processing.fixtures.ExternalLevel
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import spock.lang.TempDir
+import spock.lang.Unroll
+
+import java.nio.file.Files
+import java.nio.file.Path
+import javax.tools.ToolProvider
 
 /**
  * What the plugin reads from a Java class file itself, where the compiler's reading of the
@@ -38,6 +45,9 @@ import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
  * spec covers each of them against fixtures compiled by javac in this build.</p>
  */
 class ScalaJavaClassFileSpec extends AbstractScalaTypeElementSpec {
+
+    @TempDir
+    Path library
 
     private static final String TAGGED = 'io.micronaut.scala.processing.fixtures.ExternalTagged'
     private static final String NOTE = 'io.micronaut.scala.processing.fixtures.ExternalNote'
@@ -113,6 +123,96 @@ class Uses:
         tagged(method(shapes, 'wrap').parameters[0]).intValue('weight').get() == 5
         method(shapes, 'wrap').parameters[0].genericType.isTypeVariable()
         method(shapes, 'wrap').declaredTypeVariables*.variableName == ['T']
+    }
+
+    @Unroll
+    void "a parameter has the name it was written with, compiled with #options"() {
+        given: '''a library, which most are compiled without `-parameters`, unlike the fixtures of this
+                  build: the names are then only those of the variables of a method's code'''
+        def source = Files.createDirectories(library.resolve('src/shelf')).resolve('Span.java')
+        Files.writeString(source, '''
+package shelf;
+
+public class Span {
+    public Span(String name, long start) {
+    }
+
+    public static long end(long start, double scale, int length) {
+        long scaled = Math.round(length * scale);
+        return start + scaled;
+    }
+
+    public Span move(long distance, boolean back) {
+        { int first = 1; }
+        { int second = 2; }
+        return this;
+    }
+
+    private void hide(int depth, String reason) {
+    }
+
+    public class Mark {
+        public Mark(int position, String label) {
+        }
+    }
+
+    public enum Unit {
+        DAY(24, "d");
+
+        Unit(int hours, String symbol) {
+        }
+    }
+}
+''')
+        def classes = Files.createDirectories(library.resolve('classes'))
+        assert ToolProvider.systemJavaCompiler.run(null, null, null, *options, '-d', classes.toString(), source.toString()) == 0
+
+        when:
+        def uses = buildClassElementAgainst([classes], 'shelf.Uses', '''
+package shelf
+
+class Uses:
+  def span: Span = null
+  def mark: Span#Mark = null
+  def unit: Span.Unit = null
+''')
+        def span = method(uses, 'span').returnType
+        def names = { MethodElement method -> method.parameters*.name }
+
+        then:
+        names(span.primaryConstructor.get()) == ['name', 'start']
+        names(method(span, 'end')) == ['start', 'scale', 'length']
+        names(method(span, 'move')) == ['distance', 'back']
+        names(method(span, 'hide')) == ['depth', 'reason']
+
+        and: 'without the parameters the constructor of an inner class or an enum has before its own'
+        names(method(uses, 'mark').returnType.primaryConstructor.get()) == ['position', 'label']
+        names(method(uses, 'unit').returnType.getEnclosedElements(ElementQuery.CONSTRUCTORS)[0]) == ['hours', 'symbol']
+
+        where:
+        options << [['-g'], ['-parameters', '-g:none']]
+    }
+
+    void "a parameter has its name when the class file records others apart from it, or not at all"() {
+        given:
+        def classes = Files.createDirectories(library.resolve('classes/shelf')).parent
+        Files.write(classes.resolve('shelf/Partly.class'), ClassFiles.partlyNamed('shelf.Partly'))
+        Files.write(classes.resolve('shelf/Split.class'), ClassFiles.splitVariables('shelf.Split'))
+
+        when:
+        def uses = buildClassElementAgainst([classes], 'shelf.Uses', '''
+package shelf
+
+class Uses:
+  def partly: Partly = null
+  def split: Split = null
+''')
+
+        then: 'a name is kept where the next parameter has none'
+        method(method(uses, 'partly').returnType, 'hide').parameters*.name == ['name', 'arg1']
+
+        and: 'a method can have more than one table of variables'
+        method(method(uses, 'split').returnType, 'split').parameters*.name == ['first', 'second']
     }
 
     void "private members are present, with their generic signatures and annotations"() {

@@ -743,8 +743,8 @@ private[processing] object MemberExtractor:
     if hasFlag(field.symbol, Flags.Mutable) then null else constantValue(field.rhs)
 
   /**
-   * A parameter with the name its class file gives it, where the compiler could not place that
-   * name; see `ClassFileParameterAnnotations.MethodAnnotations.parameterNames`.
+   * A parameter with the name its class file gives it, which the compiler may not have read;
+   * see `ClassFileParameterAnnotations.MethodAnnotations.parameterNames`.
    */
   def withName(parameter: ScalaParameterData, name: String): ScalaParameterData =
     if parameter.name() == name then parameter

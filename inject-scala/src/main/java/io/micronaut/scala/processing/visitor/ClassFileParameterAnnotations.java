@@ -27,14 +27,18 @@ import java.lang.classfile.MethodModel;
 import java.lang.classfile.MethodSignature;
 import java.lang.classfile.Signature;
 import java.lang.classfile.TypeAnnotation;
+import java.lang.classfile.TypeKind;
 import java.lang.classfile.attribute.AnnotationDefaultAttribute;
 import java.lang.classfile.attribute.ConstantValueAttribute;
 import java.lang.classfile.attribute.InnerClassInfo;
 import java.lang.classfile.attribute.InnerClassesAttribute;
+import java.lang.classfile.attribute.LocalVariableInfo;
+import java.lang.classfile.attribute.MethodParameterInfo;
 import java.lang.classfile.attribute.MethodParametersAttribute;
 import java.lang.classfile.attribute.RuntimeInvisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.SignatureAttribute;
+import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.reflect.AccessFlag;
 import java.lang.classfile.attribute.RuntimeInvisibleParameterAnnotationsAttribute;
 import java.lang.classfile.attribute.RuntimeInvisibleTypeAnnotationsAttribute;
@@ -42,10 +46,12 @@ import java.lang.classfile.attribute.RuntimeVisibleParameterAnnotationsAttribute
 import java.lang.classfile.attribute.RuntimeVisibleTypeAnnotationsAttribute;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -221,37 +227,71 @@ public final class ClassFileParameterAnnotations {
                 }
             }
         }
-        MethodAnnotations result = new MethodAnnotations(returnType, parameters, skip == 0 ? List.of() : parameterNames(match, skip, parameters.size()));
+        MethodAnnotations result = new MethodAnnotations(returnType, parameters, parameterNames(match, skip, parameters.size()));
         return result.isEmpty() ? MethodAnnotations.NONE : result;
     }
 
     /**
-     * The names of a constructor's written parameters, when its descriptor leads with ones the
-     * language does not show.
+     * The names of a method's written parameters, as javac's model has them.
      *
-     * <p>{@code MethodParameters} describes the descriptor's parameters, and the compiler
-     * matches its entries to the method's parameters by position, so where the two differ in
-     * length -- the two an enum constructor takes before its own -- no name lands where it
-     * belongs, and every parameter is left as {@code x$0}, {@code x$1}. javac's model names
-     * them as written.</p>
+     * <p>The compiler reads them from {@code MethodParameters} alone, which javac writes only
+     * with {@code -parameters}, and leaves every other parameter as {@code x$0}, {@code x$1}.
+     * It also matches the entries to the method's parameters by position, so it places none of
+     * them for a constructor whose descriptor leads with parameters the language does not show,
+     * such as the two an enum constructor takes before its own. javac falls back to the
+     * variables of the method's code, which most libraries are compiled with.</p>
      *
-     * @param method The constructor
+     * @param method The method
      * @param skip The number of leading parameters the descriptor has beyond the written ones
      * @param count The number of written parameters
-     * @return The names, or empty when the class file does not record them for every parameter
+     * @return The names, {@code null} for a parameter whose name the class file does not record;
+     *     empty when it records none
      */
-    private static List<String> parameterNames(MethodModel method, int skip, int count) {
-        List<String> names = method.findAttribute(Attributes.methodParameters())
-            .map(MethodParametersAttribute::parameters)
-            .map(parameters -> parameters.stream()
-                .map(parameter -> parameter.name().map(entry -> entry.stringValue()).orElse(""))
-                .toList())
-            .orElse(List.of());
-        if (names.size() != skip + count) {
+    private static List<@Nullable String> parameterNames(MethodModel method, int skip, int count) {
+        List<ClassDesc> parameterTypes = method.methodTypeSymbol().parameterList();
+        if (parameterTypes.size() != skip + count) {
             return List.of();
         }
-        List<String> written = names.subList(skip, names.size());
-        return written.contains("") ? List.of() : List.copyOf(written);
+        List<MethodParameterInfo> declared = method.findAttribute(Attributes.methodParameters())
+            .map(MethodParametersAttribute::parameters)
+            .filter(parameters -> parameters.size() == parameterTypes.size())
+            .orElse(List.of());
+        List<LocalVariableInfo> variables = null;
+        List<@Nullable String> names = new ArrayList<>(count);
+        int slot = method.flags().has(AccessFlag.STATIC) ? 0 : 1;
+        for (int i = 0; i < parameterTypes.size(); i++) {
+            if (i >= skip) {
+                String name = declared.isEmpty() ? null : declared.get(i).name().map(Utf8Entry::stringValue).orElse(null);
+                if (name == null) {
+                    if (variables == null) {
+                        variables = localVariables(method);
+                    }
+                    name = variableName(variables, slot);
+                }
+                names.add(name);
+            }
+            slot += TypeKind.from(parameterTypes.get(i)).slotSize();
+        }
+        return names.stream().allMatch(Objects::isNull) ? List.of() : Collections.unmodifiableList(names);
+    }
+
+    private static List<LocalVariableInfo> localVariables(MethodModel method) {
+        // A method can have several of these tables
+        return method.findAttribute(Attributes.code())
+            .map(code -> code.findAttributes(Attributes.localVariableTable()).stream()
+                .flatMap(table -> table.localVariables().stream())
+                .toList())
+            .orElse(List.of());
+    }
+
+    private static @Nullable String variableName(List<LocalVariableInfo> variables, int slot) {
+        for (LocalVariableInfo variable : variables) {
+            // A slot can be used again further on; a parameter has it from the start
+            if (variable.slot() == slot && variable.startPc() == 0) {
+                return variable.name().stringValue();
+            }
+        }
+        return null;
     }
 
     /**
@@ -315,19 +355,13 @@ public final class ClassFileParameterAnnotations {
                 MethodSignature signature = method.findAttribute(Attributes.signature())
                     .map(SignatureAttribute::asMethodSignature)
                     .orElseGet(() -> MethodSignature.parseFrom(descriptor));
-                List<String> parameterNames = method.findAttribute(Attributes.methodParameters())
-                    .map(MethodParametersAttribute::parameters)
-                    .map(parameters -> parameters.stream()
-                        .map(parameter -> parameter.name().map(entry -> entry.stringValue()).orElse(null))
-                        .toList())
-                    .orElse(List.of());
                 List<String> erased = method.methodTypeSymbol().parameterList().stream()
                     .map(ClassFileParameterAnnotations::binaryName)
                     .toList();
                 result.add(new PrivateMethod(
                     name,
                     signature,
-                    parameterNames,
+                    parameterNames(method, 0, erased.size()),
                     method.flags().has(AccessFlag.STATIC),
                     declaredAnnotations(method),
                     forMethod(name, erased)
@@ -523,7 +557,7 @@ public final class ClassFileParameterAnnotations {
      *
      * @param name The method name
      * @param signature Its generic signature, or its descriptor when it has none
-     * @param parameterNames The parameter names from {@code MethodParameters}, empty when absent
+     * @param parameterNames The parameter names, as in {@link MethodAnnotations#parameterNames()}
      * @param isStatic Whether it is static
      * @param annotations The annotations on the method
      * @param parameterAnnotations Its parameter and type annotations
@@ -543,17 +577,16 @@ public final class ClassFileParameterAnnotations {
      * @param returnType Type annotations on the return type
      * @param parameters Per parameter, in order: its parameter annotations and the type
      *     annotations on its type; empty lists where there are none
-     * @param parameterNames The names of the parameters, where the compiler could not place
-     *     them; empty otherwise
+     * @param parameterNames The names of the parameters, {@code null} for one whose name the
+     *     class file does not have; empty when it has none
      */
-    public record MethodAnnotations(List<Annotation> returnType, List<List<Annotation>> parameters, List<String> parameterNames) {
+    public record MethodAnnotations(List<Annotation> returnType, List<List<Annotation>> parameters, List<@Nullable String> parameterNames) {
 
         /** A method that was not found, or annotates nothing this reads. */
         public static final MethodAnnotations NONE = new MethodAnnotations(List.of(), List.of(), List.of());
 
         /**
-         * Whether this method has any annotations, or parameter names the compiler could not
-         * place, recorded in its class file.
+         * Whether this method has any annotations or parameter names recorded in its class file.
          *
          * @return Whether anything was read
          */

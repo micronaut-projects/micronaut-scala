@@ -214,6 +214,11 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
     }
 
     @Override
+    public boolean isPrimitive() {
+        return getType().isPrimitive();
+    }
+
+    @Override
     public ClassElement getType() {
         return type;
     }

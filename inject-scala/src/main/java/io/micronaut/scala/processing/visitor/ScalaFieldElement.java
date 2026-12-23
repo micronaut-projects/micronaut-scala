@@ -118,6 +118,11 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
     }
 
     @Override
+    public boolean isPrimitive() {
+        return getType().isPrimitive();
+    }
+
+    @Override
     public ClassElement getType() {
         if (type == null) {
             type = moduleInstanceView(visitorContext.declaredType(declaringType, owningType, fieldData.nativeType(), fieldData.type(), fieldData.type()));
