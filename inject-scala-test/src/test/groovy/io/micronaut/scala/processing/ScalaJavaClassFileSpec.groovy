@@ -22,6 +22,7 @@ import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.EnumElement
 import io.micronaut.inject.ast.FieldElement
 import io.micronaut.inject.ast.MethodElement
+import io.micronaut.scala.processing.fixtures.ClassFiles
 import io.micronaut.scala.processing.fixtures.ExternalLevel
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import spock.lang.TempDir
@@ -190,6 +191,28 @@ class Uses:
 
         where:
         options << [['-g'], ['-parameters', '-g:none']]
+    }
+
+    void "a parameter has its name when the class file records others apart from it, or not at all"() {
+        given:
+        def classes = Files.createDirectories(library.resolve('classes/shelf')).parent
+        Files.write(classes.resolve('shelf/Partly.class'), ClassFiles.partlyNamed('shelf.Partly'))
+        Files.write(classes.resolve('shelf/Split.class'), ClassFiles.splitVariables('shelf.Split'))
+
+        when:
+        def uses = buildClassElementAgainst([classes], 'shelf.Uses', '''
+package shelf
+
+class Uses:
+  def partly: Partly = null
+  def split: Split = null
+''')
+
+        then: 'a name is kept where the next parameter has none'
+        method(method(uses, 'partly').returnType, 'hide').parameters*.name == ['name', 'arg1']
+
+        and: 'a method can have more than one table of variables'
+        method(method(uses, 'split').returnType, 'split').parameters*.name == ['first', 'second']
     }
 
     void "private members are present, with their generic signatures and annotations"() {
