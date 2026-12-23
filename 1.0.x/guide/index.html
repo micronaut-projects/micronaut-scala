@@ -147,7 +147,7 @@
         <h1>Micronaut Scala</h1>
         <p></p>
         <p>Micronaut Scala compiler plugin and integration tests</p>
-        <p><strong>Version:</strong> 1.0.0-M2 </p>
+        <p><strong>Version:</strong> 1.0.0-M3 </p>
     </div>
     
 <h1 id="introduction"><a class="anchor" href="#introduction"></a>1 Introduction</h1>
@@ -203,7 +203,7 @@ compiler-version suffix.</p>
 </div>
 <div class="paragraph">
 <p>Micronaut Scala has its own version, independent of Micronaut Core. This guide
-is built for version <code>1.0.0-M2</code>. The build requires JDK 25.</p>
+is built for version <code>1.0.0-M3</code>. The build requires JDK 25.</p>
 </div>
 </div>
 </div>
@@ -213,8 +213,9 @@ is built for version <code>1.0.0-M2</code>. The build requires JDK 25.</p>
 <div class="paragraph">
 <p>The integration supports dependency injection, bean introspection, AOP,
 configuration properties and annotation metadata. Runtime support includes
-converters for Scala collections and <code>Option</code>, along with Micronaut
-Serialization support for collections, <code>Option</code> and Scala 3 enums.</p>
+converters for Scala collections, <code>Option</code>, Scala 3 enums, <code>BigDecimal</code>,
+<code>BigInt</code>, <code>FiniteDuration</code> and <code>Future</code>, along with Micronaut Serialization
+support for collections, <code>Option</code> and Scala 3 enums.</p>
 </div>
 <div class="paragraph">
 <p>Scala 2 is not supported.</p>
@@ -250,8 +251,8 @@ and choose a plugin artifact that matches your full Scala compiler version.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M2")
-runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M2")</code></pre>
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M3")
+runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M3")</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -323,7 +324,7 @@ qualifiers and the other framework features.</p>
 <a href="#introduction">Supported versions</a> for the available variants.</p>
 </div>
 <div class="paragraph">
-<p>The examples use the guide version <code>1.0.0-M2</code>. For a different Micronaut Scala
+<p>The examples use the guide version <code>1.0.0-M3</code>. For a different Micronaut Scala
 release, use that release version in both dependencies.</p>
 </div>
 </div>
@@ -785,7 +786,13 @@ absent. Here, <code>host</code> defaults to <code>localhost</code>; <code>server
 <dt class="hdlist1"><code>List[String]</code></dt>
 <dd>
 <p>A list-valued property binds to a Scala list, with element
-conversion. Scala <code>Seq</code>, <code>Set</code> and <code>Map</code> are also supported.</p>
+conversion. Any Scala collection or map type built by a standard companion
+factory can be declared, including concrete ones such as <code>ArrayBuffer</code> or
+<code>TreeSet</code>, and the value is built as that type. <code>IntMap</code>, <code>LongMap</code>, ranges,
+<code>StringBuilder</code> and the sequence views such as <code>SeqView</code> have no such factory
+(a plain <code>View</code> has one), and a <code>BitSet</code> is not built from configuration
+because its element values size its storage; none of these can be bound unless
+the application registers a converter that produces it.</p>
 </dd>
 <dt class="hdlist1"><code>case</code></dt>
 <dd>
@@ -832,7 +839,10 @@ collection to receive them all.</p>
 <div class="sect2">
 <h3 id="_enums_in_configuration">Enums in configuration</h3>
 <div class="paragraph">
-<p>For an enum bound from a configuration string, extend <code>java.lang.Enum</code>:</p>
+<p>An enum whose cases take no parameters binds from a configuration string by
+case name. With <code>micronaut-runtime-scala</code> on the classpath this works for a
+plain Scala enum; an enum that extends <code>java.lang.Enum</code> uses Micronaut&#8217;s Java
+enum converter and works without it:</p>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
@@ -844,11 +854,14 @@ case class RunConfig(mode: Mode = Mode.Slow)</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Configuration binding uses Micronaut&#8217;s Java enum converter. A plain Scala enum
-does not extend <code>java.lang.Enum</code>, so this conversion fails. The example above
-supports both a configured value and the constructor default when no value is
-set. JSON serialization has separate support for plain Scala enums; see
-<a href="#serialization">Serialization</a>.</p>
+<p>The example above supports both a configured value and the constructor default
+when no value is set. For JSON, see <a href="#serialization">Serialization</a>.</p>
+</div>
+<div class="paragraph">
+<p><code>micronaut-runtime-scala</code> also binds <code>scala.math.BigDecimal</code>, <code>scala.math.BigInt</code>
+and <code>scala.concurrent.duration.FiniteDuration</code> (written as for a
+<code>java.time.Duration</code>, such as <code>10s</code> or <code>PT1M</code>), and converts between
+<code>scala.concurrent.Future</code> and <code>java.util.concurrent.CompletionStage</code>.</p>
 </div>
 </div>
 </div>
@@ -957,6 +970,18 @@ of that specific object. A test double cannot have the same singleton type.
 For behaviour you may want to replace, prefer a class injected through a trait.
 Objects remain useful for constants and pure helper functions.</p>
 </div>
+<div class="paragraph">
+<p>The bean is the object&#8217;s single instance. An object can also be a <code>@Controller</code>,
+and its routes are served as those of a controller class are, including routes
+it inherits from a trait. As for a class, only the methods that are executable,
+such as those annotated with <code>@Get</code>, become executable methods of the bean.</p>
+</div>
+<div class="paragraph">
+<p>Only an object with a static instance can be a bean: one declared at the top
+level or inside another object. An annotated object nested in a class belongs to
+each instance of that class. The compiler plugin reports a warning for it and
+does not make it a bean.</p>
+</div>
 </div>
 </div>
 <div class="sect1">
@@ -1015,10 +1040,10 @@ java {
 
 dependencies {
     implementation("org.scala-lang:scala3-library_3:3.9.0")
-    implementation("io.micronaut:micronaut-context:5.2.21")
+    implementation("io.micronaut:micronaut-context:5.2.26")
 
-    scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M2")
-    runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M2")
+    scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M3")
+    runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M3")
 }
 
 tasks.withType&lt;ScalaCompile&gt;().configureEach {
@@ -1050,7 +1075,7 @@ configuration. Add runtime support as an application dependency:</p>
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="xml">&lt;properties&gt;
   &lt;scala.version&gt;3.9.0&lt;/scala.version&gt;
-  &lt;micronaut.scala.version&gt;1.0.0-M2&lt;/micronaut.scala.version&gt;
+  &lt;micronaut.scala.version&gt;1.0.0-M3&lt;/micronaut.scala.version&gt;
 &lt;/properties&gt;
 
 &lt;dependencies&gt;
@@ -1106,12 +1131,12 @@ the Scala Maven plugin version and compile executions are configured.</p>
 <pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">scalaVersion := "3.9.0"
 
 libraryDependencies ++= Seq(
-  "io.micronaut" % "micronaut-context" % "5.2.21",
-  "io.micronaut.scala" % "micronaut-runtime-scala" % "1.0.0-M2" % Runtime
+  "io.micronaut" % "micronaut-context" % "5.2.26",
+  "io.micronaut.scala" % "micronaut-runtime-scala" % "1.0.0-M3" % Runtime
 )
 
 addCompilerPlugin(
-  "io.micronaut.scala" % "micronaut-inject-scala_3.9.0" % "1.0.0-M2"
+  "io.micronaut.scala" % "micronaut-inject-scala_3.9.0" % "1.0.0-M3"
 )
 
 javacOptions ++= Seq("--add-modules", "java.compiler")</code></pre>
@@ -1135,12 +1160,12 @@ The default binary-version suffix <code>_3</code> does not identify a published 
   def scalaVersion = "3.9.0"
 
   def ivyDeps = Agg(
-    ivy"io.micronaut:micronaut-context:5.2.21",
-    ivy"io.micronaut.scala:micronaut-runtime-scala:1.0.0-M2"
+    ivy"io.micronaut:micronaut-context:5.2.26",
+    ivy"io.micronaut.scala:micronaut-runtime-scala:1.0.0-M3"
   )
 
   def scalacPluginIvyDeps = Agg(
-    ivy"io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M2"
+    ivy"io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M3"
   )
 
   def scalacOptions = Seq("-J--add-modules=java.compiler")
@@ -1228,7 +1253,8 @@ track generated bean definitions; see <a href="#limitations">Limitations</a>.</p
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.processing.project.dir</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The project directory passed to processing code.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The project directory returned by <code>VisitorContext.getProjectDir()</code>. When omitted,
+it falls back to the parent of the enclosing <code>build</code> or <code>target</code> directory.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.processing.annotations</code></p></td>
@@ -1531,10 +1557,17 @@ compilation classpath.</p>
 <h2 id="_comments_from_dependencies">Comments from dependencies</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>The plugin reads comments from the sources being compiled. Class files from
+<p>The plugin reads comments from the sources being compiled, including Scaladoc on
+classes, members and <code>package object</code> declarations (exposed via
+<code>PackageElement.getDocumentation()</code>). Class files from
 another module or library do not retain Scaladoc, so those types do not provide
 comments through this mechanism. If needed, document the member that exposes
 the dependency type in your own sources.</p>
+</div>
+<div class="paragraph">
+<p>Annotations declared in compiled Java <code>package-info.class</code> files on the
+compilation classpath (such as JSpecify <code>@NullMarked</code> and <code>@NullUnmarked</code>) are
+also exposed on <code>PackageElement</code>.</p>
 </div>
 <div class="paragraph">
 <p><code>GuideExamplesSpec</code> checks the generated metadata for the <code>MailerConfig</code>
@@ -1718,14 +1751,23 @@ for each element, and <code>Map[Int, String]</code> converts JSON property names
 </div>
 <div class="paragraph">
 <p>The result matches the declared collection type: <code>Vector[Int]</code> produces a
-<code>Vector</code>, while <code>Seq[String]</code> produces a compatible sequence. Supported mutable
-collection interfaces include <code>mutable.Seq</code>, <code>mutable.Set</code>, <code>mutable.Buffer</code>,
-<code>mutable.IndexedSeq</code> and <code>mutable.Map</code>.</p>
+<code>Vector</code>, while <code>Seq[String]</code> produces a compatible sequence. Concrete types such
+as <code>ListBuffer</code>, <code>TreeSet</code> or <code>mutable.LinkedHashMap</code> are built as themselves;
+sorted collections use the elements' natural ordering.</p>
 </div>
 <div class="paragraph">
-<p>Deserialization uses the collection converters registered by
-<code>micronaut-runtime-scala</code>. A custom collection type needs a converter that can
-produce that type.</p>
+<p>Deserialization builds the value with the declared type&#8217;s companion object. A
+collection type whose companion is not a standard Scala collection factory
+(<code>IntMap</code>, <code>LongMap</code>, ranges, <code>StringBuilder</code>, the sequence views such as
+<code>SeqView</code>, or one of the application&#8217;s own) is read as a <code>java.util.List</code>, or a
+<code>java.util.Map</code> for a map, and converted with the conversion service, so it
+needs a converter that produces that type. A plain <code>View</code> has a standard
+factory and is read without one. A <code>BitSet</code> is not built from a document by this support,
+because its element values size its storage.</p>
+</div>
+<div class="paragraph">
+<p><code>null</code> elements and map values are written and read as JSON <code>null</code>. Empty
+collections and maps count as empty for <code>@JsonInclude(NON_EMPTY)</code>.</p>
 </div>
 </div>
 </div>
@@ -1743,15 +1785,33 @@ enum Status:
 </div>
 </div>
 <div class="paragraph">
-<p>Deserialization looks up the name using the compiler-generated <code>valueOf</code> method.
-Unknown names cause a deserialization error. Serialization uses the case name
-even if the enum overrides <code>toString</code>.</p>
+<p>Deserialization looks up the name among the enum&#8217;s cases. Unknown names cause a
+deserialization error unless unknown names are read as null
+(<code>micronaut.serde.deserialization.read-unknown-enum-values-as-null</code>), and names
+can be matched ignoring case
+(<code>micronaut.serde.deserialization.accept-case-insensitive-enums</code>). Serialization uses the case name
+even if the enum overrides <code>toString</code>. Map keys of an enum type are written and
+read by case name too.</p>
 </div>
 <div class="paragraph">
-<p>The enum does not need its own <code>@Serdeable</code> annotation. Enums with parameterised
-cases do not have the required <code>valueOf</code> method and are not supported by this
-serializer. Model those values with a suitably configured serializable hierarchy
-or provide a custom serializer.</p>
+<p>The enum does not need its own <code>@Serdeable</code> annotation. An enum that extends
+<code>java.lang.Enum</code> is handled by Micronaut Serialization&#8217;s own enum support
+instead.</p>
+</div>
+<div class="paragraph">
+<p>The cases of an enum with parameterised cases are case classes, not names.
+Annotate each case with <code>@Serdeable</code> and it is written as an object, for example
+<code>{"radius":2.0}</code> for <code>case Circle(radius: Double)</code>; an enum that mixes the two
+kinds writes each case as its kind. Reading such a case back is not yet
+supported, and such a case cannot be a map key, since every instance of it has
+the same name.</p>
+</div>
+<div class="paragraph">
+<p>In an enum that mixes the two kinds, the parameterless cases cannot be read
+back either. The compiler generates no <code>values()</code> for an enum that has a case
+with parameters, so there is nothing to look a name up in: a parameterless
+case is written by its name, as a value or as a map key, but reading that name
+back fails, whether as a value or as a key.</p>
 </div>
 </div>
 </div>
@@ -2140,8 +2200,9 @@ Micronaut and ASM classes it needs because the compiler loads plugins in an
 isolated classloader.</p>
 </div>
 <div class="paragraph">
-<p>Most bundled dependencies are omitted from the published POM to avoid resolving
-them again as separate plugin jars. Keep the compiler plugin on the compiler
+<p>The bundled dependencies are omitted from the published POM to avoid resolving
+them again as separate plugin jars. Its only declared dependency is
+<code>scala3-library_3</code> at the plugin&#8217;s own compiler version. Keep the compiler plugin on the compiler
 plugin configuration: putting it on an application&#8217;s runtime classpath can
 introduce conflicting copies of Micronaut and ASM.</p>
 </div>
@@ -2151,13 +2212,17 @@ introduce conflicting copies of Micronaut and ASM.</p>
 <h2 id="_runtime_support">Runtime support</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p><code>micronaut-runtime-scala</code> supplies converters for Scala collections and <code>Option</code>.
+<p><code>micronaut-runtime-scala</code> supplies converters for Scala collections, <code>Option</code>,
+Scala 3 enums, <code>scala.math.BigDecimal</code> and <code>BigInt</code>, Scala durations and
+<code>scala.concurrent.Future</code>.
 It also provides serializers and deserializers when Micronaut Serialization is
 present. Include it at runtime when your application uses these features.</p>
 </div>
 <div class="paragraph">
 <p>This artifact has no compiler-version suffix because it does not run inside the
-compiler.</p>
+compiler. It declares <code>scala3-library_3</code> at the oldest supported compiler
+release, so the Scala version your project declares takes precedence and is
+not upgraded.</p>
 </div>
 </div>
 </div>
@@ -2371,6 +2436,11 @@ A compilation that fails after generating files can also leave stale output.</p>
 classes remain after a failed compilation.</p>
 </div>
 <div class="paragraph">
+<p>Compiling to a jar archive (<code>-d app.jar</code>) or an in-memory virtual output is not
+supported: compile to a class output directory so generated bean definitions and
+service descriptors can be written to disk.</p>
+</div>
+<div class="paragraph">
 <p>Recompiling only some sources does retain the definitions for unchanged sources.
 Each bean has its own registration marker, so a partial compilation does not
 replace a shared list of all beans.</p>
@@ -2398,11 +2468,29 @@ The element model reports that JVM visibility.</p>
 <p>Scala <code>val</code> and <code>var</code> properties have private backing fields and accessor
 methods. A query for public fields will not find those backing fields.</p>
 </li>
+<li>
+<p><code>inline</code> methods (<code>inline def</code>, <code>transparent inline def</code>), <code>inline val</code> members
+and <code>erased</code> members or parameters are omitted from the element model because
+Scala 3 does not emit them in JVM bytecode. The exception is an <code>inline</code>
+method that overrides or implements a method that is not <code>inline</code>: Scala 3
+keeps it in the bytecode for dynamic dispatch, so it stays in the model and can
+carry <code>@Executable</code>.</p>
+</li>
+<li>
+<p><code>export</code> clauses produce forwarder methods on the exporting class, matching the
+methods emitted in bytecode.</p>
+</li>
+<li>
+<p>Scala 3 syntax does not allow annotations directly on a <code>package object</code>. Use
+a Java <code>package-info.java</code> on the classpath (or joint compilation classpath)
+when package-level annotations such as JSpecify <code>@NullMarked</code> are needed;
+Scaladoc on a <code>package object</code> is still exposed on <code>PackageElement</code>.</p>
+</li>
 </ul>
 </div>
 <div class="paragraph">
-<p>The model also includes trait parameters, <code>inline</code> methods and extension
-methods declared in a class body.</p>
+<p>The model continues to include trait parameters and extension methods declared in
+a class body.</p>
 </div>
 </div>
 </div>
@@ -2581,7 +2669,8 @@ confirm that the visitor using the option is on the compilation classpath. See
 <li>
 <p><code>inject-scala-compiler</code> publishes the primary compiler plugin, and
 <code>inject-scala-compiler-lts</code> and <code>inject-scala-compiler-latest</code> build the same
-sources for Scala 3.3.9 and 3.10.1 respectively.</p>
+sources for Scala 3.3.9 and 3.10.1 respectively. Each runs a <code>smokeTest</code> that
+compiles and starts a small application with its own compiler and plugin jar.</p>
 </li>
 <li>
 <p><code>inject-scala-test-compiler</code> publishes the test harness and runs the compiler
