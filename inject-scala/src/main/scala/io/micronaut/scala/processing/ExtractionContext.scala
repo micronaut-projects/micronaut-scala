@@ -184,7 +184,11 @@ private[processing] object ExtractionContext:
       // inherits from -- since the declaration's own modelling, if it is compiled here at all,
       // is where such a value is reported, and a classpath declaration has no source to report
       // it against.
-      lenient: Boolean = false
+      lenient: Boolean = false,
+      // The annotation types being modelled around this point, by name. A class literal or a
+      // nested annotation among an annotation type's own meta-annotations can name that type --
+      // Core declares `@Indexed(Endpoint.class) @interface Endpoint` -- and must not model it again.
+      enclosingAnnotationTypes: Set[String] = Set.empty
   )
 
   object AnnotationDefaults:

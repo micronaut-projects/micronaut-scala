@@ -985,8 +985,9 @@ class Engine
         def annotation = element.getAnnotation('example.MySingleton')
 
         then:
-        annotation.stringValue().get() == 'engine'
-        annotation.booleanValue('enabled').get()
+        annotation.values.isEmpty()
+        annotation.defaultValues.get('value') == 'engine'
+        annotation.defaultValues.get('enabled') == true
         element.hasStereotype(Singleton)
     }
 
