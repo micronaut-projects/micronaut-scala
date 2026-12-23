@@ -245,10 +245,12 @@ private[processing] object AnnotationExtractor:
   )(using Context, AnnotationDefaults): ScalaAnnotationData =
     val symbol = annotation.symbol
     val name = className(symbol)
-    val annotationType = annotationTypeData(symbol, visitedAnnotationTypes)
+    val annotationType =
+      if visitedAnnotationTypes.isEmpty then embeddedAnnotationTypeData(symbol)
+      else annotationTypeData(symbol, visitedAnnotationTypes)
     ScalaAnnotationData(
       name,
-      annotationValues(annotation, annotationType).asInstanceOf[JMap[CharSequence, Object]],
+      annotationValuesFromArguments(annotation.arguments, symbol, annotationType).asInstanceOf[JMap[CharSequence, Object]],
       annotationType
     )
 
@@ -286,20 +288,38 @@ private[processing] object AnnotationExtractor:
       if visitedAnnotationTypes.contains(name) then
         ScalaAnnotationTypeData(name, java.util.List.of(), java.util.Map.of(), null, null, hasFlag(symbol, Flags.JavaDefined), symbol)
       else
-        val nextVisited = visitedAnnotationTypes + name
-        val annotations = modelledAnnotations(symbol)
-          .filterNot(annotation => className(annotation.symbol) == name)
-          .map(annotationData(_, nextVisited))
-        val members = annotationMembers(symbol)
-        ScalaAnnotationTypeData(
-          name,
-          annotations.asJava,
-          members,
-          retentionPolicyName(annotations).orNull,
-          repeatableContainerName(annotations).orNull,
-          hasFlag(symbol, Flags.JavaDefined),
-          symbol
+        val defaults = summon[AnnotationDefaults]
+        declaredAnnotationTypeData(symbol, name, visitedAnnotationTypes + name)(using
+          summon[Context],
+          defaults.copy(enclosingAnnotationTypes = defaults.enclosingAnnotationTypes + name)
         )
+
+  private def declaredAnnotationTypeData(symbol: Symbol, name: String, visitedAnnotationTypes: Set[String])(using
+      Context,
+      AnnotationDefaults
+  ): ScalaAnnotationTypeData =
+    val annotations = modelledAnnotations(symbol)
+      .filterNot(annotation => className(annotation.symbol) == name)
+      .map(annotationData(_, visitedAnnotationTypes))
+    val members = annotationMembers(symbol)
+    ScalaAnnotationTypeData(
+      name,
+      annotations.asJava,
+      members,
+      retentionPolicyName(annotations).orNull,
+      repeatableContainerName(annotations).orNull,
+      hasFlag(symbol, Flags.JavaDefined),
+      symbol
+    )
+
+  /**
+   * The type of an annotation written as a value of another one or on a member, or `null` inside the declaration
+   * of that type itself, for which the metadata builder resolves the type by name. A type cut
+   * short here would be cached as part of the type around it, and registered as the type.
+   */
+  def embeddedAnnotationTypeData(symbol: Symbol)(using Context, AnnotationDefaults): ScalaAnnotationTypeData | Null =
+    if summon[AnnotationDefaults].enclosingAnnotationTypes.contains(className(symbol)) then null
+    else annotationTypeData(symbol, Set.empty)
 
   def annotationMembers(symbol: Symbol)(using Context, AnnotationDefaults): LinkedHashMap[String, ScalaAnnotationMemberData] =
     val defaults = summon[AnnotationDefaults]
@@ -429,12 +449,6 @@ private[processing] object AnnotationExtractor:
       case classValueData: ScalaClassValueData => classValueData.name()
       case other => other.toString
 
-  def annotationValues(
-      annotation: dotty.tools.dotc.core.Annotations.Annotation,
-      annotationType: ScalaAnnotationTypeData | Null
-  )(using Context, AnnotationDefaults): JMap[String, Object] =
-    normalizeAnnotationArgumentValues(annotationArgumentValues(annotation.arguments), annotationType)
-
   def annotationArgumentValues(arguments: List[tpd.Tree])(using Context, AnnotationDefaults): JMap[String, Object] =
     val values = LinkedHashMap[String, Object]()
     var positionalIndex = 0
@@ -466,27 +480,24 @@ private[processing] object AnnotationExtractor:
       }
       normalized
     else
-      val normalized = LinkedHashMap[String, Object]()
-      val memberNames = annotationType.members().keySet().asScala.toList
-      values.asScala.foreach { case (key, value) =>
-        val defaultIndex = defaultGetterReferenceIndex(value)
-        val memberName = defaultIndex
-          .flatMap(index => memberNames.lift(index - 1))
-          .orElse(positionalAnnotationMemberName(key, memberNames))
-          .getOrElse(key)
-        defaultIndex match
-          case None =>
-            normalized.put(memberName, value)
-          case Some(_) =>
-            // The member was not supplied. Its value is the annotation's own default, and
-            // if the annotation declares none there is no value to record -- storing the
-            // getter reference itself would put a synthetic method name into the metadata.
-            annotationType.members().asScala.get(memberName)
-              .map(_.defaultValue())
-              .filter(_ != null)
-              .foreach(defaultValue => normalized.put(memberName, defaultValue))
-      }
-      normalized
+      normalizeAnnotationArgumentValues(values, annotationType.members().keySet().asScala.toList)
+
+  private def normalizeAnnotationArgumentValues(values: JMap[String, Object], memberNames: List[String]): JMap[String, Object] =
+    val normalized = LinkedHashMap[String, Object]()
+    values.asScala.foreach { case (key, value) =>
+      // A member that was not supplied has no value, as in Java, where the metadata holds the
+      // declared defaults apart from the values. Recording the default as a value made it one
+      // the author wrote: `@AliasFor` then copied it over the member that was supplied.
+      if defaultGetterReferenceIndex(value).isEmpty then
+        normalized.put(positionalAnnotationMemberName(key, memberNames).getOrElse(key), value)
+    }
+    normalized
+
+  /** The names of an annotation type's members, in the order `buildAnnotationMembers` models them. */
+  private def annotationMemberNames(symbol: Symbol)(using Context): List[String] =
+    symbol.info.decls.toList.collect {
+      case member if isAnnotationMember(member, member.name.toString) => member.name.toString
+    }.distinct
 
   def positionalAnnotationMemberName(key: String, memberNames: List[String]): Option[String] =
     if memberNames.isEmpty || !key.startsWith(PositionalAnnotationMemberPrefix) then
@@ -704,11 +715,11 @@ private[processing] object AnnotationExtractor:
       case apply: tpd.Apply =>
         val symbol = annotationClassSymbol(apply)
         if isAnnotationSymbol(symbol) then
-          val annotationType = annotationTypeData(symbol, Set.empty)
+          val annotationType = embeddedAnnotationTypeData(symbol)
           Some(
             ScalaAnnotationData(
               className(symbol),
-              annotationValuesFromArguments(apply.args, annotationType).asInstanceOf[JMap[CharSequence, Object]],
+              annotationValuesFromArguments(apply.args, symbol, annotationType).asInstanceOf[JMap[CharSequence, Object]],
               annotationType
             )
           )
@@ -740,9 +751,14 @@ private[processing] object AnnotationExtractor:
 
   def annotationValuesFromArguments(
       arguments: List[tpd.Tree],
+      symbol: Symbol,
       annotationType: ScalaAnnotationTypeData | Null
   )(using Context, AnnotationDefaults): JMap[String, Object] =
-    normalizeAnnotationArgumentValues(annotationArgumentValues(arguments), annotationType)
+    val values = annotationArgumentValues(arguments)
+    if annotationType == null && isAnnotationSymbol(symbol) then
+      // The type is left out inside its own declaration, but not the names of its members
+      normalizeAnnotationArgumentValues(values, annotationMemberNames(symbol))
+    else normalizeAnnotationArgumentValues(values, annotationType)
 
   // A class literal carries its referenced type in a `ClazzTag` constant on the tree's
   // *type*, whatever tree shape it takes -- `classOf[Foo]` types as
@@ -818,8 +834,12 @@ private[processing] object AnnotationExtractor:
     val classSymbol =
       if fallback != Symbols.NoSymbol then fallback
       else classSymbolForName(resolvedName)
+    // Only the name inside the declaration of that very type: a type cut short here would be
+    // registered as the type, and what a class value names is resolved by name when it is needed.
     val annotationType =
-      if isAnnotationSymbol(classSymbol) then annotationTypeData(classSymbol, Set.empty)
+      if isAnnotationSymbol(classSymbol)
+        && !summon[AnnotationDefaults].enclosingAnnotationTypes.contains(className(classSymbol))
+      then annotationTypeData(classSymbol, Set.empty)
       else null
     ScalaClassValueData(resolvedName, annotationType)
 

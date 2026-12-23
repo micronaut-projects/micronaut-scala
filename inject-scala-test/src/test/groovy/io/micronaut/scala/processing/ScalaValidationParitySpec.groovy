@@ -21,6 +21,7 @@ import io.micronaut.inject.ast.ClassElement
 import io.micronaut.inject.visitor.VisitorContext
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import io.micronaut.scala.processing.test.ScalaVisitorContextCaptureVisitor
+import jakarta.validation.ConstraintViolationException
 
 /**
  * P1 parity, ported from {@code inject-java}'s {@code ValidatedConfigurationSpec},
@@ -43,6 +44,8 @@ import io.micronaut.scala.processing.test.ScalaVisitorContextCaptureVisitor
  * and it read as a missing feature rather than a wrong assertion.</p>
  */
 class ScalaValidationParitySpec extends AbstractScalaTypeElementSpec {
+
+    private static final String CONSTRAINED = '@NotBlank name: String, @Min(value = 1L) age: Int'
 
     void "marks a configuration class with a constrained property as validated"() {
         when:
@@ -278,6 +281,81 @@ class Aliased(val one: Names, val two: Names)
 
         then:
         marked == [readOnly: false, same: true, parent: false, sibling: false, fromParent: true, aliased: true, otherAliased: false]
+    }
+
+    void "applies validation advice to the inherited methods of a client whose #trait"() {
+        when: 'the operations of a declarative client are declared in a trait of their own'
+        def context = buildContext("""
+package validation
+
+import io.micronaut.http.annotation.Post
+import io.micronaut.http.client.annotation.Client
+import io.micronaut.validation.Validated
+import jakarta.validation.constraints.{Min, NotBlank}
+
+$annotation
+trait PetOperations:
+  @Post("/")
+  def save($parameters): String
+
+@Client("/pets")
+trait PetClient extends PetOperations$members
+""", [:], true)
+        def definition = getBeanDefinition(context, 'validation.PetClient' + '$Intercepted')
+
+        then:
+        definition.findMethod('save', String, int).get()
+            .hasStereotype('io.micronaut.validation.Validated')
+
+        when: 'an argument is invalid'
+        context.getBean(definition.beanType).save('Fred', -1)
+
+        then: 'the request is not sent'
+        def e = thrown(ConstraintViolationException)
+        e.message == 'save.age: must be greater than or equal to 1'
+
+        cleanup:
+        context?.close()
+
+        where:
+        trait                                | annotation   | parameters               | members
+        'operations are validated'           | '@Validated' | CONSTRAINED              | ''
+        'operations are not annotated'       | ''           | CONSTRAINED              | ''
+        'methods are overridden'             | '@Validated' | CONSTRAINED              | ":\n  override def save($CONSTRAINED): String"
+        'overriding methods add constraints' | ''           | 'name: String, age: Int' | ":\n  @Post(\"/\")\n  override def save($CONSTRAINED): String"
+    }
+
+    void "validates a client with the constraints of a parent which overrides another direct parent"() {
+        given: 'the walk of the hierarchy meets the direct parent without constraints first'
+        def context = buildContext("""
+package validation
+
+import io.micronaut.http.annotation.Post
+import io.micronaut.http.client.annotation.Client
+import jakarta.validation.constraints.{Min, NotBlank}
+
+trait PetOperations:
+  @Post("/")
+  def save(name: String, age: Int): String
+
+trait ConstrainedOperations extends PetOperations:
+  @Post("/")
+  override def save($CONSTRAINED): String
+
+@Client("/pets")
+trait PetClient extends PetOperations with ConstrainedOperations
+""", [:], true)
+        def definition = getBeanDefinition(context, 'validation.PetClient' + '$Intercepted')
+
+        when:
+        context.getBean(definition.beanType).save('Fred', -1)
+
+        then:
+        def e = thrown(ConstraintViolationException)
+        e.message == 'save.age: must be greater than or equal to 1'
+
+        cleanup:
+        context?.close()
     }
 
     void "does not mark an unconstrained bean as validated"() {

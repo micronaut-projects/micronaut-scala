@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -222,7 +223,7 @@ final class ScalaHierarchyWalker {
     static void collectInheritedMethods(
         ScalaClassElement owner,
         List<ScalaTypeData> roots,
-        Set<MethodSignature> signatures,
+        @Nullable Set<MethodSignature> signatures,
         List<Element> elements,
         ScalaVisitorContext visitorContext) {
         // Level order, not depth first. A signature is recorded the first time the walk meets
@@ -230,41 +231,76 @@ final class ScalaHierarchyWalker {
         // first descends one parent to the top before looking at the next, so in
         // `C extends P1, P2` where P2 narrows a method P1 inherits, it reached the base
         // declaration through P1 before ever reaching P2's override, and reported the widened
-        // return type. Walking by distance instead meets every direct parent before any
-        // grandparent, and an override always sits nearer the queried class than what it
-        // overrides.
+        // return type. Distance alone is not enough either: in `C extends Base with P`, where P
+        // extends Base, both are direct parents, so a type also waits for every other type of
+        // the hierarchy which extends it.
+        Map<String, InheritedType> types = inheritedTypes(owner, roots, visitorContext);
+        ArrayDeque<InheritedType> queue = new ArrayDeque<>();
+        release(roots, types, queue);
+        while (!queue.isEmpty()) {
+            InheritedType inherited = queue.poll();
+            Map<String, ScalaTypeData> substitutions = inherited.type.typeArguments();
+            ScalaClassElement declaringElement = inherited.element.parameterizedAs(inherited.type);
+            // Without signatures to hide, a type reports its declarations whatever the others declare
+            Set<MethodSignature> hidden = signatures == null ? new HashSet<>() : signatures;
+            inherited.data.methods().forEach(method ->
+                owner.addMethodElement(ScalaTypeSubstitutor.substitute(method, substitutions), declaringElement, hidden, elements));
+            release(inherited.parents, types, queue);
+        }
+    }
+
+    /**
+     * The types of a hierarchy by name, each with the number of times others name it as a parent.
+     */
+    private static Map<String, InheritedType> inheritedTypes(
+        ScalaClassElement owner,
+        List<ScalaTypeData> roots,
+        ScalaVisitorContext visitorContext) {
+        Map<String, InheritedType> types = new HashMap<>();
         ArrayDeque<ScalaTypeData> queue = new ArrayDeque<>(roots);
-        Set<String> visited = new HashSet<>();
-        visited.add(owner.getName());
+        Set<String> skipped = new HashSet<>();
+        skipped.add(owner.getName());
         while (!queue.isEmpty()) {
             ScalaTypeData type = queue.poll();
-            if (type == null || universalSupertype(type.name()) || !visited.add(type.name())) {
+            if (type == null || universalSupertype(type.name()) || skipped.contains(type.name())) {
                 continue;
             }
-            Optional<ScalaClassElement> resolvedElement = visitorContext.sourceClassElement(type.name())
-                .or(() -> visitorContext.classpathClassElement(type.name()));
-            if (resolvedElement.isEmpty()) {
+            InheritedType known = types.get(type.name());
+            if (known != null) {
+                known.children++;
                 continue;
             }
-            ScalaClassElement inheritedElement = resolvedElement.get();
-            ScalaClassData inheritedData = inheritedElement.classData();
-            if (inheritedData == null) {
+            ScalaClassElement element = visitorContext.sourceClassElement(type.name())
+                .or(() -> visitorContext.classpathClassElement(type.name()))
+                .orElse(null);
+            ScalaClassData data = element == null ? null : element.classData();
+            if (element == null || data == null) {
+                skipped.add(type.name());
                 continue;
             }
-            Map<String, ScalaTypeData> substitutions = type.typeArguments();
-            ScalaClassElement declaringElement = inheritedElement.parameterizedAs(type);
-            inheritedData.methods().forEach(method ->
-                owner.addMethodElement(ScalaTypeSubstitutor.substitute(method, substitutions), declaringElement, signatures, elements));
-            ScalaTypeData superType = ScalaTypeSubstitutor.substitute(inheritedData.superType(), substitutions);
+            List<ScalaTypeData> parents = new ArrayList<>();
+            ScalaTypeData superType = ScalaTypeSubstitutor.substitute(data.superType(), type.typeArguments());
             if (superType != null) {
-                queue.add(superType);
+                parents.add(superType);
             }
-            inheritedData.interfaces().forEach(interfaceType -> {
-                ScalaTypeData substituted = ScalaTypeSubstitutor.substitute(interfaceType, substitutions);
+            data.interfaces().forEach(interfaceType -> {
+                ScalaTypeData substituted = ScalaTypeSubstitutor.substitute(interfaceType, type.typeArguments());
                 if (substituted != null) {
-                    queue.add(substituted);
+                    parents.add(substituted);
                 }
             });
+            types.put(type.name(), new InheritedType(type, element, data, parents));
+            queue.addAll(parents);
+        }
+        return types;
+    }
+
+    private static void release(List<ScalaTypeData> parents, Map<String, InheritedType> types, ArrayDeque<InheritedType> queue) {
+        for (ScalaTypeData parent : parents) {
+            InheritedType inherited = types.get(parent.name());
+            if (inherited != null && --inherited.children == 0) {
+                queue.add(inherited);
+            }
         }
     }
 
@@ -325,5 +361,23 @@ final class ScalaHierarchyWalker {
     }
 
     record TypeSignature(String name, int arrayDimensions) {
+    }
+
+    /**
+     * A type of a hierarchy, and how many of the types naming it as a parent are still to be read.
+     */
+    private static final class InheritedType {
+        private final ScalaTypeData type;
+        private final ScalaClassElement element;
+        private final ScalaClassData data;
+        private final List<ScalaTypeData> parents;
+        private int children = 1;
+
+        private InheritedType(ScalaTypeData type, ScalaClassElement element, ScalaClassData data, List<ScalaTypeData> parents) {
+            this.type = type;
+            this.element = element;
+            this.data = data;
+            this.parents = parents;
+        }
     }
 }

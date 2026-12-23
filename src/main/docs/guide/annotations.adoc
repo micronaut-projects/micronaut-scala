@@ -69,6 +69,20 @@ bounded by `Annotation`, also extend `java.lang.annotation.Annotation` and
 implement `annotationType()`, as `Managed` does above. Examples of such arguments
 include those of `@InterceptorBean`, `@Type` and `@Introduction(interfaces = ...)`.
 
+A member that is not supplied has no value of its own, as in Java. A visitor or
+interceptor which reads it with a method such as `stringValue()` finds nothing;
+the default you declare is in `AnnotationValue.getDefaultValues()` and
+`AnnotationMetadata.getDefaultValue()`. These leave out a default which is an empty
+string. A compile-time visitor which needs every declared default can call
+`VisitorContext.getAnnotationDefaultValues()`.
+
+For the same reason, `@AliasFor` passes on only a supplied value. Set
+`applyDefault = true` to pass on the default as well:
+
+snippet::io.micronaut.docs.annotations.AnnotationExamples[source=main,language=scala,tags=aliasDefault]
+
+Without a name, `Warehouse` is the bean named `primary`.
+
 == Scala and Java type names
 
 Check which type a short name refers to. Scala's `StringBuilder` is

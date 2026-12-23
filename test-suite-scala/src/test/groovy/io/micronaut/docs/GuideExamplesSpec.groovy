@@ -23,6 +23,8 @@ import io.micronaut.docs.annotations.Audited
 import io.micronaut.docs.annotations.Invoice
 import io.micronaut.docs.annotations.Managed
 import io.micronaut.docs.annotations.Part
+import io.micronaut.docs.annotations.Region
+import io.micronaut.docs.annotations.Warehouse
 import io.micronaut.docs.annotations.Vehicle as AnnotatedVehicle
 import io.micronaut.docs.aop.AuditInterceptor
 import io.micronaut.docs.aop.OrderService
@@ -42,6 +44,7 @@ import io.micronaut.docs.introduction.Greeter
 import io.micronaut.docs.introspection.Book
 import io.micronaut.docs.serialization.Order
 import io.micronaut.serde.ObjectMapper
+import io.micronaut.inject.qualifiers.Qualifiers
 import scala.jdk.javaapi.CollectionConverters
 import spock.lang.Specification
 
@@ -289,5 +292,21 @@ class GuideExamplesSpec extends Specification {
         new Invoice(42L).total() == 42L
         new Audited('billing').category() == 'billing'
         Audited.$lessinit$greater$default$1() == 'general'
+    }
+
+    void "an alias passes on the default of a member which is not supplied"() {
+        given:
+        def context = ApplicationContext.run()
+
+        expect:
+        context.getBean(Warehouse, Qualifiers.byName('primary')).is(context.getBean(Warehouse))
+        !context.containsBean(Warehouse, Qualifiers.byName('other'))
+
+        and: 'the annotation is an ordinary class with the same default'
+        new Region('eu').value() == 'eu'
+        Region.$lessinit$greater$default$1() == 'primary'
+
+        cleanup:
+        context.close()
     }
 }

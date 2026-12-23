@@ -121,8 +121,31 @@ class Child extends Parent {
         then: 'without the flag the overridden declaration is hidden'
         overriding*.declaringType*.simpleName == ['Child']
 
-        and: 'with it, both declarations are returned'
-        all*.declaringType*.simpleName.sort() == ['Child', 'Parent']
+        and: 'with it, both declarations are returned, the overridden one first as in Java'
+        all*.declaringType*.simpleName == ['Parent', 'Child']
+    }
+
+    void 'includeOverriddenMethods reports a direct parent before the other parent which extends it'() {
+        given:
+        def element = buildClassElement('elementquery.Child', '''
+package elementquery
+
+trait Base {
+  def shared(): String
+}
+
+trait Narrower extends Base {
+  override def shared(): String
+}
+
+trait Child extends Base with Narrower
+''')
+
+        expect:
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods())*.declaringType*.simpleName == ['Base', 'Narrower']
+
+        and: 'without the flag the override hides the declaration of the direct parent'
+        element.getEnclosedElements(ElementQuery.ALL_METHODS)*.declaringType*.simpleName == ['Narrower']
     }
 
     void 'a modifier filter selects on the modifiers'() {
