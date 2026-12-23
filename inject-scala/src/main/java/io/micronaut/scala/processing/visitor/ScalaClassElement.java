@@ -585,8 +585,10 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             this,
             value.type,
             value.propertyName,
-            propertyComponent(value.getter),
-            propertyComponent(value.setter),
+            // An accessor without an access kind is one that cannot be called, such as the package-private
+            // `Throwable.setCause`: core names it, and leaves dropping it to the property, as the Java model does
+            value.readAccessKind == null ? null : propertyComponent(value.getter),
+            value.writeAccessKind == null ? null : propertyComponent(value.setter),
             propertyComponent(value.field),
             accessKind(value.readAccessKind),
             accessKind(value.writeAccessKind),

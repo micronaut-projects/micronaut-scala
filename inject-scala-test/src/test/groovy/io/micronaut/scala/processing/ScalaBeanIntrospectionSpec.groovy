@@ -509,4 +509,31 @@ class Builder[BuilderT <: Builder[BuilderT]]:
         then:
         noExceptionThrown()
     }
+
+    void 'an exception class with a constructor property has an introspection'() {
+        given: 'Throwable.setCause is package-private, so cause can only be read'
+        def introspection = buildBeanIntrospection('test.InvalidField', '''
+package test
+
+import io.micronaut.core.annotation.Introspected
+
+@Introspected
+class InvalidField(val field: String) extends RuntimeException("invalid")
+''')
+
+        when:
+        def exception = introspection.instantiate('name')
+
+        then:
+        introspection.getRequiredProperty('field', String).get(exception) == 'name'
+        introspection.getRequiredProperty('message', String).get(exception) == 'invalid'
+        introspection.getRequiredProperty('cause', Throwable).isReadOnly()
+
+        when: 'a copy is made, which copies the properties that can be written'
+        def copy = introspection.getRequiredProperty('field', String).withValue(exception, 'other')
+
+        then:
+        copy.field() == 'other'
+        copy.stackTrace == exception.stackTrace
+    }
 }
