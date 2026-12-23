@@ -23,6 +23,7 @@ import io.micronaut.docs.annotations.Audited
 import io.micronaut.docs.annotations.Invoice
 import io.micronaut.docs.annotations.Managed
 import io.micronaut.docs.annotations.Part
+import io.micronaut.docs.annotations.Region
 import io.micronaut.docs.annotations.Warehouse
 import io.micronaut.docs.annotations.Vehicle as AnnotatedVehicle
 import io.micronaut.docs.aop.AuditInterceptor
@@ -298,8 +299,12 @@ class GuideExamplesSpec extends Specification {
         def context = ApplicationContext.run()
 
         expect:
-        context.containsBean(Warehouse, Qualifiers.byName('primary'))
+        context.getBean(Warehouse, Qualifiers.byName('primary')).is(context.getBean(Warehouse))
         !context.containsBean(Warehouse, Qualifiers.byName('other'))
+
+        and: 'the annotation is an ordinary class with the same default'
+        new Region('eu').value() == 'eu'
+        Region.$lessinit$greater$default$1() == 'primary'
 
         cleanup:
         context.close()
