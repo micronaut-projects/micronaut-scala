@@ -1433,6 +1433,35 @@ bounded by <code>Annotation</code>, also extend <code>java.lang.annotation.Annot
 implement <code>annotationType()</code>, as <code>Managed</code> does above. Examples of such arguments
 include those of <code>@InterceptorBean</code>, <code>@Type</code> and <code>@Introduction(interfaces = &#8230;&#8203;)</code>.</p>
 </div>
+<div class="paragraph">
+<p>A member that is not supplied has no value of its own, as in Java. A visitor or
+interceptor which reads it with a method such as <code>stringValue()</code> finds nothing;
+the default you declare is in <code>AnnotationValue.getDefaultValues()</code> and
+<code>AnnotationMetadata.getDefaultValue()</code>. These leave out a default which is an empty
+string. A compile-time visitor which needs every declared default can call
+<code>VisitorContext.getAnnotationDefaultValues()</code>.</p>
+</div>
+<div class="paragraph">
+<p>For the same reason, <code>@AliasFor</code> passes on only a supplied value. Set
+<code>applyDefault = true</code> to pass on the default as well:</p>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Retention(RetentionPolicy.RUNTIME)
+@Target(Array(ElementType.TYPE))
+class Region(
+  @(AliasFor @getter)(annotation = classOf[Named], member = "value", applyDefault = true)
+  val value: String = "primary"
+) extends StaticAnnotation
+
+@Region
+@Singleton
+class Warehouse</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Without a name, <code>Warehouse</code> is the bean named <code>primary</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect1">
@@ -1826,12 +1855,34 @@ class works.</p>
 </div>
 <div class="paragraph">
 <p>Use Micronaut Serialization where you can. If an application needs Jackson
-Databind, add Jackson&#8217;s Scala module at the same version as Jackson:</p>
+Databind, add Jackson&#8217;s Scala module. The Micronaut BOM manages its version:</p>
 </div>
-<div class="listingblock">
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">runtimeOnly("tools.jackson.module:jackson-module-scala_3:&lt;jackson version&gt;")</code></pre>
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">runtimeOnly(<span class="hljs-string">"tools.jackson.module:jackson-module-scala_3")</span></code></pre>
 </div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;dependency&gt;
+    &lt;groupId&gt;tools.jackson.module&lt;/groupId&gt;
+    &lt;artifactId&gt;jackson-module-scala_3&lt;/artifactId&gt;
+    &lt;scope&gt;runtime&lt;/scope&gt;
+&lt;/dependency&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+runtime = [
+    <span class="hljs-string">"tools.jackson.module:jackson-module-scala_3"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
 </div>
 <div class="paragraph">
 <p>Micronaut finds the module on the classpath and registers it, unless
