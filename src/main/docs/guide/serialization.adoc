@@ -119,6 +119,25 @@ with parameters, so there is nothing to look a name up in: a parameterless
 case is written by its name, as a value or as a map key, but reading that name
 back fails, whether as a value or as a key.
 
+== Jackson Databind
+
+`micronaut-jackson-databind` does not use the generated introspections to write
+objects. Jackson looks for `getX` methods, which a case class does not have, so
+it writes a plain case class as `{}` without reporting an error. Reading the same
+class works.
+
+Use Micronaut Serialization where you can. If an application needs Jackson
+Databind, add Jackson's Scala module at the same version as Jackson:
+
+[source,kotlin]
+----
+runtimeOnly("tools.jackson.module:jackson-module-scala_3:<jackson version>")
+----
+
+Micronaut finds the module on the classpath and registers it, unless
+`jackson.module-scan` is `false`. It also handles `Option` and Scala
+collections.
+
 == Other serialization features
 
 Micronaut Serialization's documentation covers supported Jackson annotations,
