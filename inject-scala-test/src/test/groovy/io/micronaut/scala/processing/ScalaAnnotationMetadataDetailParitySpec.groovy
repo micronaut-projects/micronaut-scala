@@ -59,8 +59,9 @@ class Test
         then: 'the member written explicitly is what the author wrote'
         definition.stringValue('metadetail.Marker', 'name').get() == 'given'
 
-        and: 'and the one omitted resolves to its declared default rather than to nothing'
-        definition.intValue('metadetail.Marker', 'count').asInt == 7
+        and: 'and the one omitted has no value, as in Java, but its declared default is written'
+        definition.intValue('metadetail.Marker', 'count').empty
+        definition.getDefaultValue('metadetail.Marker', 'count', Integer).get() == 7
     }
 
     void "writes the annotations of an executable method's arguments"() {

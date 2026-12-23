@@ -390,7 +390,7 @@ private[processing] object JavaClassFileBridge:
    */
   def classFileAnnotationData(annotation: ClassFileParameterAnnotations.Annotation)(using Context, AnnotationDefaults): ScalaAnnotationData | Null =
     val symbol = classSymbolForName(annotation.typeName)
-    val annotationType = if isAnnotationSymbol(symbol) then annotationTypeData(symbol, Set.empty) else null
+    val annotationType = if isAnnotationSymbol(symbol) then embeddedAnnotationTypeData(symbol) else null
     val values = LinkedHashMap[String, Object]()
     annotation.values.forEach { (member, value) =>
       val converted = classFileAnnotationValue(value)

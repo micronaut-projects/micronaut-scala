@@ -15,10 +15,10 @@
  */
 package io.micronaut.scala.processing.visitor;
 
-import io.micronaut.core.io.service.ServiceDefinition;
 import io.micronaut.core.io.service.SoftServiceLoader;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
+import io.micronaut.core.version.VersionUtils;
 import io.micronaut.inject.annotation.AnnotatedElementValidator;
 import io.micronaut.inject.annotation.AnnotationMapper;
 import io.micronaut.inject.annotation.AnnotationRemapper;
@@ -31,9 +31,13 @@ import org.jspecify.annotations.Nullable;
 
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -55,6 +59,7 @@ import java.util.function.Function;
 final class ScalaAnnotationServices {
 
     private final ClassLoader classLoader;
+    private final Consumer<String> warningReporter;
     private @Nullable Map<String, List<AnnotationMapper>> mappers;
     private @Nullable Map<String, List<AnnotationTransformer>> transformers;
     private @Nullable Map<String, List<AnnotationRemapper>> remappers;
@@ -66,9 +71,11 @@ final class ScalaAnnotationServices {
      * Creates annotation services for a compilation.
      *
      * @param classLoader The compilation's processing classloader
+     * @param warningReporter Reports a service that is found but cannot be used
      */
-    ScalaAnnotationServices(ClassLoader classLoader) {
+    ScalaAnnotationServices(ClassLoader classLoader, Consumer<String> warningReporter) {
         this.classLoader = classLoader;
+        this.warningReporter = warningReporter;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -124,15 +131,13 @@ final class ScalaAnnotationServices {
     @Nullable AnnotatedElementValidator elementValidator() {
         if (!elementValidatorLoaded) {
             elementValidatorLoaded = true;
-            for (ServiceDefinition<AnnotatedElementValidator> definition : SoftServiceLoader.load(AnnotatedElementValidator.class, classLoader).disableFork()) {
+            for (String name : serviceNames(AnnotatedElementValidator.class)) {
                 try {
-                    if (definition.isPresent()) {
-                        elementValidator = definition.load();
-                        break;
-                    }
+                    elementValidator = instantiate(AnnotatedElementValidator.class, name);
+                    break;
                 } catch (Throwable e) {
-                    // A validator whose own dependencies are not on this classpath.
-                    rethrowIfFatal(e);
+                    // Without it an invalid annotation value compiles, so its loss is always reported.
+                    reportIgnored(AnnotatedElementValidator.class, name, rootCause(e));
                 }
             }
         }
@@ -141,27 +146,60 @@ final class ScalaAnnotationServices {
 
     /**
      * Every service of a kind on the classpath, keyed by the annotation or package it applies
-     * to. One that cannot be loaded -- its own dependencies are not on this classpath -- is
-     * skipped, as the static registry skips it. Loaded one definition at a time for that
-     * reason: {@code collectAll()} fails as a whole when any one of them does.
+     * to. One whose own dependencies are not on this classpath is skipped, as the static registry
+     * skips it; one that fails in any other way is skipped with a warning. Each is loaded on its
+     * own for that reason: {@code SoftServiceLoader} finds none when the class of one is invalid.
      */
     private <S> Map<String, List<S>> byName(Class<S> serviceType, Function<S, @Nullable String> keyOf) {
         Map<String, List<S>> services = new HashMap<>();
-        for (ServiceDefinition<S> definition : SoftServiceLoader.load(serviceType, classLoader).disableFork()) {
+        for (String name : serviceNames(serviceType)) {
             try {
-                if (!definition.isPresent()) {
-                    continue;
-                }
-                S service = definition.load();
+                S service = instantiate(serviceType, name);
                 String key = keyOf.apply(service);
                 if (StringUtils.isNotEmpty(key)) {
                     services.computeIfAbsent(key, ignored -> new ArrayList<>(2)).add(service);
                 }
             } catch (Throwable e) {
-                rethrowIfFatal(e);
+                Throwable cause = rootCause(e);
+                if (!(cause instanceof ClassNotFoundException || cause instanceof NoClassDefFoundError || cause instanceof TypeNotPresentException)) {
+                    reportIgnored(serviceType, name, cause);
+                }
             }
         }
         return services;
+    }
+
+    private List<String> serviceNames(Class<?> serviceType) {
+        List<String> names = new ArrayList<>();
+        SoftServiceLoader.<String>newCollector(serviceType.getName(), name -> true, classLoader, name -> name).collect(names, false);
+        return names;
+    }
+
+    private <S> S instantiate(Class<S> serviceType, String name) throws ReflectiveOperationException {
+        return serviceType.cast(Class.forName(name, false, classLoader).getDeclaredConstructor().newInstance());
+    }
+
+    private void reportIgnored(Class<?> serviceType, String name, Throwable e) {
+        String message = serviceType.getSimpleName() + " [" + name + "] will be ignored due to loading error: " + e;
+        if (e instanceof IncompatibleClassChangeError) {
+            message += ". It may need another version of Micronaut than " + VersionUtils.MICRONAUT_VERSION + ", which this compiler plugin contains";
+        }
+        warningReporter.accept(message);
+    }
+
+    /**
+     * Why a service failed to load, which is wrapped when its constructor throws it. A fatal error
+     * anywhere among the causes is thrown again.
+     */
+    private static Throwable rootCause(Throwable e) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Throwable cause = e;
+        rethrowIfFatal(cause);
+        while (visited.add(cause) && cause.getCause() != null) {
+            cause = cause.getCause();
+            rethrowIfFatal(cause);
+        }
+        return cause;
     }
 
     private static void rethrowIfFatal(Throwable e) {

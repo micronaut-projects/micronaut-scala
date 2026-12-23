@@ -59,8 +59,7 @@ class Engine
         def typeHint = element.getAnnotation(TypeHint)
 
         then:
-        marker.stringValue('name').get() == 'default'
-        marker.booleanValue('enabled').get()
+        marker.defaultValues == [name: 'default', enabled: true]
         element.hasAnnotation(Requirements)
         requirements.size() == 2
         requirements[0].stringValues('env').toList() == ['test', 'dev']
@@ -89,7 +88,7 @@ import scala.annotation.meta.getter
 @Retention(RetentionPolicy.RUNTIME)
 @Target(Array(ElementType.TYPE, ElementType.METHOD))
 class EngineStereotype(
-  @(AliasFor @getter)(annotation = classOf[Named], member = "value")
+  @(AliasFor @getter)(annotation = classOf[Named], member = "value", applyDefault = true)
   val value: String = "primary"
 ) extends StaticAnnotation
 
@@ -113,7 +112,7 @@ import scala.annotation.meta.getter
 @Retention(RetentionPolicy.RUNTIME)
 @Target(Array(ElementType.TYPE, ElementType.METHOD))
 class EngineStereotype(
-  @(AliasFor @getter)(annotation = classOf[Named], member = "value")
+  @(AliasFor @getter)(annotation = classOf[Named], member = "value", applyDefault = true)
   val value: String = "primary"
 ) extends StaticAnnotation
 
@@ -127,7 +126,8 @@ class Engine
         element.hasStereotype(Qualifier)
         element.getAnnotationValuesByStereotype(Named.name).find {
             it.annotationName == 'annmetadata.EngineStereotype'
-        }.stringValue().get() == 'primary'
+        }.defaultValues.get('value') == 'primary'
+        element.stringValue(Named).get() == 'primary'
         marker.getAnnotation(Retention).enumValue('value', RetentionPolicy).get() == RetentionPolicy.RUNTIME
         marker.getAnnotation(Target).enumValues('value', ElementType).toList() == [ElementType.TYPE, ElementType.METHOD]
     }

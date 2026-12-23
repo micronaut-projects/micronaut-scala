@@ -200,7 +200,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         this.errorReporter = errorReporter;
         this.classpath = List.copyOf(classpath);
         this.classLoader = createClassLoader(classpath);
-        this.annotationServices = new ScalaAnnotationServices(classLoader);
+        this.annotationServices = new ScalaAnnotationServices(classLoader, message -> warningReporter.accept(message, null));
         this.annotationMetadataBuilder = new ScalaAnnotationMetadataBuilder(this);
         this.annotationMetadataFactory = new ScalaElementAnnotationMetadataFactory(annotationMetadataBuilder);
         for (ScalaClassData sourceClass : sourceClasses) {

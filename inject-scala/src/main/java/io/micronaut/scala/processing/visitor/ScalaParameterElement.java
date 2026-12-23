@@ -23,6 +23,7 @@ import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.ElementModifier;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.ParameterElement;
+import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Optional;
@@ -45,6 +46,28 @@ public final class ScalaParameterElement extends AbstractScalaElement implements
         this(methodElement, parameterData, visitorContext, visitorContext.annotationMetadata(parameterData));
     }
 
+    /**
+     * A parameter which shares its annotations with every other copy of its method: a method is
+     * read through a fresh element for each type inheriting it, and what a visitor adds to a
+     * parameter has to reach the element the bean definition is written from.
+     */
+    private ScalaParameterElement(
+        MethodElement methodElement,
+        ScalaParameterData parameterData,
+        ScalaVisitorContext visitorContext,
+        ElementAnnotationMetadata sharedAnnotationMetadata) {
+        super(
+            parameterData.name(),
+            parameterData.nativeType(),
+            Set.of(ElementModifier.PUBLIC),
+            sharedAnnotationMetadata,
+            visitorContext.getScalaAnnotationMetadataBuilder()
+        );
+        this.methodElement = methodElement;
+        this.parameterData = parameterData;
+        this.visitorContext = visitorContext;
+    }
+
     private ScalaParameterElement(
         MethodElement methodElement,
         ScalaParameterData parameterData,
@@ -60,6 +83,27 @@ public final class ScalaParameterElement extends AbstractScalaElement implements
         this.methodElement = methodElement;
         this.parameterData = parameterData;
         this.visitorContext = visitorContext;
+    }
+
+    /**
+     * The parameter of a method, whichever type the method is read through.
+     *
+     * @param methodElement The method
+     * @param declaringType The type declaring the method
+     * @param parameterData The parameter
+     * @param visitorContext The visitor context
+     * @return The parameter
+     */
+    static ScalaParameterElement ofMethod(
+        MethodElement methodElement,
+        ScalaClassElement declaringType,
+        ScalaParameterData parameterData,
+        ScalaVisitorContext visitorContext) {
+        if (methodElement instanceof ConstructorElement) {
+            return new ScalaParameterElement(methodElement, parameterData, visitorContext);
+        }
+        return new ScalaParameterElement(methodElement, parameterData, visitorContext,
+            visitorContext.ownerScope(declaringType.getName(), parameterData).memberView());
     }
 
     /**

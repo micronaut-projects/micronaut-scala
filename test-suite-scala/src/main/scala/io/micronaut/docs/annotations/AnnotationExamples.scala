@@ -18,12 +18,16 @@ package io.micronaut.docs.annotations
 import io.micronaut.aop.InterceptorBinding
 import io.micronaut.aop.InterceptorBindingDefinitions
 import io.micronaut.aop.InterceptorKind
+import io.micronaut.context.annotation.AliasFor
 import io.micronaut.core.annotation.Introspected
+import jakarta.inject.Named
+import jakarta.inject.Singleton
 import java.lang.annotation.ElementType
 import java.lang.annotation.Retention
 import java.lang.annotation.RetentionPolicy
 import java.lang.annotation.Target
 import scala.annotation.StaticAnnotation
+import scala.annotation.meta.getter
 
 // tag::arrayMember[]
 @Introspected(accessKind = Array(Introspected.AccessKind.METHOD))
@@ -58,3 +62,16 @@ class Audited(val category: String = "general") extends StaticAnnotation
 @Audited(category = "billing")
 class Invoice(val total: Long)
 // end::declaring[]
+
+// tag::aliasDefault[]
+@Retention(RetentionPolicy.RUNTIME)
+@Target(Array(ElementType.TYPE))
+class Region(
+  @(AliasFor @getter)(annotation = classOf[Named], member = "value", applyDefault = true)
+  val value: String = "primary"
+) extends StaticAnnotation
+
+@Region
+@Singleton
+class Warehouse
+// end::aliasDefault[]

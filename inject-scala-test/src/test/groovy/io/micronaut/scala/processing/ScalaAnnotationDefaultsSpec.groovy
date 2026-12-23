@@ -41,8 +41,7 @@ class Target
 
         expect:
         def annotation = element.getAnnotation('probe.MyAnn')
-        annotation.stringValue().get() == 'from-same-file'
-        annotation.booleanValue('enabled').get()
+        annotation.defaultValues == [value: 'from-same-file', enabled: true]
     }
 
     void 'defaults are read from an annotation declared in another file of the same compilation'() {
@@ -65,8 +64,7 @@ class Target
 
         expect: 'which file the annotation is declared in must not change its defaults'
         def annotation = element.getAnnotation('probe.MyAnn')
-        annotation.stringValue().get() == 'from-other-file'
-        annotation.booleanValue('enabled').get()
+        annotation.defaultValues == [value: 'from-other-file', enabled: true]
     }
 
     void 'defaults are read from an annotation on the classpath'() {
