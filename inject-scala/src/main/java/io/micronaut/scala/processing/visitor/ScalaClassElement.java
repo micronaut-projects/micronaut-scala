@@ -258,11 +258,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         } else if (declared.typeData.annotatedTypeUse()) {
             // A type variable, bound here. It has what the variable has at the time, which visitors
             // can change, and the annotations of the type it is bound to.
-            List<ScalaAnnotationData> ofBinding = typeData.annotations().stream()
-                .filter(annotation -> !declared.typeData.annotations().contains(annotation))
-                .toList();
             typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
-                () -> visitorContext.withAnnotations(declared.getElementAnnotationMetadata().getAnnotationMetadata(), ofBinding), builder
+                () -> visitorContext.withAnnotations(declared.getElementAnnotationMetadata().getAnnotationMetadata(), typeData.boundAnnotations()), builder
             ).propertyComponentView();
         }
         Map<String, ClassElement> declaredArguments = declared.getTypeArguments();

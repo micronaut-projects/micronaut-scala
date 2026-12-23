@@ -203,10 +203,12 @@ class Holder(
                     sizes: metadata.getAnnotationValuesByName('jakarta.validation.constraints.Size').collect { it.values.toString() } as Set
                 ]
             }
-            def bound = { ctx.getClassElement('current.Holder').orElseThrow().beanProperties.find { it.name == 'box' }.type }
-            result.before = names(bound())
+            def bound = { String name -> ctx.getClassElement('current.Holder').orElseThrow().beanProperties.find { it.name == name }.type }
+            result.before = names(bound('box'))
+            result.markedBefore = names(bound('marked'))
             argument(ctx.getClassElement('current.Box').orElseThrow()).removeAnnotation('current.Marker')
-            result.after = names(bound())
+            result.after = names(bound('box'))
+            result.markedAfter = names(bound('marked'))
         }) {
             buildClassElement('current.Holder', '''
 package current
@@ -217,13 +219,17 @@ class Marker extends scala.annotation.StaticAnnotation
 class Own extends scala.annotation.StaticAnnotation
 
 class Box[T](val values: List[T @Marker @Size(min = 2)])
-class Holder(val box: Box[String @Own @Size(max = 5)])
+class Holder(val box: Box[String @Own @Size(max = 5)], val marked: Box[String @Marker])
 ''')
         }
 
         then:
         result.before == [marker: true, own: true, sizes: ['[min:2]', '[max:5]'] as Set]
         result.after == [marker: false, own: true, sizes: ['[min:2]', '[max:5]'] as Set]
+
+        and: 'one written on both is still there for the type'
+        result.markedBefore == [marker: true, own: false, sizes: ['[min:2]'] as Set]
+        result.markedAfter == [marker: true, own: false, sizes: ['[min:2]'] as Set]
     }
 
     void "keeps an annotation of a type argument to the declaration and the owner it was added through"() {

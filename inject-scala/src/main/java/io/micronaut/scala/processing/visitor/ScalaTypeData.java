@@ -40,6 +40,8 @@ import java.util.Map;
  * @param wildcard Whether this type is a wildcard
  * @param upperBounds The wildcard upper bounds
  * @param lowerBounds The wildcard lower bounds
+ * @param boundAnnotations For the type a variable with annotations of its own is bound to, the
+ *     annotations of that type alone, which {@code annotations} has together with the variable's
  */
 @SuppressWarnings("ParameterNumber")
 public record ScalaTypeData(
@@ -58,7 +60,8 @@ public record ScalaTypeData(
     List<ScalaTypeData> bounds,
     boolean wildcard,
     List<ScalaTypeData> upperBounds,
-    List<ScalaTypeData> lowerBounds
+    List<ScalaTypeData> lowerBounds,
+    List<ScalaAnnotationData> boundAnnotations
 ) implements ScalaAnnotatedElementData {
 
     public ScalaTypeData {
@@ -68,6 +71,30 @@ public record ScalaTypeData(
         bounds = bounds == null ? Collections.emptyList() : List.copyOf(bounds);
         upperBounds = upperBounds == null ? Collections.emptyList() : List.copyOf(upperBounds);
         lowerBounds = lowerBounds == null ? Collections.emptyList() : List.copyOf(lowerBounds);
+        boundAnnotations = boundAnnotations == null ? Collections.emptyList() : List.copyOf(boundAnnotations);
+    }
+
+    @SuppressWarnings("ParameterNumber")
+    public ScalaTypeData(
+        String name,
+        boolean primitive,
+        int arrayDimensions,
+        boolean interfaceType,
+        Map<String, ScalaTypeData> typeArguments,
+        @Nullable ScalaTypeData superType,
+        List<ScalaTypeData> interfaces,
+        List<ScalaAnnotationData> annotations,
+        boolean annotatedTypeUse,
+        @Nullable Object nativeType,
+        boolean genericPlaceholder,
+        @Nullable String variableName,
+        List<ScalaTypeData> bounds,
+        boolean wildcard,
+        List<ScalaTypeData> upperBounds,
+        List<ScalaTypeData> lowerBounds
+    ) {
+        this(name, primitive, arrayDimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder, variableName, bounds,
+            wildcard, upperBounds, lowerBounds, Collections.emptyList());
     }
 
     public ScalaTypeData(
@@ -137,7 +164,7 @@ public record ScalaTypeData(
      */
     public ScalaTypeData withTypeArguments(Map<String, ScalaTypeData> newTypeArguments) {
         return new ScalaTypeData(name, primitive, arrayDimensions, interfaceType, newTypeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType,
-            genericPlaceholder, variableName, bounds, wildcard, upperBounds, lowerBounds);
+            genericPlaceholder, variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
     }
 
     /**
@@ -163,11 +190,11 @@ public record ScalaTypeData(
             .findFirst()
             .orElse(null);
         return new ScalaTypeData(name, primitive, arrayDimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, resolvedNativeType,
-            false, null, Collections.emptyList(), false, Collections.emptyList(), Collections.emptyList());
+            false, null, Collections.emptyList(), false, Collections.emptyList(), Collections.emptyList(), boundAnnotations);
     }
 
     public ScalaTypeData withArrayDimensions(int dimensions) {
         return new ScalaTypeData(name, primitive, dimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder,
-            variableName, bounds, wildcard, upperBounds, lowerBounds);
+            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
     }
 }

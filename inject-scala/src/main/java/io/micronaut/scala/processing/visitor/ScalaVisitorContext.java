@@ -642,6 +642,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         key.add(type.arrayDimensions());
         key.add(type.genericPlaceholder() ? String.valueOf(type.variableName()) : "");
         key.add(type.annotations());
+        key.add(type.boundAnnotations());
         key.add(type.typeArguments().values().stream().map(ScalaVisitorContext::typeUseKey).toList());
         if (type.wildcard()) {
             // Named for its upper bound, which is `Object` for every `? >: Book`
