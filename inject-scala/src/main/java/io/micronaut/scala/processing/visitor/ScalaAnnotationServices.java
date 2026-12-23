@@ -19,6 +19,7 @@ import io.micronaut.core.io.service.ServiceDefinition;
 import io.micronaut.core.io.service.SoftServiceLoader;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
+import io.micronaut.core.version.VersionUtils;
 import io.micronaut.inject.annotation.AnnotatedElementValidator;
 import io.micronaut.inject.annotation.AnnotationMapper;
 import io.micronaut.inject.annotation.AnnotationRemapper;
@@ -31,9 +32,13 @@ import org.jspecify.annotations.Nullable;
 
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -55,6 +60,7 @@ import java.util.function.Function;
 final class ScalaAnnotationServices {
 
     private final ClassLoader classLoader;
+    private final Consumer<String> warningReporter;
     private @Nullable Map<String, List<AnnotationMapper>> mappers;
     private @Nullable Map<String, List<AnnotationTransformer>> transformers;
     private @Nullable Map<String, List<AnnotationRemapper>> remappers;
@@ -66,9 +72,11 @@ final class ScalaAnnotationServices {
      * Creates annotation services for a compilation.
      *
      * @param classLoader The compilation's processing classloader
+     * @param warningReporter Reports a service that is found but cannot be used
      */
-    ScalaAnnotationServices(ClassLoader classLoader) {
+    ScalaAnnotationServices(ClassLoader classLoader, Consumer<String> warningReporter) {
         this.classLoader = classLoader;
+        this.warningReporter = warningReporter;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -131,8 +139,9 @@ final class ScalaAnnotationServices {
                         break;
                     }
                 } catch (Throwable e) {
-                    // A validator whose own dependencies are not on this classpath.
+                    // Without it an invalid annotation value compiles, so its loss is always reported.
                     rethrowIfFatal(e);
+                    reportIgnored(AnnotatedElementValidator.class, definition, rootCause(e));
                 }
             }
         }
@@ -141,8 +150,8 @@ final class ScalaAnnotationServices {
 
     /**
      * Every service of a kind on the classpath, keyed by the annotation or package it applies
-     * to. One that cannot be loaded -- its own dependencies are not on this classpath -- is
-     * skipped, as the static registry skips it. Loaded one definition at a time for that
+     * to. One whose own dependencies are not on this classpath is skipped, as the static registry
+     * skips it; one that fails in any other way is skipped with a warning. Loaded one definition at a time for that
      * reason: {@code collectAll()} fails as a whole when any one of them does.
      */
     private <S> Map<String, List<S>> byName(Class<S> serviceType, Function<S, @Nullable String> keyOf) {
@@ -159,9 +168,33 @@ final class ScalaAnnotationServices {
                 }
             } catch (Throwable e) {
                 rethrowIfFatal(e);
+                Throwable cause = rootCause(e);
+                if (!(cause instanceof ClassNotFoundException || cause instanceof NoClassDefFoundError || cause instanceof TypeNotPresentException)) {
+                    reportIgnored(serviceType, definition, cause);
+                }
             }
         }
         return services;
+    }
+
+    private void reportIgnored(Class<?> serviceType, ServiceDefinition<?> definition, Throwable e) {
+        String message = serviceType.getSimpleName() + " [" + definition.getName() + "] will be ignored due to loading error: " + e;
+        if (e instanceof IncompatibleClassChangeError) {
+            message += ". It may need another version of Micronaut than " + VersionUtils.MICRONAUT_VERSION + ", which this compiler plugin contains";
+        }
+        warningReporter.accept(message);
+    }
+
+    /**
+     * Why a service failed to load: the service loader wraps the exception of its constructor.
+     */
+    private static Throwable rootCause(Throwable e) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Throwable cause = e;
+        while (visited.add(cause) && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        return cause;
     }
 
     private static void rethrowIfFatal(Throwable e) {
