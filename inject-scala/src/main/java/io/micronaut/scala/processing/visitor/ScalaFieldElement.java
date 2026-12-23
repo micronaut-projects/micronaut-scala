@@ -120,7 +120,7 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
     @Override
     public ClassElement getType() {
         if (type == null) {
-            type = moduleInstanceView(visitorContext.getElementFactory().newClassElement(fieldData.type()));
+            type = moduleInstanceView(visitorContext.declaredType(declaringType, owningType, fieldData.nativeType(), fieldData.type(), fieldData.type()));
         }
         return type;
     }
@@ -148,7 +148,7 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
             return getType();
         }
         if (genericType == null) {
-            genericType = moduleInstanceView(visitorContext.getElementFactory().newClassElement(fieldData.resolvedType()));
+            genericType = moduleInstanceView(visitorContext.declaredType(declaringType, owningType, fieldData.nativeType(), fieldData.type(), fieldData.resolvedType()));
         }
         return genericType;
     }

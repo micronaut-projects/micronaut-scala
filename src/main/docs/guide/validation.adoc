@@ -1,0 +1,25 @@
+https://micronaut-projects.github.io/micronaut-validation/latest/guide/[Micronaut Validation]
+validates Scala beans and method arguments. Write the constraint before a
+constructor parameter to validate its value, and after a type argument to validate
+the elements of a container:
+
+snippet::io.micronaut.docs.validation.Playlist[project=test-suite-scala-validation,source=main,language=scala,tags=elements]
+
+The validation processor runs in the Scala compiler, so put it on the compilation
+classpath and not only in `annotationProcessor`. Add the Scala runtime support, which
+reads the elements of Scala types:
+
+dependency:io.micronaut.validation:micronaut-validation-processor[scope="compileOnly"]
+
+dependency:io.micronaut.validation:micronaut-validation[]
+
+dependency:io.micronaut.scala:micronaut-runtime-scala[scope="runtimeOnly"]
+
+Constraints apply to the elements of `Option`, `Seq`, `Set` and `Map` and of their
+subtypes, such as `List` and `Vector`. A container declared as another type, such as
+`Iterable`, needs a `ValueExtractor` bean of your own.
+
+An empty `Option` is validated as `null`, as an empty `java.util.Optional` is. Most
+constraints, including `@Size` and `@Min`, accept `null`. `@NotNull`, `@NotEmpty` and
+`@NotBlank` reject it, so use `@Size(min = 1)` for a value which may be absent but
+not empty.

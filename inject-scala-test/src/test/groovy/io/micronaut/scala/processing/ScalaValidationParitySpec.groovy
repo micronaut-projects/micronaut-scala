@@ -16,7 +16,10 @@
 package io.micronaut.scala.processing
 
 import io.micronaut.inject.ValidatedBeanDefinition
+import io.micronaut.inject.ast.ClassElement
+import io.micronaut.inject.visitor.VisitorContext
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import io.micronaut.scala.processing.test.ScalaVisitorContextCaptureVisitor
 
 /**
  * P1 parity, ported from {@code inject-java}'s {@code ValidatedConfigurationSpec},
@@ -101,6 +104,82 @@ class Service:
 
         cleanup:
         context?.close()
+    }
+
+    void "marks the constrained elements of a container on the property as on its field"() {
+        when:
+        def element = buildClassElement('validation.Box', '''
+package validation
+
+import jakarta.validation.constraints.NotBlank
+
+@io.micronaut.core.annotation.Introspected
+class Box(val names: List[String @NotBlank], val nested: Map[String, List[String @NotBlank]]):
+  val body: Option[String @NotBlank] = None
+  val plain: List[String] = Nil
+''')
+        def types = element.beanProperties.collectEntries { [it.name, it.type] }
+        def marked = { it.typeAnnotationMetadata.hasAnnotation('io.micronaut.validation.annotation.ValidatedElement') }
+        def (key, value) = types.nested.typeArguments.values().toList()
+
+        then:
+        marked(types.names.typeArguments.values()[0])
+        marked(types.body.typeArguments.values()[0])
+        !marked(key)
+        marked(value)
+        marked(value.typeArguments.values()[0])
+
+        and: 'a type without a constraint is not marked'
+        !marked(types.plain)
+        !marked(types.plain.typeArguments.values()[0])
+    }
+
+    void "keeps an annotation of a type argument to the declaration and the owner it was added through"() {
+        given:
+        Map<String, Boolean> marked = [:]
+
+        when:
+        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
+            def argument = { ClassElement owner, String name ->
+                owner.beanProperties.find { it.name == name }.type.typeArguments.values()[0]
+            }
+            def has = { it.typeAnnotationMetadata.hasAnnotation('uses.Marker') }
+            def lookup = { ctx.getClassElement("uses.$it").orElseThrow() }
+
+            def readOnly = ctx.getClassElement('uses.Base', ctx.elementAnnotationMetadataFactory.readOnly()).orElseThrow()
+            readOnly.fields.find { it.name == 'names' }.type.typeArguments.values()[0].annotate('uses.Marker')
+            marked.readOnly = has(argument(lookup('Base'), 'names'))
+
+            argument(lookup('First'), 'names').annotate('uses.Marker')
+            marked.same = has(argument(lookup('First'), 'names'))
+            marked.parent = has(argument(lookup('Base'), 'names'))
+            marked.sibling = has(argument(lookup('Second'), 'names'))
+
+            argument(lookup('Base'), 'names').annotate('uses.Marker')
+            marked.fromParent = has(argument(lookup('Second'), 'names'))
+
+            argument(lookup('Aliased'), 'one').annotate('uses.Marker')
+            marked.aliased = has(argument(lookup('Aliased'), 'one'))
+            marked.otherAliased = has(argument(lookup('Aliased'), 'two'))
+        }) {
+            buildClassElement('uses.Base', '''
+package uses
+
+import jakarta.validation.constraints.NotBlank
+
+class Marker extends scala.annotation.StaticAnnotation
+
+type Names = List[String @NotBlank]
+
+class Base(val names: List[String @NotBlank])
+class First extends Base(Nil)
+class Second extends Base(Nil)
+class Aliased(val one: Names, val two: Names)
+''')
+        }
+
+        then:
+        marked == [readOnly: false, same: true, parent: false, sibling: false, fromParent: true, aliased: true, otherAliased: false]
     }
 
     void "does not mark an unconstrained bean as validated"() {

@@ -96,7 +96,7 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
             declaringType,
             owningType,
             propertyData,
-            visitorContext.getElementFactory().newClassElement(propertyData.type()),
+            propertyType(declaringType, owningType, propertyData, visitorContext),
             propertyData.name(),
             propertyData.readMethod() == null ? null : owningType.propertyAccessorElement(declaringType, propertyData.readMethod()),
             propertyData.writeMethod() == null ? null : owningType.propertyAccessorElement(declaringType, propertyData.writeMethod()),
@@ -191,6 +191,26 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
                 true
             )
             : new SimpleElementAnnotationMetadata(MutableAnnotationMetadata.of(presetAnnotationMetadata), visitorContext.getScalaAnnotationMetadataBuilder());
+    }
+
+    /**
+     * The type of a declared property: the one of the field or accessor it is made of, which is
+     * what visitors are given and annotate.
+     */
+    private static ClassElement propertyType(
+        ScalaClassElement declaringType,
+        ScalaClassElement owningType,
+        ScalaPropertyData propertyData,
+        ScalaVisitorContext visitorContext) {
+        ScalaFieldData field = propertyData.field();
+        ScalaMethodData readMethod = propertyData.readMethod();
+        if (field != null) {
+            return visitorContext.declaredType(declaringType, owningType, field.nativeType(), field.type(), propertyData.type());
+        }
+        if (readMethod != null) {
+            return visitorContext.declaredType(declaringType, owningType, readMethod.nativeType(), readMethod.returnType(), propertyData.type());
+        }
+        return visitorContext.getElementFactory().newClassElement(propertyData.type());
     }
 
     @Override

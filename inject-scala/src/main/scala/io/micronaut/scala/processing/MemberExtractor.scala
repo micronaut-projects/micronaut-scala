@@ -289,6 +289,11 @@ private[processing] object MemberExtractor:
         .filter(param => param.isTerm && !hasFlag(param, Flags.Erased))
         .map(param => ConstructorParameter(param, param.info, param))
 
+  /**
+   * The properties of the primary constructor's parameters. A property has the type model of its
+   * field, the member which visitors are given, so that the two are recognised as one type; see
+   * `ScalaVisitorContext.declaredType`.
+   */
   def constructorProperties(
       parameters: List[ConstructorParameter],
       methods: LinkedHashMap[String, ScalaMethodData],
@@ -312,7 +317,7 @@ private[processing] object MemberExtractor:
         val field = fields.find(_.name == propertyName).orNull
         ScalaPropertyData(
           propertyName,
-          typeData(param.tpe),
+          if field != null then field.`type`() else if readMethod != null then readMethod.returnType() else typeData(param.tpe),
           readMethod,
           writeMethod,
           field,

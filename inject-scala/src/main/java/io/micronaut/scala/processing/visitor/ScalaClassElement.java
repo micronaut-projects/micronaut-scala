@@ -22,6 +22,7 @@ import io.micronaut.core.annotation.AnnotationUtil;
 import io.micronaut.core.annotation.Creator;
 import io.micronaut.core.annotation.NullMarked;
 import io.micronaut.core.naming.NameUtils;
+import io.micronaut.inject.annotation.AnnotationMetadataHierarchy;
 import io.micronaut.inject.annotation.MutableAnnotationMetadata;
 import io.micronaut.inject.ast.ArrayableClassElement;
 import io.micronaut.inject.ast.ClassElement;
@@ -99,6 +100,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     // Set on a type built through a factory other than the context's, such as a read-only one;
     // see isolateMembers.
     private @Nullable ElementAnnotationMetadataFactory memberMetadataFactory;
+    // The annotations of this use of the type, or null for one without an annotated type use
+    private @Nullable ElementAnnotationMetadata typeUseMetadata;
 
     ScalaClassElement(ScalaClassData classData, ScalaVisitorContext visitorContext) {
         this(classData, visitorContext, visitorContext.annotationMetadata(classData));
@@ -156,6 +159,19 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         this.classData = classData;
         this.typeData = typeData;
         this.elementFactory = visitorContext.getElementFactory();
+    }
+
+    /**
+     * A use of a type which is annotated or has an annotated type argument; see
+     * {@link ScalaVisitorContext#typeUseMetadata}.
+     */
+    ScalaClassElement(
+        ScalaTypeData typeData,
+        ScalaVisitorContext visitorContext,
+        AnnotationMetadata annotationMetadata,
+        OwnerScopedAnnotationMetadata.Scope typeUse) {
+        this(typeData, visitorContext, annotationMetadata);
+        this.typeUseMetadata = typeUse.memberView();
     }
 
     ScalaClassElement(ScalaTypeData typeData, ScalaVisitorContext visitorContext, AnnotationMetadata annotationMetadata) {
@@ -222,9 +238,55 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             && "java.lang.Record".equals(classData.superType().name());
     }
 
+    /**
+     * Has this use of a type and its type arguments read the annotations of another element of
+     * the same type, until they are changed here; see {@link ScalaVisitorContext#declaredType}.
+     *
+     * @param declared The type as the declaring type has it
+     */
+    final void startTypeUsesFrom(ScalaClassElement declared) {
+        if (typeUseMetadata == null || declared.typeUseMetadata == null) {
+            return;
+        }
+        if (declared.typeUseMetadata.getAnnotationMetadata() instanceof MutableAnnotationMetadata shared) {
+            typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, visitorContext.getScalaAnnotationMetadataBuilder())
+                .propertyComponentView();
+        }
+        Map<String, ClassElement> declaredArguments = declared.getTypeArguments();
+        getTypeArguments().forEach((name, argument) -> {
+            if (argument instanceof ScalaClassElement scalaArgument
+                && declaredArguments.get(name) instanceof ScalaClassElement declaredArgument) {
+                scalaArgument.startTypeUsesFrom(declaredArgument);
+            }
+        });
+    }
+
+    /**
+     * The annotations of the class with those of this use of it.
+     */
+    @Override
+    public AnnotationMetadata getAnnotationMetadata() {
+        AnnotationMetadata annotationMetadata = super.getAnnotationMetadata();
+        if (typeUseMetadata == null) {
+            return annotationMetadata;
+        }
+        if (typeData.annotatedTypeUse() || annotationMetadata.isEmpty()) {
+            return typeUseMetadata.getAnnotationMetadata();
+        }
+        return typeUseMetadata.isEmpty() ? annotationMetadata : new AnnotationMetadataHierarchy(true, annotationMetadata, typeUseMetadata);
+    }
+
+    @Override
+    protected MutableAnnotationMetadataDelegate<?> getAnnotationMetadataToWrite() {
+        return typeUseMetadata == null ? super.getAnnotationMetadataToWrite() : typeUseMetadata;
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     public MutableAnnotationMetadataDelegate<AnnotationMetadata> getTypeAnnotationMetadata() {
+        if (typeUseMetadata != null) {
+            return typeUseMetadata;
+        }
         if (typeData.annotatedTypeUse()) {
             return getElementAnnotationMetadata();
         }
@@ -945,6 +1007,14 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     /**
+     * Whether the members of this type keep annotation changes to themselves; see
+     * {@link #isolateMembers}.
+     */
+    final boolean isIsolated() {
+        return memberMetadataFactory != null;
+    }
+
+    /**
      * A member's view of its metadata as this type hands it out: the shared view, or a copy built
      * by the factory this type was built through; see {@link #isolateMembers}.
      */
@@ -1190,7 +1260,19 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         // caller back the unsubstituted type with no way to tell that nothing happened.
         Map<String, ScalaTypeData> resolved = new LinkedHashMap<>();
         typeArguments.forEach((name, element) -> resolved.put(name, typeDataOf(element)));
-        return copy(typeData.withTypeArguments(resolved), getAnnotationMetadata());
+        ScalaTypeData newTypeData = typeData.withTypeArguments(resolved);
+        ClassElement copied = copy(newTypeData, getAnnotationMetadata());
+        if (copied instanceof ScalaClassElement scalaCopy && ScalaVisitorContext.hasAnnotatedTypeUse(newTypeData)) {
+            // The arguments as given, with what visitors have added to them
+            Map<String, ClassElement> arguments = new LinkedHashMap<>(elementFactory.typeArguments(newTypeData));
+            typeArguments.forEach((name, element) -> {
+                if (element instanceof ScalaClassElement scalaElement && scalaElement.typeUseMetadata != null) {
+                    arguments.put(name, element);
+                }
+            });
+            scalaCopy.typeArgumentElements = arguments;
+        }
+        return copied;
     }
 
     /**
@@ -1222,6 +1304,10 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         copied.executableMethodsOnly = executableMethodsOnly;
         // And a read-only type's copies, such as its parameterised views, stay read-only.
         copied.memberMetadataFactory = memberMetadataFactory;
+        if (typeUseMetadata != null && newTypeData.typeArguments().equals(typeData.typeArguments())) {
+            // The arguments keep what visitors have added to them
+            copied.typeArgumentElements = getTypeArguments();
+        }
         if (memberMetadataFactory != null) {
             copied.readThrough(memberMetadataFactory);
         }
