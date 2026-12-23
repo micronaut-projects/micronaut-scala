@@ -256,15 +256,14 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, builder).propertyComponentView();
             }
         } else if (declared.typeData.annotatedTypeUse()) {
-            // A type variable, bound here. This has every annotation written on the use of the
-            // variable and on the type it is bound to, and visitors can add to the variable.
-            AnnotationMetadata written = typeUseMetadata.getAnnotationMetadata();
-            typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(() -> {
-                // What is there already is kept, and only the written annotations have the values of both
-                MutableAnnotationMetadata merged = MutableAnnotationMetadata.of(written);
-                merged.addAnnotationMetadata(MutableAnnotationMetadata.of(declared.getElementAnnotationMetadata().getAnnotationMetadata()));
-                return merged;
-            }, builder).propertyComponentView();
+            // A type variable, bound here. It has what the variable has at the time, which visitors
+            // can change, and the annotations of the type it is bound to.
+            List<ScalaAnnotationData> ofBinding = typeData.annotations().stream()
+                .filter(annotation -> !declared.typeData.annotations().contains(annotation))
+                .toList();
+            typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
+                () -> visitorContext.withAnnotations(declared.getElementAnnotationMetadata().getAnnotationMetadata(), ofBinding), builder
+            ).propertyComponentView();
         }
         Map<String, ClassElement> declaredArguments = declared.getTypeArguments();
         getTypeArguments().forEach((name, argument) -> {

@@ -15,6 +15,8 @@
  */
 package io.micronaut.scala.processing.visitor;
 
+import io.micronaut.core.annotation.AnnotationMetadata;
+import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.convert.ArgumentConversionContext;
 import io.micronaut.core.convert.value.MutableConvertibleValues;
 import io.micronaut.core.convert.value.MutableConvertibleValuesMap;
@@ -681,6 +683,36 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             type.annotatedTypeUse() ? MutableAnnotationMetadata.of(annotationMetadata(type)) : new MutableAnnotationMetadata(),
             annotationMetadataBuilder
         );
+    }
+
+    /**
+     * A copy of the metadata with more annotations. A repeatable annotation is added to those
+     * which are there, and any other only when the metadata has none of its type.
+     *
+     * @param metadata The metadata
+     * @param annotations The annotations to add
+     * @return The copy
+     */
+    MutableAnnotationMetadata withAnnotations(AnnotationMetadata metadata, List<ScalaAnnotationData> annotations) {
+        MutableAnnotationMetadata result = MutableAnnotationMetadata.of(metadata);
+        for (ScalaAnnotationData annotation : annotations) {
+            ScalaAnnotationTypeData annotationType = annotation.annotationType();
+            boolean repeatable = annotationType != null && annotationType.repeatableContainerName() != null;
+            if (!repeatable && result.hasDeclaredAnnotation(annotation.name())) {
+                continue;
+            }
+            AnnotationMetadata added = annotationMetadataBuilder.buildMetadata(new ScalaTypeData(
+                Object.class.getName(), false, 0, false, Map.of(), null, List.of(), List.of(annotation), true, null));
+            if (repeatable) {
+                added.getDeclaredAnnotationValuesByName(annotation.name()).forEach(value -> annotationMetadataBuilder.annotate(result, value));
+            } else {
+                AnnotationValue<?> value = added.getDeclaredAnnotation(annotation.name());
+                if (value != null) {
+                    annotationMetadataBuilder.annotate(result, value);
+                }
+            }
+        }
+        return result;
     }
 
     static boolean hasAnnotatedTypeUse(ScalaTypeData type) {

@@ -188,6 +188,44 @@ class Holder(
         ]
     }
 
+    void "a bound type variable has the current annotations of the variable and those of its binding"() {
+        given:
+        def result = [:]
+
+        when:
+        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
+            def argument = { ClassElement type -> type.fields.find { it.name == 'values' }.genericType.typeArguments.values()[0] }
+            def names = { ClassElement type ->
+                def metadata = argument(type).typeAnnotationMetadata
+                [
+                    marker: metadata.hasAnnotation('current.Marker'),
+                    own: metadata.hasAnnotation('current.Own'),
+                    sizes: metadata.getAnnotationValuesByName('jakarta.validation.constraints.Size').collect { it.values.toString() } as Set
+                ]
+            }
+            def bound = { ctx.getClassElement('current.Holder').orElseThrow().beanProperties.find { it.name == 'box' }.type }
+            result.before = names(bound())
+            argument(ctx.getClassElement('current.Box').orElseThrow()).removeAnnotation('current.Marker')
+            result.after = names(bound())
+        }) {
+            buildClassElement('current.Holder', '''
+package current
+
+import jakarta.validation.constraints.Size
+
+class Marker extends scala.annotation.StaticAnnotation
+class Own extends scala.annotation.StaticAnnotation
+
+class Box[T](val values: List[T @Marker @Size(min = 2)])
+class Holder(val box: Box[String @Own @Size(max = 5)])
+''')
+        }
+
+        then:
+        result.before == [marker: true, own: true, sizes: ['[min:2]', '[max:5]'] as Set]
+        result.after == [marker: false, own: true, sizes: ['[min:2]', '[max:5]'] as Set]
+    }
+
     void "keeps an annotation of a type argument to the declaration and the owner it was added through"() {
         given:
         Map<String, Boolean> marked = [:]
