@@ -52,6 +52,23 @@ Adding a processor only to Gradle's `annotationProcessor` configuration makes it
 available to `javac`, not to the Scala plugin. Use `compileOnly` for a processor
 needed by Scala sources.
 
+A Gradle compilation classpath leaves out the runtime dependencies of a library, and
+some processors need theirs. With `micronaut-serde-processor`, for example, compilation
+fails with `Error initializing type visitor` and the name of the class that is missing.
+Let the compilation classpath resolve runtime dependencies too:
+
+[source,kotlin]
+.build.gradle.kts
+----
+configurations.named("compileClasspath") {
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class, Usage.JAVA_RUNTIME))
+    }
+}
+----
+
+Do the same for `testCompileClasspath` when a test uses such a processor.
+
 Visitors load their dependencies from the compilation classpath in preference
 to the compiler process's own libraries. They share the JDK, Scala compiler
 classes and classes bundled with the plugin. This keeps libraries used by a
