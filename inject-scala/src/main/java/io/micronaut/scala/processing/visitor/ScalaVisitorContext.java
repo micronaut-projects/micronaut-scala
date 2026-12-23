@@ -29,6 +29,7 @@ import io.micronaut.inject.annotation.MutableAnnotationMetadata;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.ElementQuery;
+import io.micronaut.inject.ast.MemberElement;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadataFactory;
 import io.micronaut.inject.ast.beans.BeanElementBuilder;
 import io.micronaut.inject.processing.ProcessingException;
@@ -77,6 +78,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final MutableConvertibleValues<Object> attributes = new MutableConvertibleValuesMap<>();
     private final File outputDirectory;
     private final DirectoryClassWriterOutputVisitor outputVisitor;
+    /** The native types of the elements each class and service descriptor was generated for. */
+    private final Map<Path, List<Object>> generatedOutputs = new LinkedHashMap<>();
     private final ScalaElementFactory elementFactory = new ScalaElementFactory(this);
     private final ScalaElementAnnotationMetadataFactory annotationMetadataFactory;
     private final ScalaAnnotationMetadataBuilder annotationMetadataBuilder;
@@ -1150,7 +1153,33 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     @Override
     public OutputStream visitClass(String classname, Element... originatingElements) throws IOException {
-        return outputVisitor.visitClass(classname, originatingElements);
+        OutputStream outputStream = outputVisitor.visitClass(classname, originatingElements);
+        recordOutput(classname.replace('.', '/') + ".class", originatingElements);
+        return outputStream;
+    }
+
+    /**
+     * The classes and service descriptors generated so far, with the native types of the elements
+     * they were generated for. Other files a visitor writes are not included: one of them can
+     * describe classes of several sources, also of sources which are not part of this compilation.
+     *
+     * @return The native types by generated file
+     */
+    Map<Path, List<Object>> generatedOutputs() {
+        return Collections.unmodifiableMap(generatedOutputs);
+    }
+
+    private void recordOutput(String path, @Nullable Element... originatingElements) {
+        List<Object> nativeTypes = new ArrayList<>(originatingElements.length);
+        for (Element element : originatingElements) {
+            // A factory method can be inherited from a class in another source. The definition is
+            // generated for the factory, so it belongs to the source of that one.
+            Object nativeType = nativeTypeOf(element instanceof MemberElement member ? member.getOwningType() : element);
+            if (nativeType != null) {
+                nativeTypes.add(nativeType);
+            }
+        }
+        generatedOutputs.put(outputDirectory.toPath().resolve(path), nativeTypes);
     }
 
     @Override
@@ -1161,6 +1190,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     @Override
     public void visitServiceDescriptor(String type, String classname, Element originatingElement) {
         outputVisitor.visitServiceDescriptor(type, classname, originatingElement);
+        recordOutput("META-INF/micronaut/" + type + "/" + classname, originatingElement);
     }
 
     @Override

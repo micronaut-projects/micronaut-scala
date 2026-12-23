@@ -180,11 +180,36 @@ private final class ProcessingState(options: JMap[String, String]):
     if usableOutput then
       try
         engineInstance.processBeanDefinitions()
+        registerOutputs()
       catch
         case exception: ProcessingException =>
           reportProcessingException(exception)
       finally
         finishRun()
+
+  /**
+   * Tells the incremental compiler which source each generated file belongs to, as the compiler
+   * does for the classes it writes, so that Zinc deletes the file when the source is deleted or
+   * compiled again. Without it a deleted bean was still a bean after an incremental build.
+   *
+   * They are registered as local classes, which are products of a source and nothing more. A
+   * non-local class would also have to be a class of the API which Zinc extracts from the source.
+   *
+   * The owner is the first originating element with a source in this run. The others are
+   * types the file also depends on, such as a superclass, and it must outlive a change of those:
+   * nothing would write it again unless its own source is compiled too.
+   */
+  private def registerOutputs()(using ctx: Context): Unit =
+    val callback = ctx.incCallback
+    val run = ctx.run
+    if callback != null && run != null then
+      val sources = run.units.map(_.source).toSet
+      engineInstance.generatedOutputs().asScala.foreach { (file, nativeTypes) =>
+        nativeTypes.asScala.iterator
+          .map(sourcePosition(_).sourcePos.source)
+          .find(sources.contains)
+          .foreach(source => callback.generatedLocalClass(source, file))
+      }
 
   private def engineInstance(using unitContext: Context): ScalaProcessingEngine =
     var current = engine

@@ -57,6 +57,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.net.URLConnection;
+import java.nio.file.Path;
 import java.security.CodeSource;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -636,6 +637,18 @@ public final class ScalaProcessingEngine {
         } catch (IOException e) {
             context.fail("Unexpected error writing bean definition: " + exceptionMessage(e), null);
         }
+    }
+
+    /**
+     * The classes and service descriptors generated so far, each with the native types of the
+     * elements it was generated for, so that the compiler can tell the build tool which source it
+     * belongs to.
+     *
+     * @return The native types by generated file
+     */
+    public Map<Path, List<Object>> generatedOutputs() {
+        ScalaVisitorContext context = visitorContext;
+        return context == null ? Map.of() : context.generatedOutputs();
     }
 
     private void writeBeanDefinition(OutputObjectDef outputObjectDef, ScalaVisitorContext context) throws IOException {

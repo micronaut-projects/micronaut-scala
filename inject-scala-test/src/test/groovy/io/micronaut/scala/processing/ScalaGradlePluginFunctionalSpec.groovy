@@ -245,36 +245,149 @@ class Demo {
         markers.exists() ? markers.list().sort() : []
     }
 
-    void 'a bean whose source is deleted leaves its definition behind'() {
-        given: 'two beans, compiled together'
-        writeProject([pluginJar()])
-        sourceDir().resolve('Second.scala').toFile().text = '''
+    private void writeSource(String name, String body) {
+        sourceDir().resolve(name + '.scala').toFile().text = """
 package demo
 
+import io.micronaut.context.annotation.Bean
+import io.micronaut.context.annotation.Factory
+import io.micronaut.context.annotation.Requires
+import io.micronaut.core.annotation.Introspected
 import jakarta.inject.Singleton
 
-@Singleton
-class Second {
-  def hi(): String = "second"
-}
-'''
+$body
+"""
+    }
+
+    /** Zinc compiles everything again once half of the sources have to be, so there must be more than those. */
+    private void writeUnrelatedSources() {
+        (1..6).each { writeSource("Unrelated$it", "class Unrelated$it") }
+    }
+
+    private long definitionTime(String bean) {
+        projectDir.resolve("build/classes/scala/main/demo/\$${bean}\$Definition.class").toFile().lastModified()
+    }
+
+    void 'the definition of a bean goes with its source'() {
+        given: 'two beans, compiled together'
+        writeProject([pluginJar()])
+        writeUnrelatedSources()
+        writeSource('Second', '@Singleton\nclass Second')
         rerun()
 
         expect:
         generatedDefinitions() == ['$Demo$Definition.class', '$Second$Definition.class']
-        beanMarkers().size() == 2
+        beanMarkers() == ['demo.$Demo$Definition', 'demo.$Second$Definition']
 
         when: 'one source is deleted and the project is rebuilt'
+        long untouched = definitionTime('Demo')
         sourceDir().resolve('Second.scala').toFile().delete()
         rerun()
 
-        then: 'the definition and its marker are still there'
-        // Bean definitions are written straight into the class output directory, so the
-        // build tool never records them as products of the source that produced them and
-        // cannot clean them when it goes. The stale definition is loadable, and its
-        // marker still advertises it, so the deleted bean is still a bean.
-        generatedDefinitions().contains('$Second$Definition.class')
-        beanMarkers().any { it.contains('Second') }
+        then: 'its definition and marker are gone, and the other bean was not even compiled again'
+        generatedDefinitions() == ['$Demo$Definition.class']
+        beanMarkers() == ['demo.$Demo$Definition']
+        definitionTime('Demo') == untouched
+    }
+
+    void 'what is no longer generated for a source which is still there is deleted'() {
+        given:
+        writeProject([pluginJar()])
+        writeSource('Second', '@Singleton\nclass Second')
+        writeSource('Third', '@Introspected\nclass Third(val name: String)')
+        rerun()
+        def classes = projectDir.resolve('build/classes/scala/main').toFile()
+        def generatedFor = { String type ->
+            def found = []
+            classes.eachFileRecurse { if (it.file && it.name.contains('$' + type + '$')) found << it.name }
+            found
+        }
+
+        expect:
+        !generatedFor('Second').empty
+        !generatedFor('Third').empty
+
+        when: 'the annotations are removed'
+        writeSource('Second', 'class Second')
+        writeSource('Third', 'class Third(val name: String)')
+        rerun()
+
+        then:
+        generatedFor('Second').empty
+        generatedFor('Third').empty
+        new File(classes, 'demo/Second.class').exists()
+        new File(classes, 'demo/Third.class').exists()
+        generatedDefinitions() == ['$Demo$Definition.class']
+    }
+
+    void 'a definition outlives a change of another source it depends on'() {
+        given: 'a bean with a superclass and a condition from other sources'
+        writeProject([pluginJar()])
+        writeUnrelatedSources()
+        writeSource('Base', 'abstract class Base:\n  def value: Int = 1')
+        writeSource('Condition', 'class Condition:\n  def value: Int = 1')
+        writeSource('Second', '@Singleton\n@Requires(classes = Array(classOf[Condition]))\nclass Second extends Base')
+        rerun()
+
+        when: 'only the bodies of the others change, so the source of the bean is not compiled again'
+        long untouched = definitionTime('Second')
+        writeSource('Base', 'abstract class Base:\n  def value: Int = 2')
+        writeSource('Condition', 'class Condition:\n  def value: Int = 2')
+        rerun()
+
+        then:
+        generatedDefinitions() == ['$Demo$Definition.class', '$Second$Definition.class']
+        beanMarkers() == ['demo.$Demo$Definition', 'demo.$Second$Definition']
+        definitionTime('Second') == untouched
+
+        when: 'the source of the bean changes'
+        writeSource('Second', '@Singleton\nclass Second extends Base:\n  def other: Int = 3')
+        rerun()
+
+        then: 'it is written again'
+        generatedDefinitions() == ['$Demo$Definition.class', '$Second$Definition.class']
+        beanMarkers() == ['demo.$Demo$Definition', 'demo.$Second$Definition']
+    }
+
+    void 'the definition of an inherited factory method belongs to the source of the factory'() {
+        given: 'a factory whose methods are declared in another source'
+        writeProject([pluginJar()])
+        writeUnrelatedSources()
+        def base = { int value ->
+            writeSource('Base', """class Product(val value: Int)
+
+abstract class Base:
+  @Bean
+  def product(): Product = Product(value)
+  def value: Int = $value""")
+        }
+        base(1)
+        writeSource('Products', '@Factory\nclass Products extends Base')
+        rerun()
+        def definitions = generatedDefinitions()
+        def markers = beanMarkers()
+
+        expect: 'one for the factory, one for its product and one for the other bean'
+        definitions.size() == 3
+        markers.size() == 3
+
+        when: 'only the body of the method changes, so the source of the factory is not compiled again'
+        long untouched = definitionTime('Products')
+        base(2)
+        rerun()
+
+        then:
+        generatedDefinitions() == definitions
+        beanMarkers() == markers
+        definitionTime('Products') == untouched
+
+        when: 'the factory is deleted'
+        sourceDir().resolve('Products.scala').toFile().delete()
+        rerun()
+
+        then:
+        generatedDefinitions() == ['$Demo$Definition.class']
+        beanMarkers() == ['demo.$Demo$Definition']
     }
 
     void 'each bean gets its own marker file rather than a shared service file'() {
