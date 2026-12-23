@@ -256,22 +256,32 @@ public final class ClassFileParameterAnnotations {
             .map(MethodParametersAttribute::parameters)
             .filter(parameters -> parameters.size() == parameterTypes.size())
             .orElse(List.of());
-        // A method can have several of these tables
-        List<LocalVariableInfo> variables = method.findAttribute(Attributes.code())
-            .map(code -> code.findAttributes(Attributes.localVariableTable()).stream()
-                .flatMap(table -> table.localVariables().stream())
-                .toList())
-            .orElse(List.of());
+        List<LocalVariableInfo> variables = null;
         List<@Nullable String> names = new ArrayList<>(count);
         int slot = method.flags().has(AccessFlag.STATIC) ? 0 : 1;
         for (int i = 0; i < parameterTypes.size(); i++) {
             if (i >= skip) {
                 String name = declared.isEmpty() ? null : declared.get(i).name().map(Utf8Entry::stringValue).orElse(null);
-                names.add(name != null ? name : variableName(variables, slot));
+                if (name == null) {
+                    if (variables == null) {
+                        variables = localVariables(method);
+                    }
+                    name = variableName(variables, slot);
+                }
+                names.add(name);
             }
             slot += TypeKind.from(parameterTypes.get(i)).slotSize();
         }
         return names.stream().allMatch(Objects::isNull) ? List.of() : Collections.unmodifiableList(names);
+    }
+
+    private static List<LocalVariableInfo> localVariables(MethodModel method) {
+        // A method can have several of these tables
+        return method.findAttribute(Attributes.code())
+            .map(code -> code.findAttributes(Attributes.localVariableTable()).stream()
+                .flatMap(table -> table.localVariables().stream())
+                .toList())
+            .orElse(List.of());
     }
 
     private static @Nullable String variableName(List<LocalVariableInfo> variables, int slot) {
