@@ -2447,6 +2447,28 @@ available to <code>javac</code>, not to the Scala plugin. Use <code>compileOnly<
 needed by Scala sources.</p>
 </div>
 <div class="paragraph">
+<p>A Gradle compilation classpath leaves out the runtime dependencies of a library, and
+some processors need theirs. With <code>micronaut-serde-processor</code>, for example, compilation
+fails with <code>Error initializing type visitor</code> and the name of the class that is missing.
+Request the runtime variant of such a processor:</p>
+</div>
+<div class="listingblock">
+<div class="title">build.gradle.kts</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">dependencies {
+    compileOnly("io.micronaut.serde:micronaut-serde-processor") {
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class, Usage.JAVA_RUNTIME))
+        }
+    }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>This applies to the processor alone. Your other dependencies keep the variants they are
+compiled against.</p>
+</div>
+<div class="paragraph">
 <p>Visitors load their dependencies from the compilation classpath in preference
 to the compiler process&#8217;s own libraries. They share the JDK, Scala compiler
 classes and classes bundled with the plugin. This keeps libraries used by a
