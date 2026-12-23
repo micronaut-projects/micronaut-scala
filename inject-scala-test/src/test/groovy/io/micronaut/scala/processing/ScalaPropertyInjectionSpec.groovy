@@ -34,7 +34,6 @@ import io.micronaut.context.annotation.{Executable, Property, Value}
 import jakarta.inject.{Inject, Singleton}
 import scala.annotation.meta.field
 
-
 $annotation
 class Holder(@Property(name = "foo.bar") var parameter: String):
   @Property(name = "foo.bar") var plain: String = null
@@ -69,6 +68,29 @@ class Holder(@Property(name = "foo.bar") var parameter: String):
         annotation               | executable
         '@Singleton'             | false
         '@Singleton @Executable' | true
+    }
+
+    void "a property injected through its field leaves the field out, also with other annotation metadata"() {
+        given:
+        def element = buildClassElement('propertyinjection.Holder', '''
+package propertyinjection
+
+import io.micronaut.context.annotation.Property
+import jakarta.inject.Singleton
+
+@Singleton
+class Holder:
+  @Property(name = "foo.bar") var plain: String = null
+  var other: String = null
+''')
+
+        when:
+        def properties = element.syntheticBeanProperties.collectEntries { [it.name, it] }
+        def copies = properties.collectEntries { name, property -> [name, property.withAnnotationMetadata(property.annotationMetadata)] }
+
+        then:
+        [properties, copies].every { it.plain.field.empty && it.other.field.present }
+        [properties, copies].every { it.plain.readMethod.present && it.plain.writeMethod.present }
     }
 
     void "injects a var of an advised class"() {

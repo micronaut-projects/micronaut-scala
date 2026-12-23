@@ -383,7 +383,9 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
     @Override
     public PropertyElement withAnnotationMetadata(AnnotationMetadata annotationMetadata) {
         if (propertyData != null) {
-            return new ScalaPropertyElement(declaringType, owningType, propertyData, visitorContext, annotationMetadata);
+            ScalaPropertyElement property = new ScalaPropertyElement(declaringType, owningType, propertyData, visitorContext, annotationMetadata);
+            property.fieldLeftOut = fieldLeftOut;
+            return property;
         }
         return new ScalaPropertyElement(
             declaringType,
