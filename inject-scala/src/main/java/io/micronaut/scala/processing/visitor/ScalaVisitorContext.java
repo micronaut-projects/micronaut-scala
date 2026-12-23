@@ -65,6 +65,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -280,7 +281,23 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         if (classData == null) {
             return Optional.empty();
         }
-        return Optional.of(sourceElements.computeIfAbsent(name, ignored -> elementFactory.newClassElementForData(classData)));
+        return Optional.of(cachedElement(sourceElements, name, () -> elementFactory.newClassElementForData(classData)));
+    }
+
+    /**
+     * The cached element for a name, created if there is none. Creating one builds its annotation
+     * metadata, and an annotation mapper can look up another class while that happens: the one for
+     * {@code @JsonDeserialize} reads the builder class. {@code computeIfAbsent} does not allow the
+     * map to change meanwhile.
+     */
+    private static <T> T cachedElement(Map<String, T> elements, String name, Supplier<T> factory) {
+        T element = elements.get(name);
+        if (element == null) {
+            T created = factory.get();
+            T existing = elements.putIfAbsent(name, created);
+            element = existing == null ? created : existing;
+        }
+        return element;
     }
 
     /**
@@ -881,7 +898,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * @return The element, or empty when the compiler does not know the name as a Scala class
      */
     Optional<ScalaClassElement> classpathClassElement(String name) {
-        return classpathElements.computeIfAbsent(name, ignored -> {
+        return cachedElement(classpathElements, name, () -> {
             ScalaClassData classData = classpathClassResolver.apply(name);
             return classData == null
                 ? Optional.empty()
