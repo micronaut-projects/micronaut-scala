@@ -25,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 import java.lang.annotation.Annotation;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /**
@@ -88,12 +89,23 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
      */
     static final class Scope {
 
-        private final MutableAnnotationMetadata shared;
+        private final Supplier<MutableAnnotationMetadata> shared;
         private final ScalaAnnotationMetadataBuilder annotationMetadataBuilder;
         @Nullable
         private MutableAnnotationMetadata owned;
 
         Scope(MutableAnnotationMetadata shared, ScalaAnnotationMetadataBuilder annotationMetadataBuilder) {
+            this(() -> shared, annotationMetadataBuilder);
+        }
+
+        /**
+         * A scope whose shared metadata is made up of others', and read again each time as they
+         * can change. Only its {@link #propertyComponentView()} can be written through.
+         *
+         * @param shared Supplies the shared metadata
+         * @param annotationMetadataBuilder The annotation metadata builder
+         */
+        Scope(Supplier<MutableAnnotationMetadata> shared, ScalaAnnotationMetadataBuilder annotationMetadataBuilder) {
             this.shared = shared;
             this.annotationMetadataBuilder = annotationMetadataBuilder;
         }
@@ -118,12 +130,12 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
         }
 
         private AnnotationMetadata current() {
-            return owned != null ? owned : shared;
+            return owned != null ? owned : shared.get();
         }
 
         private AnnotationMetadata mutate(boolean ownerMutation, UnaryOperator<AnnotationMetadata> mutation) {
             if (ownerMutation && owned == null) {
-                owned = MutableAnnotationMetadata.of(shared);
+                owned = MutableAnnotationMetadata.of(shared.get());
             }
             annotationMetadataBuilder.recordMutation();
             return mutation.apply(current());

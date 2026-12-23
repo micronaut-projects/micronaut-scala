@@ -47,6 +47,11 @@ trait Tagged[T]:
 
 abstract class Named[T](val names: List[String @NotBlank], val owner: T, val owners: List[T @NotNull])
 
+abstract class Codes[T](val codes: List[T @Size(min = 2)])
+
+@Introspected
+class ShortCodes extends Codes[String @Size(max = 5)](List("a", "abc", "abcdef"))
+
 @Introspected
 class Body extends Named[String](List(""), "o", List("o", null)), Tagged[String]:
   val tags: List[String @NotBlank] = List("")

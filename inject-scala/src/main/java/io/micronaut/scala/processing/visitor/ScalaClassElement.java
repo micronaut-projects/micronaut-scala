@@ -250,19 +250,21 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (typeUseMetadata == null) {
             return;
         }
-        // A type variable has its annotations as an element, and is a use of a type once bound
-        ElementAnnotationMetadata declaredUse = declared.typeUseMetadata == null && declared.typeData.annotatedTypeUse()
-            ? declared.getElementAnnotationMetadata() : declared.typeUseMetadata;
-        if (declaredUse != null && declaredUse.getAnnotationMetadata() instanceof MutableAnnotationMetadata shared) {
-            // The type that a variable is bound to can have annotations of its own
-            boolean addsAnnotations = !shared.getAnnotationNames().containsAll(typeUseMetadata.getAnnotationMetadata().getAnnotationNames());
-            MutableAnnotationMetadata start = shared;
-            if (addsAnnotations) {
-                start = MutableAnnotationMetadata.of(shared);
-                start.addAnnotationMetadata(MutableAnnotationMetadata.of(typeUseMetadata.getAnnotationMetadata()));
+        ScalaAnnotationMetadataBuilder builder = visitorContext.getScalaAnnotationMetadataBuilder();
+        if (declared.typeUseMetadata != null) {
+            if (declared.typeUseMetadata.getAnnotationMetadata() instanceof MutableAnnotationMetadata shared) {
+                typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, builder).propertyComponentView();
             }
-            typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(start, visitorContext.getScalaAnnotationMetadataBuilder())
-                .propertyComponentView();
+        } else if (declared.typeData.annotatedTypeUse()) {
+            // A type variable, bound here. This has every annotation written on the use of the
+            // variable and on the type it is bound to, and visitors can add to the variable.
+            AnnotationMetadata written = typeUseMetadata.getAnnotationMetadata();
+            typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(() -> {
+                // What is there already is kept, and only the written annotations have the values of both
+                MutableAnnotationMetadata merged = MutableAnnotationMetadata.of(written);
+                merged.addAnnotationMetadata(MutableAnnotationMetadata.of(declared.getElementAnnotationMetadata().getAnnotationMetadata()));
+                return merged;
+            }, builder).propertyComponentView();
         }
         Map<String, ClassElement> declaredArguments = declared.getTypeArguments();
         getTypeArguments().forEach((name, argument) -> {

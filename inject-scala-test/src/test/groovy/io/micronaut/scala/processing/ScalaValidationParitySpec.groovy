@@ -148,6 +148,10 @@ class Box(val names: List[String @NotBlank], val nested: Map[String, List[String
             result.int = field(property('ints'), 'entries').typeArguments.values()[1].name
             result.long = field(property('longs'), 'entries').typeArguments.values()[1].name
 
+            def lower = { field(property(it), 'entries').typeArguments.values()[1].typeArguments.values()[0].lowerBounds*.name }
+            result.lowerInteger = lower('lowerInteger')
+            result.lowerString = lower('lowerString')
+
             def nested = field(property('ints'), 'nested')
             def inner = nested.typeArguments.values()[1]
             inner.annotate('bound.Marker')
@@ -167,13 +171,19 @@ package bound
 import jakarta.validation.constraints.{NotBlank, NotNull}
 
 class Box[T](val entries: Map[String @NotBlank, T], val nested: Map[String, List[String @NotBlank]], val values: List[T @NotNull])
-class Holder(val ints: Box[Integer], val longs: Box[java.lang.Long])
+class Holder(
+  val ints: Box[Integer],
+  val longs: Box[java.lang.Long],
+  val lowerInteger: Box[List[? >: Integer]],
+  val lowerString: Box[List[? >: String]]
+)
 ''')
         }
 
         then:
         result == [
             int: 'java.lang.Integer', long: 'java.lang.Long',
+            lowerInteger: ['java.lang.Integer'], lowerString: ['java.lang.String'],
             copy: true, nestedCopy: true, preset: true, original: false, bound: true
         ]
     }

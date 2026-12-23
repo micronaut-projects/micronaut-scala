@@ -72,6 +72,11 @@ class ScalaContainerElementValidationSpec extends Specification {
         ] as Set
     }
 
+    void "the constraints of a type variable and of the type it is bound to both apply"() {
+        expect:
+        violations(new ShortCodes()) == ['codes[0]<list element>', 'codes[2]<list element>'] as Set
+    }
+
     void "constraints apply to the elements of method parameters"() {
         given:
         def service = context.getBean(PlaylistService)

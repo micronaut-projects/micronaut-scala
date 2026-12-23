@@ -631,7 +631,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     }
 
     /**
-     * What tells one use of a type from another: the type, its annotations and its arguments.
+     * What tells one use of a type from another: the type, its annotations, its arguments and the
+     * bounds of a wildcard.
      */
     private static List<Object> typeUseKey(ScalaTypeData type) {
         List<Object> key = new ArrayList<>();
@@ -639,7 +640,12 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         key.add(type.arrayDimensions());
         key.add(type.genericPlaceholder() ? String.valueOf(type.variableName()) : "");
         key.add(type.annotations());
-        type.typeArguments().values().forEach(argument -> key.add(typeUseKey(argument)));
+        key.add(type.typeArguments().values().stream().map(ScalaVisitorContext::typeUseKey).toList());
+        if (type.wildcard()) {
+            // Named for its upper bound, which is `Object` for every `? >: Book`
+            key.add(type.upperBounds().stream().map(ScalaVisitorContext::typeUseKey).toList());
+            key.add(type.lowerBounds().stream().map(ScalaVisitorContext::typeUseKey).toList());
+        }
         return key;
     }
 

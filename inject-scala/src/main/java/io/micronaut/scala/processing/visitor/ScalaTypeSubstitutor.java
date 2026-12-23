@@ -354,17 +354,20 @@ final class ScalaTypeSubstitutor {
     /**
      * A type variable's replacement with what is written on the use of the variable: its array
      * dimensions, and its annotations. {@code List[T @NotNull]} is a
-     * {@code List[String @NotNull]} once {@code T} is {@code String}.
+     * {@code List[String @NotNull]} once {@code T} is {@code String}. When both have the same
+     * annotation, a repeatable one is there twice, and of another that of the use counts.
      */
     private static ScalaTypeData asUsed(ScalaTypeData replacement, ScalaTypeData use) {
         ScalaTypeData type = withAddedArrayDimensions(replacement, use.arrayDimensions());
         if (!use.annotatedTypeUse() || use.annotations().isEmpty()) {
             return type;
         }
-        List<ScalaAnnotationData> annotations = new ArrayList<>(use.annotations());
+        List<ScalaAnnotationData> annotations = new ArrayList<>();
         type.annotations().stream()
-            .filter(annotation -> use.annotations().stream().noneMatch(written -> written.name().equals(annotation.name())))
+            .filter(annotation -> isRepeatable(annotation)
+                || use.annotations().stream().noneMatch(written -> written.name().equals(annotation.name())))
             .forEach(annotations::add);
+        annotations.addAll(use.annotations());
         return new ScalaTypeData(
             type.name(),
             type.primitive(),
@@ -383,6 +386,11 @@ final class ScalaTypeSubstitutor {
             type.upperBounds(),
             type.lowerBounds()
         );
+    }
+
+    private static boolean isRepeatable(ScalaAnnotationData annotation) {
+        ScalaAnnotationTypeData annotationType = annotation.annotationType();
+        return annotationType != null && annotationType.repeatableContainerName() != null;
     }
 
     /**
