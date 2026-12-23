@@ -68,7 +68,7 @@ class ScalaGradlePluginFunctionalSpec extends Specification {
         paths.collect { "'" + it.replace('\\', '\\\\') + "'" }.join(', ')
     }
 
-    private void writeProject(Collection<String> pluginFiles) {
+    private void writeProject(Collection<String> pluginFiles, Collection<String> visitorFiles = []) {
         projectDir.resolve('settings.gradle').toFile().text = "rootProject.name = 'consumer'\n"
         projectDir.resolve('build.gradle').toFile().text = """
 plugins {
@@ -89,7 +89,7 @@ java {
 
 
 dependencies {
-    implementation files(${fileList(compileJars())})
+    implementation files(${fileList(compileJars() + visitorFiles)})
     scalaCompilerPlugins files(${fileList(pluginFiles)})
 }
 
@@ -264,8 +264,69 @@ $body
         (1..6).each { writeSource("Unrelated$it", "class Unrelated$it") }
     }
 
+    private File definition(String bean) {
+        projectDir.resolve("build/classes/scala/main/demo/\$${bean}\$Definition.class").toFile()
+    }
+
     private long definitionTime(String bean) {
-        projectDir.resolve("build/classes/scala/main/demo/\$${bean}\$Definition.class").toFile().lastModified()
+        definition(bean).lastModified()
+    }
+
+    /** The class file as text, in which the names it has as constants can be found. */
+    private String definitionText(String bean) {
+        definition(bean).getText('ISO-8859-1')
+    }
+
+    /** A jar with a visitor which generates a class for several sources. */
+    private String registryVisitorJar() {
+        def type = RegistryGeneratingVisitor
+        def target = projectDir.resolve('visitor.jar').toFile()
+        String path = type.name.replace('.', '/') + '.class'
+        target.withOutputStream { out ->
+            def jar = new java.util.jar.JarOutputStream(out)
+            jar.putNextEntry(new java.util.zip.ZipEntry(path))
+            type.classLoader.getResourceAsStream(path).withStream { input -> jar << input }
+            jar.closeEntry()
+            jar.putNextEntry(new java.util.zip.ZipEntry('META-INF/services/io.micronaut.inject.visitor.TypeElementVisitor'))
+            jar << type.name.bytes
+            jar.closeEntry()
+            jar.finish()
+        }
+        target.absolutePath
+    }
+
+    void 'a class generated for several sources outlives each of them'() {
+        given:
+        writeProject([pluginJar()], [registryVisitorJar()])
+        writeUnrelatedSources()
+        writeSource('ContributorA', 'class ContributorA')
+        writeSource('ContributorB', 'class ContributorB')
+        rerun()
+        def classes = projectDir.resolve('build/classes/scala/main').toFile()
+        def exists = { String name -> new File(classes, "demo/${name}.class").exists() }
+        def marked = { String name -> new File(classes, "META-INF/micronaut/demo.Service/demo.$name").exists() }
+
+        expect:
+        ['Registry', 'OwnContributorA', 'OwnContributorB'].every { exists(it) && marked(it) }
+        exists('ListedContributorA')
+
+        when: 'the source which is named first is deleted'
+        sourceDir().resolve('ContributorA.scala').toFile().delete()
+        rerun()
+
+        then: 'the registry is still there for the other one, with its marker'
+        exists('Registry')
+        marked('Registry')
+
+        and: 'what was generated for the deleted source alone is gone'
+        !exists('OwnContributorA')
+        !marked('OwnContributorA')
+        exists('OwnContributorB')
+        marked('OwnContributorB')
+
+        and: 'a class which a shared service file still lists is kept'
+        new File(classes, 'META-INF/services/demo.Service').text.contains('demo.ListedContributorA')
+        exists('ListedContributorA')
     }
 
     void 'the definition of a bean goes with its source'() {
@@ -293,6 +354,7 @@ $body
     void 'what is no longer generated for a source which is still there is deleted'() {
         given:
         writeProject([pluginJar()])
+        writeUnrelatedSources()
         writeSource('Second', '@Singleton\nclass Second')
         writeSource('Third', '@Introspected\nclass Third(val name: String)')
         rerun()
@@ -308,6 +370,7 @@ $body
         !generatedFor('Third').empty
 
         when: 'the annotations are removed'
+        long untouched = definitionTime('Demo')
         writeSource('Second', 'class Second')
         writeSource('Third', 'class Third(val name: String)')
         rerun()
@@ -318,6 +381,9 @@ $body
         new File(classes, 'demo/Second.class').exists()
         new File(classes, 'demo/Third.class').exists()
         generatedDefinitions() == ['$Demo$Definition.class']
+
+        and: 'the other bean was not compiled again'
+        definitionTime('Demo') == untouched
     }
 
     void 'a definition outlives a change of another source it depends on'() {
@@ -340,13 +406,15 @@ $body
         beanMarkers() == ['demo.$Demo$Definition', 'demo.$Second$Definition']
         definitionTime('Second') == untouched
 
-        when: 'the source of the bean changes'
+        when: 'the source of the bean changes, which no longer has the condition'
+        assert definitionText('Second').contains('demo.Condition')
         writeSource('Second', '@Singleton\nclass Second extends Base:\n  def other: Int = 3')
         rerun()
 
         then: 'it is written again'
         generatedDefinitions() == ['$Demo$Definition.class', '$Second$Definition.class']
         beanMarkers() == ['demo.$Demo$Definition', 'demo.$Second$Definition']
+        !definitionText('Second').contains('demo.Condition')
     }
 
     void 'the definition of an inherited factory method belongs to the source of the factory'() {

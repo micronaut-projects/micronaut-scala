@@ -195,20 +195,20 @@ private final class ProcessingState(options: JMap[String, String]):
    * They are registered as local classes, which are products of a source and nothing more. A
    * non-local class would also have to be a class of the API which Zinc extracts from the source.
    *
-   * The owner is the first originating element with a source in this run. The others are
-   * types the file also depends on, such as a superclass, and it must outlive a change of those:
-   * nothing would write it again unless its own source is compiled too.
+   * A class is only registered if everything it was generated for is in one source of this run.
+   * A visitor can generate one class for several sources, a registry for example. Zinc would
+   * delete it with the first of them, and nothing would write it again for the others.
    */
   private def registerOutputs()(using ctx: Context): Unit =
     val callback = ctx.incCallback
     val run = ctx.run
     if callback != null && run != null then
       val sources = run.units.map(_.source).toSet
-      engineInstance.generatedOutputs().asScala.foreach { (file, nativeTypes) =>
-        nativeTypes.asScala.iterator
-          .map(sourcePosition(_).sourcePos.source)
-          .find(sources.contains)
-          .foreach(source => callback.generatedLocalClass(source, file))
+      engineInstance.generatedClasses().asScala.foreach { generated =>
+        generated.origins.asScala.map(sourcePosition(_).sourcePos.source).distinct.toList match
+          case List(source) if sources.contains(source) =>
+            generated.files.asScala.foreach(callback.generatedLocalClass(source, _))
+          case _ =>
       }
 
   private def engineInstance(using unitContext: Context): ScalaProcessingEngine =

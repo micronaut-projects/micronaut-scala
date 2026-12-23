@@ -3,13 +3,16 @@ affect compile-time visitors.
 
 == Incremental compilation
 
-Generated classes, such as `$Foo$Definition.class`, and their registration
-markers under `META-INF/micronaut/` belong to the source they were generated for.
-Build tools that use Zinc, such as Gradle and sbt, delete them when that source is
-deleted, or when it is compiled again and no longer needs them.
+Bean definitions such as `$Foo$Definition.class`, introspections, and their
+registration markers under `META-INF/micronaut/` belong to the source they were
+generated for. Build tools that use Zinc, such as Gradle and sbt, delete them when
+that source is deleted, or when it is compiled again and no longer needs them. The
+same applies to a class that a visitor generates for elements of a single source.
 
-Two kinds of files can still be left behind by an incremental build:
+Some files can still be left behind by an incremental build:
 
+* Classes that a visitor generates for several sources, or without saying which
+  element they are for.
 * Other files that a visitor writes, such as an OpenAPI document. One such file can
   describe classes from many sources, so it is not tracked. It can also be
   incomplete if only some of those sources were compiled again.

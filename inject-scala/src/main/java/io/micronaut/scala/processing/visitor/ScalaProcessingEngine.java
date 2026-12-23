@@ -57,7 +57,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.net.URLConnection;
-import java.nio.file.Path;
 import java.security.CodeSource;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -640,15 +639,14 @@ public final class ScalaProcessingEngine {
     }
 
     /**
-     * The classes and service descriptors generated so far, each with the native types of the
-     * elements it was generated for, so that the compiler can tell the build tool which source it
-     * belongs to.
+     * The classes generated so far, each with what it was generated for, so that the compiler can
+     * tell the build tool which source they belong to.
      *
-     * @return The native types by generated file
+     * @return The generated classes
      */
-    public Map<Path, List<Object>> generatedOutputs() {
+    public Collection<ScalaGeneratedClass> generatedClasses() {
         ScalaVisitorContext context = visitorContext;
-        return context == null ? Map.of() : context.generatedOutputs();
+        return context == null ? List.of() : context.generatedClasses();
     }
 
     private void writeBeanDefinition(OutputObjectDef outputObjectDef, ScalaVisitorContext context) throws IOException {
@@ -663,6 +661,11 @@ public final class ScalaProcessingEngine {
         }
         try (var outputStream = context.visitClass(objectDef.getName(), originating)) {
             outputStream.write(ByteCodeWriterUtils.writeByteCode(objectDef, context));
+        }
+        if (originating.length > 0) {
+            // The bean or its factory. The others are types it depends on, such as a superclass, and
+            // it has to outlive a change of those: only its own source has it written again.
+            context.setOwner(objectDef.getName(), originating[0]);
         }
     }
 

@@ -78,8 +78,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final MutableConvertibleValues<Object> attributes = new MutableConvertibleValuesMap<>();
     private final File outputDirectory;
     private final DirectoryClassWriterOutputVisitor outputVisitor;
-    /** The native types of the elements each class and service descriptor was generated for. */
-    private final Map<Path, List<Object>> generatedOutputs = new LinkedHashMap<>();
+    /** What was generated so far, by class name. */
+    private final Map<String, ScalaGeneratedClass> generatedClasses = new LinkedHashMap<>();
     private final ScalaElementFactory elementFactory = new ScalaElementFactory(this);
     private final ScalaElementAnnotationMetadataFactory annotationMetadataFactory;
     private final ScalaAnnotationMetadataBuilder annotationMetadataBuilder;
@@ -1154,43 +1154,57 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     @Override
     public OutputStream visitClass(String classname, Element... originatingElements) throws IOException {
         OutputStream outputStream = outputVisitor.visitClass(classname, originatingElements);
-        recordOutput(classname.replace('.', '/') + ".class", originatingElements);
+        ScalaGeneratedClass generatedClass = generatedClass(classname);
+        generatedClass.addFile(outputDirectory.toPath().resolve(classname.replace('.', '/') + ".class"));
+        for (Element element : originatingElements) {
+            generatedClass.addOrigin(originOf(element));
+        }
         return outputStream;
     }
 
     /**
-     * The classes and service descriptors generated so far, with the native types of the elements
-     * they were generated for. Other files a visitor writes are not included: one of them can
+     * The classes generated so far. Other files a visitor writes are not included: one of them can
      * describe classes of several sources, also of sources which are not part of this compilation.
      *
-     * @return The native types by generated file
+     * @return The generated classes
      */
-    Map<Path, List<Object>> generatedOutputs() {
-        return Collections.unmodifiableMap(generatedOutputs);
+    Collection<ScalaGeneratedClass> generatedClasses() {
+        return Collections.unmodifiableCollection(generatedClasses.values());
     }
 
-    private void recordOutput(String path, @Nullable Element... originatingElements) {
-        List<Object> nativeTypes = new ArrayList<>(originatingElements.length);
-        for (Element element : originatingElements) {
-            // A factory method can be inherited from a class in another source. The definition is
-            // generated for the factory, so it belongs to the source of that one.
-            Object nativeType = nativeTypeOf(element instanceof MemberElement member ? member.getOwningType() : element);
-            if (nativeType != null) {
-                nativeTypes.add(nativeType);
-            }
-        }
-        generatedOutputs.put(outputDirectory.toPath().resolve(path), nativeTypes);
+    /**
+     * Declares which of its originating elements a generated class belongs to.
+     *
+     * @param classname The name of the generated class
+     * @param owner     The element it belongs to
+     */
+    void setOwner(String classname, Element owner) {
+        generatedClass(classname).setOwner(originOf(owner));
+    }
+
+    private ScalaGeneratedClass generatedClass(String classname) {
+        return generatedClasses.computeIfAbsent(classname, name -> new ScalaGeneratedClass());
+    }
+
+    private static @Nullable Object originOf(@Nullable Element element) {
+        // A factory method can be inherited from a class in another source. The definition is
+        // generated for the factory, so it belongs to the source of that one.
+        return nativeTypeOf(element instanceof MemberElement member ? member.getOwningType() : element);
     }
 
     @Override
     public void visitServiceDescriptor(String type, String classname) {
         outputVisitor.visitServiceDescriptor(type, classname);
+        // Core adds the name to the file of all services of the type, which outlives the class
+        generatedClass(classname).addOrigin(null);
     }
 
     @Override
     public void visitServiceDescriptor(String type, String classname, Element originatingElement) {
         outputVisitor.visitServiceDescriptor(type, classname, originatingElement);
-        recordOutput("META-INF/micronaut/" + type + "/" + classname, originatingElement);
+        ScalaGeneratedClass generatedClass = generatedClass(classname);
+        generatedClass.addFile(outputDirectory.toPath().resolve("META-INF/micronaut/" + type + "/" + classname));
+        generatedClass.addOrigin(originOf(originatingElement));
     }
 
     @Override
