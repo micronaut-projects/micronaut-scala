@@ -21,11 +21,11 @@ import jakarta.validation.constraints.{Min, NotBlank, NotNull, Size}
 
 // tag::elements[]
 @Introspected
-case class Playlist(
-  owner: Option[String @Size(min = 1)],
-  tracks: List[Track @Valid],
-  tags: Set[String @NotBlank],
-  ratings: Map[String @NotBlank, Integer @Min(value = 1)]
+class Playlist(
+  val owner: Option[String @Size(min = 1)],
+  val tracks: List[Track @Valid],
+  val tags: Set[String @NotBlank],
+  val ratings: Map[String @NotBlank, Integer @Min(value = 1)]
 )
 
 @Introspected
@@ -33,12 +33,12 @@ case class Track(@NotBlank title: String)
 // end::elements[]
 
 @Introspected
-case class Containers(
-  required: Option[String @NotNull] = Some("a"),
-  vector: Vector[String @NotBlank] = Vector.empty,
-  buffer: scala.collection.mutable.ArrayBuffer[String @NotBlank] = scala.collection.mutable.ArrayBuffer.empty,
-  numbers: List[Int @Min(value = 1)] = Nil,
-  nested: Map[String, List[String @NotBlank]] = Map.empty
+class Containers(
+  val required: Option[String @NotNull],
+  val vector: Vector[String @NotBlank],
+  val buffer: scala.collection.mutable.ArrayBuffer[String @NotBlank],
+  val numbers: List[Int @Min(value = 1)],
+  val nested: Map[String, List[String @NotBlank]]
 )
 
 trait Tagged[T]:

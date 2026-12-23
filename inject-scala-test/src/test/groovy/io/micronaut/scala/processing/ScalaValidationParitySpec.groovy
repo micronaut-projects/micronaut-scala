@@ -118,7 +118,7 @@ package validation
 import jakarta.validation.constraints.NotBlank
 
 @io.micronaut.core.annotation.Introspected
-class Box(val names: List[String @NotBlank], val nested: Map[String, List[String @NotBlank]]):
+case class Box(names: List[String @NotBlank], nested: Map[String, List[String @NotBlank]]):
   val body: Option[String @NotBlank] = None
   val plain: List[String] = Nil
 ''')
