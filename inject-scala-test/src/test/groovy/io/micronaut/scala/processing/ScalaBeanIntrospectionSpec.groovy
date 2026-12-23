@@ -15,6 +15,7 @@
  */
 package io.micronaut.scala.processing
 
+import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.core.beans.BeanIntrospection
 import io.micronaut.core.beans.BeanIntrospectionReference
 import io.micronaut.core.beans.EnumBeanIntrospection
@@ -24,6 +25,22 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 
 class ScalaBeanIntrospectionSpec extends AbstractScalaTypeElementSpec {
+
+    void 'a property, a field and a parameter are primitive when their type is'() {
+        given:
+        def element = buildClassElement('test.Llama', '''
+package test
+
+class Llama(val name: String, val age: Int, var weight: Double):
+  def rename(name: String, times: Int): Unit = ()
+''')
+
+        expect:
+        element.beanProperties.collectEntries { [it.name, it.isPrimitive()] } == [name: false, age: true, weight: true]
+        element.getFields().collectEntries { [it.name, it.isPrimitive()] } == [name: false, age: true, weight: true]
+        element.primaryConstructor.get().parameters*.isPrimitive() == [false, true, true]
+        element.getEnclosedElement(ElementQuery.ALL_METHODS.named('rename')).get().parameters*.isPrimitive() == [false, true]
+    }
 
     void "loads Scala introspection reference with validation metadata"() {
         given:
@@ -508,5 +525,32 @@ class Builder[BuilderT <: Builder[BuilderT]]:
 
         then:
         noExceptionThrown()
+    }
+
+    void 'an exception class with a constructor property has an introspection'() {
+        given: 'Throwable.setCause is package-private, so cause can only be read'
+        def introspection = buildBeanIntrospection('test.InvalidField', '''
+package test
+
+import io.micronaut.core.annotation.Introspected
+
+@Introspected
+class InvalidField(val field: String) extends RuntimeException("invalid")
+''')
+
+        when:
+        def exception = introspection.instantiate('name')
+
+        then:
+        introspection.getRequiredProperty('field', String).get(exception) == 'name'
+        introspection.getRequiredProperty('message', String).get(exception) == 'invalid'
+        introspection.getRequiredProperty('cause', Throwable).isReadOnly()
+
+        when: 'a copy is made, which copies the properties that can be written'
+        def copy = introspection.getRequiredProperty('field', String).withValue(exception, 'other')
+
+        then:
+        copy.field() == 'other'
+        copy.stackTrace == exception.stackTrace
     }
 }

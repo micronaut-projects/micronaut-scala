@@ -188,6 +188,11 @@ public final class ScalaParameterElement extends AbstractScalaElement implements
     }
 
     @Override
+    public boolean isPrimitive() {
+        return getType().isPrimitive();
+    }
+
+    @Override
     public ClassElement getType() {
         if (type == null) {
             type = declaredType(parameterData.type());
