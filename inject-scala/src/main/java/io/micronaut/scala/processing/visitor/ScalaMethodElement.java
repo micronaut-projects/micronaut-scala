@@ -109,7 +109,7 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         this.presetAnnotationMetadata = presetAnnotationMetadata;
         this.methodAnnotationMetadata = sharedMethodAnnotationMetadata;
         this.parameters = methodData.parameters().stream()
-            .map(parameter -> new ScalaParameterElement(this, parameter, visitorContext))
+            .map(parameter -> ScalaParameterElement.ofMethod(this, declaringType, parameter, visitorContext))
             .toArray(ParameterElement[]::new);
     }
 
@@ -144,7 +144,7 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         this.presetAnnotationMetadata = null;
         this.methodAnnotationMetadata = null;
         this.parameters = methodData.parameters().stream()
-            .map(parameter -> new ScalaParameterElement(this, parameter, visitorContext))
+            .map(parameter -> ScalaParameterElement.ofMethod(this, declaringType, parameter, visitorContext))
             .toArray(ParameterElement[]::new);
     }
 

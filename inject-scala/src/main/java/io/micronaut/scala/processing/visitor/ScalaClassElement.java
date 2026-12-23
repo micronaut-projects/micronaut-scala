@@ -846,19 +846,44 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             return;
         }
         // `includeOverriddenMethods` asks for every declaration rather than the one that wins,
-        // so the signature set that normally hides a supertype's declaration is not shared with
+        // so the signature set that normally hides a supertype's declaration is not given to
         // the walk. The visited-type set still stops a type being read twice.
         Set<ScalaHierarchyWalker.MethodSignature> signatures = new HashSet<>();
+        int first = elements.size();
         data.methods().forEach(method -> addMethodElement(method, this, signatures, elements));
         if (!result.isOnlyDeclared()) {
             Set<ScalaHierarchyWalker.MethodSignature> inheritedSignatures =
-                result.isIncludeOverriddenMethods() ? new HashSet<>() : signatures;
+                result.isIncludeOverriddenMethods() ? null : signatures;
             List<ScalaTypeData> roots = new ArrayList<>();
             if (data.superType() != null) {
                 roots.add(data.superType());
             }
             roots.addAll(data.interfaces());
             ScalaHierarchyWalker.collectInheritedMethods(this, roots, inheritedSignatures, elements, visitorContext);
+            if (result.isIncludeOverriddenMethods()) {
+                supertypesFirst(elements.subList(first, elements.size()));
+            }
+        }
+    }
+
+    /**
+     * Orders the declarations of overridden methods as the other languages do, those of the
+     * supertypes before those overriding them: the creator of introduction advice reads the list
+     * backwards and implements the first declaration it meets.
+     */
+    private static void supertypesFirst(List<Element> methods) {
+        Map<String, List<Element>> byDeclaringType = new LinkedHashMap<>();
+        for (Element method : methods) {
+            byDeclaringType.computeIfAbsent(((MethodElement) method).getDeclaringType().getName(), ignored -> new ArrayList<>()).add(method);
+        }
+        // The walk reads a type after every type which extends it
+        List<List<Element>> types = new ArrayList<>(byDeclaringType.values());
+        Collections.reverse(types);
+        int index = 0;
+        for (List<Element> type : types) {
+            for (Element method : type) {
+                methods.set(index++, method);
+            }
         }
     }
 
