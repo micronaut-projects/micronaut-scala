@@ -23,6 +23,7 @@ import io.micronaut.inject.ast.EnumElement
 import io.micronaut.inject.ast.FieldElement
 import io.micronaut.inject.ast.MethodElement
 import io.micronaut.scala.processing.fixtures.ExternalLevel
+import io.micronaut.scala.processing.fixtures.ExternalNesting
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 
 /**
@@ -63,6 +64,41 @@ class Uses:
             }
         }
         fixtures[name]
+    }
+
+    void "a class nested in a nested class has its binary name"() {
+        given:
+        def uses = buildClassElement('shelf.Nesting', '''
+package shelf
+
+import io.micronaut.scala.processing.fixtures.ExternalNesting
+
+class Nesting:
+  def middle: ExternalNesting.Middle = null
+  def inner: ExternalNesting.Middle.Inner = null
+  def deepest: ExternalNesting.Middle.Inner.Deepest = null
+''')
+
+        expect:
+        method(uses, 'middle').returnType.name == ExternalNesting.Middle.name
+        method(uses, 'inner').returnType.name == ExternalNesting.Middle.Inner.name
+        method(uses, 'deepest').returnType.name == ExternalNesting.Middle.Inner.Deepest.name
+        method(uses, 'inner').returnType.enclosingType.get().name == ExternalNesting.Middle.name
+    }
+
+    void "a repeatable annotation nested in its nested container is found by its type"() {
+        given:
+        def element = buildClassElement('shelf.Marked', '''
+package shelf
+
+import io.micronaut.scala.processing.fixtures.ExternalNesting.Marks
+
+@Marks(Array(new Marks.Mark("a"), new Marks.Mark("b")))
+class Marked
+''')
+
+        expect:
+        element.getDeclaredAnnotationValuesByType(ExternalNesting.Marks.Mark)*.stringValue()*.get() == ['a', 'b']
     }
 
     void "a parameter annotation carries a value of every kind the class file can hold"() {
