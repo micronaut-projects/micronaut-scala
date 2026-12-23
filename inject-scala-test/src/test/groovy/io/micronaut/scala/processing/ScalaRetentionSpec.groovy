@@ -19,9 +19,9 @@ import io.micronaut.core.annotation.AnnotationUtil
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 
 /**
- * An annotation type that declares no {@code @Retention} is retained at runtime, as by
- * Micronaut's processors for Java, Kotlin and Groovy, whose default is not the {@code CLASS} of
- * the Java language. A Scala annotation cannot declare one.
+ * An annotation type that declares no {@code @Retention}, in Java or in Scala, is retained in the
+ * metadata Micronaut generates, as by Micronaut's processors for Java, Kotlin and Groovy, whose
+ * default is not the {@code CLASS} of the Java language.
  */
 class ScalaRetentionSpec extends AbstractScalaTypeElementSpec {
 

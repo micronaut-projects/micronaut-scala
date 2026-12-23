@@ -501,7 +501,8 @@ public final class ScalaAnnotationMetadataBuilder extends AbstractAnnotationMeta
      * <p>That is not the default of the Java language, which is {@code CLASS}, but the one of
      * Micronaut's processors for Java, Kotlin and Groovy, and modules count on it: the annotations
      * Micronaut Serialization maps {@code @JsonSubTypes} to declare no retention, and are read at
-     * runtime. A Scala annotation cannot declare one.</p>
+     * runtime. It applies to the metadata Micronaut generates, for Java and Scala annotations
+     * alike.</p>
      */
     @Override
     protected RetentionPolicy getRetentionPolicy(Object annotation) {
