@@ -56,6 +56,7 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
     private final AccessKind writeAccessKind;
     private final boolean excluded;
     private final ElementAnnotationMetadata annotationMetadata;
+    private boolean fieldLeftOut;
 
     ScalaPropertyElement(ScalaClassElement declaringType, ScalaPropertyData propertyData, ScalaVisitorContext visitorContext) {
         this(declaringType, declaringType, propertyData, visitorContext, null);
@@ -230,7 +231,21 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
 
     @Override
     public Optional<FieldElement> getField() {
-        return Optional.ofNullable(field);
+        return fieldLeftOut ? Optional.empty() : Optional.ofNullable(field);
+    }
+
+    /**
+     * This property as its accessors alone, which are still annotated as the field is.
+     *
+     * @return The property
+     */
+    ScalaPropertyElement withoutField() {
+        if (propertyData == null) {
+            throw new IllegalStateException("Only a declared property can leave out its field");
+        }
+        ScalaPropertyElement property = new ScalaPropertyElement(declaringType, owningType, propertyData, visitorContext, null);
+        property.fieldLeftOut = true;
+        return property;
     }
 
     @Override
