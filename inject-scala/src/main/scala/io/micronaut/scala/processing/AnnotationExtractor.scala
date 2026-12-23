@@ -311,12 +311,13 @@ private[processing] object AnnotationExtractor:
     )
 
   /**
-   * The type of an annotation written as a value of another one. Inside the declaration of that
-   * type itself it is cut short, as a type reached through its own meta-annotations is.
+   * The type of an annotation written as a value of another one, or `null` inside the declaration
+   * of that type itself, for which the metadata builder resolves the type by name. A type cut
+   * short here would be cached as part of the type around it, and registered as the type.
    */
   def embeddedAnnotationTypeData(symbol: Symbol)(using Context, AnnotationDefaults): ScalaAnnotationTypeData | Null =
-    val enclosing = summon[AnnotationDefaults].enclosingAnnotationTypes
-    annotationTypeData(symbol, if enclosing.contains(className(symbol)) then enclosing else Set.empty)
+    if summon[AnnotationDefaults].enclosingAnnotationTypes.contains(className(symbol)) then null
+    else annotationTypeData(symbol, Set.empty)
 
   def annotationMembers(symbol: Symbol)(using Context, AnnotationDefaults): LinkedHashMap[String, ScalaAnnotationMemberData] =
     val defaults = summon[AnnotationDefaults]
@@ -483,16 +484,24 @@ private[processing] object AnnotationExtractor:
       }
       normalized
     else
-      val normalized = LinkedHashMap[String, Object]()
-      val memberNames = annotationType.members().keySet().asScala.toList
-      values.asScala.foreach { case (key, value) =>
-        // A member that was not supplied has no value, as in Java, where the metadata holds the
-        // declared defaults apart from the values. Recording the default as a value made it one
-        // the author wrote: `@AliasFor` then copied it over the member that was supplied.
-        if defaultGetterReferenceIndex(value).isEmpty then
-          normalized.put(positionalAnnotationMemberName(key, memberNames).getOrElse(key), value)
-      }
-      normalized
+      normalizeAnnotationArgumentValues(values, annotationType.members().keySet().asScala.toList)
+
+  private def normalizeAnnotationArgumentValues(values: JMap[String, Object], memberNames: List[String]): JMap[String, Object] =
+    val normalized = LinkedHashMap[String, Object]()
+    values.asScala.foreach { case (key, value) =>
+      // A member that was not supplied has no value, as in Java, where the metadata holds the
+      // declared defaults apart from the values. Recording the default as a value made it one
+      // the author wrote: `@AliasFor` then copied it over the member that was supplied.
+      if defaultGetterReferenceIndex(value).isEmpty then
+        normalized.put(positionalAnnotationMemberName(key, memberNames).getOrElse(key), value)
+    }
+    normalized
+
+  /** The names of an annotation type's members, in the order `buildAnnotationMembers` models them. */
+  private def annotationMemberNames(symbol: Symbol)(using Context): List[String] =
+    symbol.info.decls.toList.collect {
+      case member if isAnnotationMember(member, member.name.toString) => member.name.toString
+    }.distinct
 
   def positionalAnnotationMemberName(key: String, memberNames: List[String]): Option[String] =
     if memberNames.isEmpty || !key.startsWith(PositionalAnnotationMemberPrefix) then
@@ -711,10 +720,15 @@ private[processing] object AnnotationExtractor:
         val symbol = annotationClassSymbol(apply)
         if isAnnotationSymbol(symbol) then
           val annotationType = embeddedAnnotationTypeData(symbol)
+          val values =
+            if annotationType == null then
+              // The type is left out inside its own declaration, but not the names of its members
+              normalizeAnnotationArgumentValues(annotationArgumentValues(apply.args), annotationMemberNames(symbol))
+            else annotationValuesFromArguments(apply.args, annotationType)
           Some(
             ScalaAnnotationData(
               className(symbol),
-              annotationValuesFromArguments(apply.args, annotationType).asInstanceOf[JMap[CharSequence, Object]],
+              values.asInstanceOf[JMap[CharSequence, Object]],
               annotationType
             )
           )

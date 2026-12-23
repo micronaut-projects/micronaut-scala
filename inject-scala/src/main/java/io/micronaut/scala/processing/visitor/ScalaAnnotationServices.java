@@ -140,8 +140,9 @@ final class ScalaAnnotationServices {
                     }
                 } catch (Throwable e) {
                     // Without it an invalid annotation value compiles, so its loss is always reported.
-                    rethrowIfFatal(e);
-                    reportIgnored(AnnotatedElementValidator.class, definition, rootCause(e));
+                    Throwable cause = rootCause(e);
+                    rethrowIfFatal(cause);
+                    reportIgnored(AnnotatedElementValidator.class, definition, cause);
                 }
             }
         }
@@ -151,8 +152,8 @@ final class ScalaAnnotationServices {
     /**
      * Every service of a kind on the classpath, keyed by the annotation or package it applies
      * to. One whose own dependencies are not on this classpath is skipped, as the static registry
-     * skips it; one that fails in any other way is skipped with a warning. Loaded one definition at a time for that
-     * reason: {@code collectAll()} fails as a whole when any one of them does.
+     * skips it; one that fails in any other way is skipped with a warning. Loaded one definition
+     * at a time for that reason: {@code collectAll()} fails as a whole when any one of them does.
      */
     private <S> Map<String, List<S>> byName(Class<S> serviceType, Function<S, @Nullable String> keyOf) {
         Map<String, List<S>> services = new HashMap<>();
@@ -167,8 +168,8 @@ final class ScalaAnnotationServices {
                     services.computeIfAbsent(key, ignored -> new ArrayList<>(2)).add(service);
                 }
             } catch (Throwable e) {
-                rethrowIfFatal(e);
                 Throwable cause = rootCause(e);
+                rethrowIfFatal(cause);
                 if (!(cause instanceof ClassNotFoundException || cause instanceof NoClassDefFoundError || cause instanceof TypeNotPresentException)) {
                     reportIgnored(serviceType, definition, cause);
                 }

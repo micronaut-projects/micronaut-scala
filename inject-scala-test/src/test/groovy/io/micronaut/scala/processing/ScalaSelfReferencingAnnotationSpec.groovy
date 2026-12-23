@@ -88,6 +88,62 @@ class Marked
         'Second' | 'First'
     }
 
+    void "models an annotation nested in the meta-annotations of its own declaration"() {
+        when:
+        def element = buildClassElement('nested.Marked', '''
+package nested
+
+import scala.annotation.StaticAnnotation
+
+class Example(val value: Marker) extends StaticAnnotation
+
+@Example(new Marker("x"))
+@jakarta.inject.Singleton
+class Marker(val name: String) extends StaticAnnotation
+
+@Marker("a")
+class Marked
+''')
+
+        then:
+        element.stringValue('nested.Marker', 'name').get() == 'a'
+        element.hasStereotype('jakarta.inject.Singleton')
+        element.getAnnotation('nested.Example').getAnnotation('value').get().stringValue('name').get() == 'x'
+    }
+
+    void "models an annotation used only by another one before it is used itself"() {
+        when: 'Outer is modelled while Inner, whose value it is nested in, is being modelled'
+        def element = buildClassElement('nested.Marked', '''
+package nested
+
+import scala.annotation.StaticAnnotation
+
+class Link(val value: Class[?]) extends StaticAnnotation
+
+class Example(val value: Outer) extends StaticAnnotation
+
+@Link(classOf[Inner])
+@jakarta.inject.Singleton
+class Outer(val name: String) extends StaticAnnotation
+
+@Example(new Outer("x"))
+class Inner extends StaticAnnotation
+
+@Outer("first")
+class Before
+
+@Inner
+class Between
+
+@Outer("a")
+class Marked
+''')
+
+        then:
+        element.stringValue('nested.Outer', 'name').get() == 'a'
+        element.hasStereotype('jakarta.inject.Singleton')
+    }
+
     void "models an annotation on the classpath which names itself"() {
         given:
         Path source = workDirectory.resolve('Marker.java')
