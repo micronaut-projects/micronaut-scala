@@ -44,6 +44,12 @@ dependencies {
     compileOnly(libs.micronaut.inject)
     annotationProcessor(libs.micronaut.inject.java)
 
+    // Validation support is optional in the same way.
+    compileOnly(platform(libs.test.boms.micronaut.validation))
+    compileOnly(libs.micronaut.validation) {
+        exclude(group = "io.micronaut")
+    }
+
     // The converter tests run against a full conversion service: micronaut-context registers
     // the java.time converters the Scala duration converters build on.
     testImplementation(libs.micronaut.context)

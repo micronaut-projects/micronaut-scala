@@ -63,6 +63,7 @@ include 'test-suite-scala'
 include 'test-suite-scala-openapi'
 include 'test-suite-scala-data'
 include 'test-suite-scala-serde'
+include 'test-suite-scala-validation'
 include 'micronaut-scala-bom'
 
 // The compiler plugin API is not binary compatible across compiler releases, so

@@ -107,7 +107,10 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
                 .map(classElement -> type.arrayDimensions() == 0 ? classElement : classElement.withArrayDimensions(type.arrayDimensions()))
                 .orElseGet(() -> new ScalaClassElement(type, visitorContext, visitorContext.annotationMetadata(type)));
         }
-        return new ScalaClassElement(type, visitorContext, visitorContext.annotationMetadata(type));
+        OwnerScopedAnnotationMetadata.Scope typeUse = visitorContext.typeUseMetadata(type);
+        return typeUse == null
+            ? new ScalaClassElement(type, visitorContext, visitorContext.annotationMetadata(type))
+            : new ScalaClassElement(type, visitorContext, visitorContext.annotationMetadata(type), typeUse);
     }
 
     /**
