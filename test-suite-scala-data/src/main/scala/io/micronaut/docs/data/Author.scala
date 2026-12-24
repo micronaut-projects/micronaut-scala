@@ -21,4 +21,4 @@ import io.micronaut.data.annotation.MappedEntity
 
 /** An author. */
 @MappedEntity
-case class Author(@Id @GeneratedValue id: Long, name: String)
+class Author(@Id @GeneratedValue val id: Long, val name: String)

@@ -59,7 +59,7 @@ class TwoRepositoriesSpec extends Specification {
         expect:
         books.findAll()*.title() == ['Dune']
         authors.findAll()*.name() == ['Frank Herbert']
-        authors.findById(author.id()).get() == author
+        authors.findById(author.id()).get().name() == 'Frank Herbert'
 
         when:
         authors.deleteAll()
