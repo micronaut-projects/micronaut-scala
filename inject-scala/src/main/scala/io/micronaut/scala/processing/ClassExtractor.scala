@@ -491,9 +491,7 @@ private[processing] object ClassExtractor:
         constructorProps ++ bodyProperties(declarations, methodByName, allFields, constructorProps.map(_.name).toSet),
         parameterAnnotations
       )
-    val parents = withoutObject(symbol.classInfo.declaredParents.map(typeData))
-    val superType = parents.find(parent => !parent.interfaceType()).orNull
-    val interfaces = parents.filter(_.interfaceType())
+    val parents = parentTypes(symbol, symbol.classInfo.declaredParents, typeData(_))
     val classData = ScalaClassData(
       className(symbol),
       annotations(symbol).asJava,
@@ -502,8 +500,8 @@ private[processing] object ClassExtractor:
       isInterfaceSymbol(symbol),
       isEnumType(symbol),
       typeParameters(symbol).asJava,
-      superType,
-      interfaces.asJava,
+      parents.superType,
+      parents.interfaces.asJava,
       constructors.asJava,
       (methods ++ enumMethods ++ companionCreators).asJava,
       allFields.asJava,

@@ -96,7 +96,7 @@ private final class ProcessingState(options: JMap[String, String]):
   /** The given context with this plugin's caches attached, for extraction and for the visitors. */
   def cachingContext(using ctx: Context): Context =
     if ctx.property(ScalaModelExtractor.ExtractionCachesKey).isDefined then ctx
-    else ctx.fresh.setProperty(ScalaModelExtractor.ExtractionCachesKey, caches)
+    else ctx.fresh.setProperty(ScalaModelExtractor.ExtractionCachesKey, caches).setReporter(MissingClassReporter(ctx.reporter))
   private var outputReported = false
   private var outputUsable = true
 
