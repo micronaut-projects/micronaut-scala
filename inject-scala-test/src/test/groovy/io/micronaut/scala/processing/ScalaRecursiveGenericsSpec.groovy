@@ -115,7 +115,7 @@ class Holder:
                 .find { it.name == 'value' }
                 .getReturnType()
 
-        then: 'the wildcard stands for the bound of the parameter'
+        then: 'the wildcard stands for the bound of the parameter as it is declared: the T in it is not the String of Builder[String, ?], as in the Java model'
         argumentNames(returned) == arguments
         argumentNames(returned.getTypeArguments()[parameter]) == nested
 
