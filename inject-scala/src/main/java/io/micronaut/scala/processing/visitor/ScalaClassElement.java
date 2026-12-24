@@ -17,6 +17,7 @@ package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.context.annotation.BeanProperties;
 import io.micronaut.context.annotation.Executable;
+import io.micronaut.context.annotation.Property;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationUtil;
 import io.micronaut.core.annotation.Creator;
@@ -455,8 +456,25 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         }
         return requiredData().properties().stream()
             .map(this::propertyElement)
+            .map(property -> isInjectedOnlyThroughField(property) ? property.withoutField() : property)
             .map(PropertyElement.class::cast)
             .toList();
+    }
+
+    /**
+     * Whether a property is a {@code var} which core injects through its field alone: one with
+     * {@code @Property}, which unlike {@code @Inject} and {@code @Value} does not make an injection
+     * point of the setter. Core visits the field of a property only if it has no use for the
+     * accessors, so those of an executable or advised class kept the field from being injected.
+     * Without its field in the property, core visits it with the other fields of the class.
+     */
+    private static boolean isInjectedOnlyThroughField(PropertyElement property) {
+        return property.getField().filter(field -> !field.isFinal() && field.hasStereotype(Property.class)).isPresent()
+            && property.getWriteMember()
+                .filter(MethodElement.class::isInstance)
+                .map(member -> ((MethodElement) member).getMethodAnnotationMetadata())
+                .filter(metadata -> metadata.hasStereotype(AnnotationUtil.INJECT) || metadata.hasStereotype(AnnotationUtil.QUALIFIER))
+                .isEmpty();
     }
 
     /**
