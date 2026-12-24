@@ -88,6 +88,61 @@ class Test:
         !metadata.hasAnnotation(Singleton)
     }
 
+    void "an annotated type argument is still the class it names"() {
+        when: 'as in `CrudRepository[Book @Valid, Long]`, whose entity Micronaut Data looks for'
+        def element = buildClassElement('typeuse.BookRepository', '''
+package typeuse
+
+import jakarta.inject.Singleton
+import jakarta.validation.Valid
+
+@Singleton
+class Book
+
+trait Repository[E]:
+  def save(entity: E): E
+
+trait BookRepository extends Repository[Book @Valid]
+''')
+        def argument = element.getTypeArguments('typeuse.Repository').get('E')
+        def save = element.findMethod('save').get()
+
+        then: 'the element has the annotations of the class and of the use'
+        [argument, save.genericReturnType, save.parameters[0].genericType].every {
+            it.name == 'typeuse.Book' && it.hasAnnotation(Singleton) && it.hasAnnotation(Valid)
+        }
+
+        and: 'what is written at the use is known apart'
+        argument.typeAnnotationMetadata.hasAnnotation(Valid)
+        !argument.typeAnnotationMetadata.hasAnnotation(Singleton)
+    }
+
+    void "an annotation of the class removed from a use of it stays removed"() {
+        when:
+        def type = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import jakarta.inject.Singleton
+import jakarta.validation.Valid
+
+@Singleton
+class Book
+
+class Shelf:
+  def add(book: Book @Valid): Unit = ()
+''').findMethod('add').get().parameters[0].type
+
+        then:
+        type.hasAnnotation(Singleton)
+
+        when:
+        type.removeAnnotation(Singleton)
+
+        then:
+        !type.hasAnnotation(Singleton)
+        type.hasAnnotation(Valid)
+    }
+
     void "does not merge the parameter class's own annotations into the parameter"() {
         when:
         def definition = buildBeanDefinition('typeuse.Test', '''

@@ -281,7 +281,15 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             return annotationMetadata;
         }
         if (typeData.annotatedTypeUse() || annotationMetadata.isEmpty()) {
-            return typeUseMetadata.getAnnotationMetadata();
+            AnnotationMetadata typeUse = typeUseMetadata.getAnnotationMetadata();
+            // What the model of a type argument has is written on it alone: the `Book @Valid` of a
+            // `CrudRepository[Book @Valid, Long]` is as much an entity as a `Book` is
+            ClassElement declaration = declaration();
+            AnnotationMetadata declared = declaration == null ? AnnotationMetadata.EMPTY_METADATA : declaration.getAnnotationMetadata();
+            // Elsewhere the model has them, and one that was removed from this use is not to come back
+            Set<String> modelled = typeData.annotations().stream().map(ScalaAnnotationData::name).collect(Collectors.toSet());
+            return modelled.containsAll(declared.getDeclaredAnnotationNames())
+                ? typeUse : new AnnotationMetadataHierarchy(true, declared, typeUseMetadata);
         }
         return typeUseMetadata.isEmpty() ? annotationMetadata : new AnnotationMetadataHierarchy(true, annotationMetadata, typeUseMetadata);
     }
