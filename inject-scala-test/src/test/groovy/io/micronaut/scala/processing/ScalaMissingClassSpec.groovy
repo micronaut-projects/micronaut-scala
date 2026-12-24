@@ -48,14 +48,14 @@ package example
 import geo.Point
 
 class Place(val point: Point)
-''')], [], [classes], { ClassElement element ->
+''')], options, [classes], { ClassElement element ->
             def point = element.beanProperties.find { it.name == 'point' }.type
             def converter = point.findMethod('converter').get().returnType
             def methods = converter.getEnclosedElements(ElementQuery.ALL_METHODS)
             def mapper = converter.primaryConstructor.get().parameters[0].type
             read.annotated = point.hasAnnotation('geo.TypeDef')
             read.constructor = converter.primaryConstructor.get().parameters*.type*.name
-            read.mapper = [mapper.isAssignable(Serializable), mapper.isAssignable('optional.JsonMapper'), mapper.interfaces*.name]
+            read.mapper = [mapper.isAssignable(Serializable), mapper.isAssignable('optional.JsonMapper'), mapper.interfaces*.name, mapper.interfaces*.interface]
             read.mappers = converter.primaryConstructor.get().parameters[1].genericType.firstTypeArgument.get().name
             read.result = methods.find { it.name == 'mapper' }.returnType.name
             read.find = methods.find { it.name == 'find' }.with { [it.returnType.name, it.genericReturnType.name, *it.parameters*.type*.name] }
@@ -67,13 +67,16 @@ class Place(val point: Point)
         read == [
             annotated  : true,
             constructor: ['geo.OracleJsonMapper', 'java.util.List'],
-            mapper     : [true, true, ['optional.JsonMapper', 'java.io.Serializable']],
+            mapper     : [true, true, ['optional.JsonMapper', 'java.io.Serializable'], [true, true]],
             mappers    : 'optional.JsonMapper',
             result     : 'optional.JsonMapper',
             find       : ['optional.Base', 'optional.Base', 'optional.Base', 'geo.Extended', 'optional.Base'],
             base       : ['optional.Base', false, false, 0],
             extended   : ['optional.Base', 'java.lang.String']
         ]
+
+        where: 'with the second the compiler throws an error of its own for a missing class'
+        options << [[], ['-Ydebug']]
     }
 
     void "a missing class the source needs is still an error"() {

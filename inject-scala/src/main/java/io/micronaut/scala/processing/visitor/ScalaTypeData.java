@@ -197,4 +197,18 @@ public record ScalaTypeData(
         return new ScalaTypeData(name, primitive, dimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder,
             variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
     }
+
+    /**
+     * This type as an interface, for one known to be implemented when nothing else says what
+     * it is.
+     *
+     * @return The type as an interface
+     */
+    public ScalaTypeData asInterface() {
+        if (interfaceType) {
+            return this;
+        }
+        return new ScalaTypeData(name, primitive, arrayDimensions, true, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder,
+            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
+    }
 }

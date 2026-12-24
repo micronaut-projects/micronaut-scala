@@ -93,10 +93,18 @@ private final class ProcessingState(options: JMap[String, String]):
     if current != null then
       current.close()
 
-  /** The given context with this plugin's caches attached, for extraction and for the visitors. */
+  /**
+   * The given context with this plugin's caches attached, for extraction and for the visitors.
+   * With `-Ydebug` the compiler throws an error of its own when it comes across a missing class,
+   * so that is off here; see [[MissingClassReporter]].
+   */
   def cachingContext(using ctx: Context): Context =
     if ctx.property(ScalaModelExtractor.ExtractionCachesKey).isDefined then ctx
-    else ctx.fresh.setProperty(ScalaModelExtractor.ExtractionCachesKey, caches).setReporter(MissingClassReporter(ctx.reporter))
+    else
+      ctx.fresh
+        .setProperty(ScalaModelExtractor.ExtractionCachesKey, caches)
+        .setReporter(MissingClassReporter(ctx.reporter))
+        .setSetting(ctx.settings.Ydebug, false)
   private var outputReported = false
   private var outputUsable = true
 

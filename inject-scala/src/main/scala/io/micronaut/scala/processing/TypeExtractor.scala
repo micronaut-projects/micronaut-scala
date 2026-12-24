@@ -466,7 +466,7 @@ private[processing] object TypeExtractor:
       // `Any` and `AnyVal` are modelled as `Object`, and a walk that found it here would not end
       .filterNot((parent, _) => parent.name() == classOf[Object].getName)
       .partition((parent, implemented) => implemented || parent.interfaceType())
-    TypeHierarchy(classes.headOption.map(_._1).orNull, interfaces.map(_._1))
+    TypeHierarchy(classes.headOption.map(_._1).orNull, interfaces.map(_._1.asInterface()))
 
   def typeArguments(symbol: Symbol, arguments: List[Type], visitedTypes: Set[String], visitedTypeParameters: Map[String, Int], argumentTrees: List[tpd.Tree] = Nil)(using Context, AnnotationDefaults): java.util.Map[String, ScalaTypeData] =
     // A type argument is a nested position: `List[UserId]` really is `List<UserId>`.
