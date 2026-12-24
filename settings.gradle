@@ -29,7 +29,7 @@ if (includeCore) {
         gitRepositories {
             include('micronaut-core') {
                 uri = 'https://github.com/micronaut-projects/micronaut-core.git'
-                branch = providers.gradleProperty('micronautCoreBranch').orElse('5.2.x').get()
+                branch = providers.gradleProperty('micronautCoreBranch').orElse('5.3.x').get()
             }
         }
     }

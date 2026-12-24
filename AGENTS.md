@@ -65,7 +65,7 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 The catalog pins a released Core (`micronaut` in `gradle/libs.versions.toml`),
 resolved from Maven Central, so a plain `./gradlew` works. To develop against
 unreleased Core changes, build Core from source as an included build instead:
-`-PincludeMicronautCore=true` clones the Core `5.2.x` branch into `checkouts/`
+`-PincludeMicronautCore=true` clones the Core `5.3.x` branch into `checkouts/`
 via IncludeGit (slow the first time; override the branch with
 `-PmicronautCoreBranch=<branch>`), and
 `-Plocal.git.micronaut-core=/path/to/micronaut-core` uses a local checkout.

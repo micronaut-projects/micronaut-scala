@@ -19,7 +19,8 @@ coordinates:
 * `io.micronaut.scala:micronaut-inject-scala_3.10.1`
 * `io.micronaut.scala:micronaut-runtime-scala`
 
-The Micronaut Scala version is independent of the Micronaut Core version.
+The Micronaut Scala version is independent of the Micronaut Core version. Classes
+compiled with 1.0.0-M5 or later need Micronaut Core 5.3.3 or later at run time.
 
 ## Documentation
 
@@ -43,11 +44,11 @@ dependencies with a local Core checkout:
 ```
 
 The remote branch include is opt-in with `-PincludeMicronautCore=true`, which
-clones the Core `5.2.x` branch (override with `-PmicronautCoreBranch=`) instead
+clones the Core `5.3.x` branch (override with `-PmicronautCoreBranch=`) instead
 of using a local checkout.
 
 Neither include is required: the catalog pins a released Core version
-(`micronaut` in `gradle/libs.versions.toml`, currently `5.2.26`), which a
+(`micronaut` in `gradle/libs.versions.toml`, currently `5.3.3`), which a
 standalone `./gradlew check` resolves from Maven Central. The includes exist
 for developing against Core changes that are not released yet.
 

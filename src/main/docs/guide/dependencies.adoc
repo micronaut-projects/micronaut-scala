@@ -85,4 +85,20 @@ The suffix identifies the full Scala compiler version. For example,
 `micronaut-inject-scala_3.9.0` is published; `micronaut-inject-scala_3` is not.
 See <<introduction, Supported versions>> for the available compiler variants.
 
-The Micronaut Scala release version is independent of the Micronaut Core version.
+The Micronaut Scala release version is independent of the Micronaut Core version, but
+the classes that the compiler plugin generates use the runtime of the Core version it
+was built with:
+
+[cols="1,1"]
+|===
+|Micronaut Scala |Micronaut Core of the application
+
+|1.0.0-M5 and later
+|5.3.3 or later
+
+|1.0.0-M3 and 1.0.0-M4
+|5.2, or 5.3 without its new compile-time features and without processors built with Core 5.3
+|===
+
+An application on Core 5.2 that is compiled with 1.0.0-M5 or later fails at run time,
+for example with a `NoClassDefFoundError` for a class of Micronaut Core.

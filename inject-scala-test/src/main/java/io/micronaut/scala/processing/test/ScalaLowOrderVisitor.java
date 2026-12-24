@@ -40,6 +40,21 @@ public final class ScalaLowOrderVisitor implements TypeElementVisitor<Object, Ob
     }
 
     @Override
+    public void finishRound(VisitorContext visitorContext) {
+        ScalaVisitorOrderRecorder.record("low-finish-round");
+    }
+
+    @Override
+    public void finishCompilation(VisitorContext visitorContext) {
+        ScalaVisitorOrderRecorder.record("low-finish-compilation");
+    }
+
+    @Override
+    public boolean aggregatesCompilation() {
+        return true;
+    }
+
+    @Override
     public void finish(VisitorContext visitorContext) {
         ScalaVisitorOrderRecorder.record("low-finish");
     }
