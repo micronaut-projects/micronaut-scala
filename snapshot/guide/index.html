@@ -1438,11 +1438,12 @@ implement <code>annotationType()</code>, as <code>Managed</code> does above. Exa
 include those of <code>@InterceptorBean</code>, <code>@Type</code> and <code>@Introduction(interfaces = &#8230;&#8203;)</code>.</p>
 </div>
 <div class="paragraph">
-<p>Declare an annotation in Java if a library creates an instance of it at run time, for
-example with <code>AnnotationMetadata.synthesize</code>. That needs an interface, and a Scala
-annotation is a class, so it fails with <code>Failed to build annotation for type</code>. Reading
-its values with methods such as <code>stringValue()</code> works. Micronaut Coherence, for
-example, creates instances of filter and extractor annotations.</p>
+<p>Declare an annotation in Java if a library turns its metadata into an instance with
+<code>AnnotationMetadata.synthesize</code>. That needs an interface, and a Scala annotation is a
+class, so it fails with <code>Failed to build annotation for type</code>. Creating an instance
+yourself, as with <code>new Managed()</code>, works, and so does reading values from the metadata
+with methods such as <code>stringValue()</code>. Micronaut Coherence, for example, synthesizes
+filter and extractor annotations.</p>
 </div>
 <div class="paragraph">
 <p>A member that is not supplied has no value of its own, as in Java. A visitor or
