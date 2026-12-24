@@ -710,7 +710,7 @@ private[processing] object TypeExtractor:
 
   def upperBounds(bounds: TypeBounds, visitedTypeParameters: Map[String, Int])(using Context, AnnotationDefaults): List[ScalaTypeData] =
     val upperBound = bounds.hi.widenDealias
-    val upperBoundTypes = erasedBoundFirst(upperBound, upperBoundTypesFor(upperBound))
+    val upperBoundTypes = erasedBoundFirst(upperBound, upperBoundTypesFor(bounds.hi))
     if upperBoundTypes.isEmpty then
       List(objectTypeData)
     else
@@ -753,8 +753,9 @@ private[processing] object TypeExtractor:
       // `save[S <: E]` inherited through `Repo[String]` still returned `Object`.
       case widened if widened.typeSymbol == Symbols.defn.AnyClass =>
         Nil
-      case widened =>
-        List(widened)
+      // With the annotations written on it, which `widenDealias` drops.
+      case _ =>
+        List(tpe.widenDealiasKeepAnnots)
 
   def lowerBounds(bounds: TypeBounds, visitedTypeParameters: Map[String, Int])(using Context, AnnotationDefaults): List[ScalaTypeData] =
     val lowerBound = bounds.lo.widenDealias

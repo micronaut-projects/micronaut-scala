@@ -16,6 +16,7 @@
 package io.micronaut.scala.processing
 
 import io.micronaut.core.annotation.Indexed
+import io.micronaut.core.annotation.Introspected
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 
 import jakarta.inject.Named
@@ -322,6 +323,41 @@ class Shelf[@Named("variable") T] extends (Library @NonNull):
 
         and: 'a parent that is not compiled with it'
         element.findMethod('fromLibrary').get().returnType.hasStereotype(Singleton)
+    }
+
+    void "a type parameter has the annotations of the class and of the use in its bound"() {
+        given:
+        def element = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import io.micronaut.core.annotation.{Indexed, Introspected}
+import io.micronaut.scala.processing.fixtures.{ExternalAnnotatedBase, ExternalInheritedSingleton}
+import jakarta.inject.Named
+import org.jspecify.annotations.NonNull
+
+@ExternalInheritedSingleton
+class Publication
+
+@Introspected @Named("class") @Indexed(classOf[CharSequence])
+class Book extends Publication
+
+class Shelf:
+  def nullable[T <: Book | Null](book: T): Unit = ()
+  def annotated[T <: Book @Named("use")](book: T): Unit = ()
+  def ofAnother[T <: Book | Null, U <: T](book: U): Unit = ()
+  def library[T <: ExternalAnnotatedBase @NonNull](book: T): Unit = ()
+  def plain[T <: Book](book: T): Unit = ()
+''')
+        def type = { String name -> element.findMethod(name).get().parameters[0].genericType }
+
+        expect:
+        ['nullable', 'annotated', 'plain', 'ofAnother', 'library'].findAll { type(it).hasAnnotation(Introspected) } == ['nullable', 'annotated', 'plain', 'ofAnother']
+        ['nullable', 'annotated', 'plain', 'ofAnother', 'library'].findAll { type(it).hasStereotype(Singleton) } == ['nullable', 'annotated', 'plain', 'ofAnother', 'library']
+        ['nullable', 'annotated', 'plain'].every { type(it).getAnnotationValuesByType(Indexed).size() == 1 }
+        type('nullable').nullable
+        type('library').nonNull
+        type('nullable').stringValue(Named).get() == 'class'
+        type('annotated').stringValue(Named).get() == 'use'
     }
 
     void "a predicate decides which annotations are removed from a use of a class when it is given"() {
