@@ -69,6 +69,12 @@ bounded by `Annotation`, also extend `java.lang.annotation.Annotation` and
 implement `annotationType()`, as `Managed` does above. Examples of such arguments
 include those of `@InterceptorBean`, `@Type` and `@Introduction(interfaces = ...)`.
 
+Declare an annotation in Java if a library creates an instance of it at run time, for
+example with `AnnotationMetadata.synthesize`. That needs an interface, and a Scala
+annotation is a class, so it fails with `Failed to build annotation for type`. Reading
+its values with methods such as `stringValue()` works. Micronaut Coherence, for
+example, creates instances of filter and extractor annotations.
+
 A member that is not supplied has no value of its own, as in Java. A visitor or
 interceptor which reads it with a method such as `stringValue()` finds nothing;
 the default you declare is in `AnnotationValue.getDefaultValues()` and
