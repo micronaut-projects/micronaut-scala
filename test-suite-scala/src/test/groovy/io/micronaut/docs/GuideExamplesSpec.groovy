@@ -44,6 +44,8 @@ import io.micronaut.docs.introduction.Greeter
 import io.micronaut.docs.introspection.Book
 import io.micronaut.docs.serialization.Order
 import io.micronaut.serde.ObjectMapper
+import io.micronaut.inject.annotation.AnnotationMetadataException
+import io.micronaut.inject.annotation.AnnotationMetadataSupport
 import io.micronaut.inject.qualifiers.Qualifiers
 import scala.jdk.javaapi.CollectionConverters
 import spock.lang.Specification
@@ -292,6 +294,16 @@ class GuideExamplesSpec extends Specification {
         new Invoice(42L).total() == 42L
         new Audited('billing').category() == 'billing'
         Audited.$lessinit$greater$default$1() == 'general'
+    }
+
+    void "an annotation declared in Scala cannot be synthesized from its metadata"() {
+        when: 'as AnnotationMetadata.synthesize does'
+        AnnotationMetadataSupport.buildAnnotation(Managed, null)
+
+        then: 'it needs an interface, and a Scala annotation is a class'
+        def e = thrown(AnnotationMetadataException)
+        e.message == "Failed to build annotation for type: $Managed.name"
+        e.cause instanceof IllegalArgumentException
     }
 
     void "an alias passes on the default of a member which is not supplied"() {

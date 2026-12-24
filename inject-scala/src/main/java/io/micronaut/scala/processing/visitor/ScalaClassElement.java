@@ -17,6 +17,7 @@ package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.context.annotation.BeanProperties;
 import io.micronaut.context.annotation.Executable;
+import io.micronaut.context.annotation.Property;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationUtil;
 import io.micronaut.core.annotation.Creator;
@@ -173,7 +174,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         AnnotationMetadata annotationMetadata,
         OwnerScopedAnnotationMetadata.Scope typeUse) {
         this(typeData, visitorContext, annotationMetadata);
-        this.typeUseMetadata = typeUse.memberView();
+        this.typeUseMetadata = typeUse.sharedView();
     }
 
     ScalaClassElement(ScalaTypeData typeData, ScalaVisitorContext visitorContext, AnnotationMetadata annotationMetadata) {
@@ -253,14 +254,14 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         ScalaAnnotationMetadataBuilder builder = visitorContext.getScalaAnnotationMetadataBuilder();
         if (declared.typeUseMetadata != null) {
             if (declared.typeUseMetadata.getAnnotationMetadata() instanceof MutableAnnotationMetadata shared) {
-                typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, builder).propertyComponentView();
+                typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, builder).ownerView();
             }
         } else if (declared.typeData.annotatedTypeUse()) {
             // A type variable, bound here. It has what the variable has at the time, which visitors
             // can change, and the annotations of the type it is bound to.
             typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
                 () -> visitorContext.withAnnotations(declared.getElementAnnotationMetadata().getAnnotationMetadata(), typeData.boundAnnotations()), builder
-            ).propertyComponentView();
+            ).ownerView();
         }
         Map<String, ClassElement> declaredArguments = declared.getTypeArguments();
         getTypeArguments().forEach((name, argument) -> {
@@ -455,8 +456,25 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         }
         return requiredData().properties().stream()
             .map(this::propertyElement)
+            .map(property -> isInjectedOnlyThroughField(property) ? property.withoutField() : property)
             .map(PropertyElement.class::cast)
             .toList();
+    }
+
+    /**
+     * Whether a property is a {@code var} which core injects through its field alone: one with
+     * {@code @Property}, which unlike {@code @Inject} and {@code @Value} does not make an injection
+     * point of the setter. Core visits the field of a property only if it has no use for the
+     * accessors, so those of an executable or advised class kept the field from being injected.
+     * Without its field in the property, core visits it with the other fields of the class.
+     */
+    private static boolean isInjectedOnlyThroughField(PropertyElement property) {
+        return property.getField().filter(field -> !field.isFinal() && field.hasStereotype(Property.class)).isPresent()
+            && property.getWriteMember()
+                .filter(MethodElement.class::isInstance)
+                .map(member -> ((MethodElement) member).getMethodAnnotationMetadata())
+                .filter(metadata -> metadata.hasStereotype(AnnotationUtil.INJECT) || metadata.hasStereotype(AnnotationUtil.QUALIFIER))
+                .isEmpty();
     }
 
     /**
@@ -1079,7 +1097,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     final ScalaConstructorElement constructorElement(ScalaMethodData constructor) {
         if (memberMetadataFactory != null) {
             return constructorElements.computeIfAbsent(constructor, ignored -> withIsolatedParameters(new ScalaConstructorElement(
-                this, constructor, visitorContext, isolated(visitorContext.ownerScope(getName(), constructor).memberView()))));
+                this, constructor, visitorContext, isolated(visitorContext.ownerScope(getName(), constructor).ownerView()))));
         }
         return constructorElements.computeIfAbsent(constructor, ignored -> new ScalaConstructorElement(this, constructor, visitorContext));
     }
@@ -1087,7 +1105,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     final ScalaMethodElement methodElement(ScalaMethodData method) {
         if (memberMetadataFactory != null) {
             return methodElements.computeIfAbsent(method, ignored -> withIsolatedParameters(new ScalaMethodElement(
-                this, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).memberView()))));
+                this, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).ownerView()))));
         }
         return methodElements.computeIfAbsent(method, ignored -> new ScalaMethodElement(this, method, visitorContext));
     }
@@ -1095,7 +1113,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     final ScalaFieldElement fieldElement(ScalaFieldData field) {
         if (memberMetadataFactory != null) {
             return fieldElements.computeIfAbsent(field, ignored -> new ScalaFieldElement(
-                this, this, field, visitorContext, isolated(visitorContext.ownerScope(getName(), field).memberView())));
+                this, this, field, visitorContext, isolated(visitorContext.ownerScope(getName(), field).sharedView())));
         }
         return fieldElements.computeIfAbsent(field, ignored -> new ScalaFieldElement(this, field, visitorContext));
     }
@@ -1132,26 +1150,27 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     /**
-     * A method this class inherits, read through this class: owned by this class, and with its
-     * mutations shared with the declaration until a bean property of this class mutates it.
+     * A method this class inherits, read through this class: owned by this class, which its
+     * mutations belong to, and not to the declaration or to another class inheriting it.
      *
      * @param declaringElement The type declaring the method
      * @param method The method, with this class's type arguments applied
      * @return The method as read through this class
      */
     final ScalaMethodElement inheritedMethodElement(ScalaClassElement declaringElement, ScalaMethodData method) {
-        return withIsolatedParameters(new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).memberView())));
+        return withIsolatedParameters(new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).ownerView())));
     }
 
     /**
-     * A field this class inherits, read through this class; see {@link #inheritedMethodElement}.
+     * A field this class inherits, read through this class: owned by this class, and with its
+     * mutations shared with the declaration until a bean property of this class mutates it.
      *
      * @param declaringElement The type declaring the field
      * @param field The field, with this class's type arguments applied
      * @return The field as read through this class
      */
     final ScalaFieldElement inheritedFieldElement(ScalaClassElement declaringElement, ScalaFieldData field) {
-        return new ScalaFieldElement(declaringElement, this, field, visitorContext, isolated(visitorContext.ownerScope(getName(), field).memberView()));
+        return new ScalaFieldElement(declaringElement, this, field, visitorContext, isolated(visitorContext.ownerScope(getName(), field).sharedView()));
     }
 
     /**
@@ -1165,7 +1184,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The accessor as a component of the property
      */
     final ScalaMethodElement propertyAccessorElement(ScalaClassElement declaringElement, ScalaMethodData method) {
-        return withIsolatedParameters(new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).propertyComponentView())));
+        return withIsolatedParameters(new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).ownerView())));
     }
 
     /**
@@ -1176,7 +1195,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * @return The field as a component of the property
      */
     final ScalaFieldElement propertyFieldElement(ScalaClassElement declaringElement, ScalaFieldData field) {
-        return new ScalaFieldElement(declaringElement, this, field, visitorContext, isolated(visitorContext.ownerScope(getName(), field).propertyComponentView()));
+        return new ScalaFieldElement(declaringElement, this, field, visitorContext, isolated(visitorContext.ownerScope(getName(), field).ownerView()));
     }
 
     @Override
@@ -1344,7 +1363,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (typeUseMetadata != null) {
             // What visitors have added to this use of the type, and to its arguments
             copied.typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
-                MutableAnnotationMetadata.of(typeUseMetadata.getAnnotationMetadata()), visitorContext.getScalaAnnotationMetadataBuilder()).memberView();
+                MutableAnnotationMetadata.of(typeUseMetadata.getAnnotationMetadata()), visitorContext.getScalaAnnotationMetadataBuilder()).sharedView();
             copied.presetAnnotationMetadata = presetAnnotationMetadata;
             if (newTypeData.typeArguments().equals(typeData.typeArguments())) {
                 copied.typeArgumentElements = getTypeArguments();

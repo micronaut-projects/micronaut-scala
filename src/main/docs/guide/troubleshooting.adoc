@@ -78,9 +78,9 @@ version pinning.
 
 == A deleted bean is still available
 
-Run a clean build after deleting or renaming a bean. Build tools do not track
-the generated bean definition as an output of its source, so an incremental
-build can leave the definition behind. See <<limitations, Limitations>>.
+Run a clean build. The definition was left behind by a compilation that failed, or
+by a version of the plugin that did not tell the build tool which source a
+generated definition belongs to. See <<limitations, Limitations>>.
 
 == A plugin option has no effect
 

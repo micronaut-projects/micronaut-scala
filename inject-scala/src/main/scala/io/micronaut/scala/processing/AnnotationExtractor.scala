@@ -286,7 +286,7 @@ private[processing] object AnnotationExtractor:
     else
       val name = className(symbol)
       if visitedAnnotationTypes.contains(name) then
-        ScalaAnnotationTypeData(name, java.util.List.of(), java.util.Map.of(), null, null, hasFlag(symbol, Flags.JavaDefined), symbol)
+        ScalaAnnotationTypeData(name, java.util.List.of(), java.util.Map.of(), null, null, symbol)
       else
         val defaults = summon[AnnotationDefaults]
         declaredAnnotationTypeData(symbol, name, visitedAnnotationTypes + name)(using
@@ -308,7 +308,6 @@ private[processing] object AnnotationExtractor:
       members,
       retentionPolicyName(annotations).orNull,
       repeatableContainerName(annotations).orNull,
-      hasFlag(symbol, Flags.JavaDefined),
       symbol
     )
 

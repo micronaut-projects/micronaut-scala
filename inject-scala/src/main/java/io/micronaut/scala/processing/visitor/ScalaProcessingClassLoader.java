@@ -58,6 +58,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * dependencies together, and it makes the versions a project declares the versions its visitors
  * run with. Resources follow the same rule as classes, so a class and its class file are always
  * read from the same place.</p>
+ *
+ * <p>SnakeYAML is the exception: the plugin bundles it for its own use, and a visitor gets the one of
+ * the compilation classpath if there is one.</p>
  */
 @Internal
 public final class ScalaProcessingClassLoader extends URLClassLoader {
@@ -72,6 +75,9 @@ public final class ScalaProcessingClassLoader extends URLClassLoader {
         "dotty."
     };
     private static final String PLUGIN_PACKAGE = "io.micronaut.scala.processing.";
+    // Bundled, but only for the YAML loader of the plugin's own Micronaut, which hands out none of
+    // its types. A visitor using SnakeYAML itself gets the version its project declares.
+    private static final String PRIVATE_LIBRARY = "org.yaml.snakeyaml.";
     private static final ClassLoader PLATFORM = ClassLoader.getPlatformClassLoader();
 
     static {
@@ -173,6 +179,9 @@ public final class ScalaProcessingClassLoader extends URLClassLoader {
             if (name.startsWith(prefix)) {
                 return true;
             }
+        }
+        if (name.startsWith(PRIVATE_LIBRARY)) {
+            return false;
         }
         return name.startsWith(PLUGIN_PACKAGE)
             || PLATFORM.getResource(resource) != null

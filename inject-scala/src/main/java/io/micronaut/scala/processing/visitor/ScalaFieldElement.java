@@ -40,7 +40,7 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
     ScalaFieldElement(ScalaClassElement declaringType, ScalaFieldData fieldData, ScalaVisitorContext visitorContext) {
         // The declaration's view of its own metadata: shared with every type the field is read
         // through until a bean property mutates it; see OwnerScopedAnnotationMetadata
-        this(declaringType, declaringType, fieldData, visitorContext, visitorContext.ownerScope(declaringType.getName(), fieldData).memberView());
+        this(declaringType, declaringType, fieldData, visitorContext, visitorContext.ownerScope(declaringType.getName(), fieldData).sharedView());
     }
 
     private ScalaFieldElement(

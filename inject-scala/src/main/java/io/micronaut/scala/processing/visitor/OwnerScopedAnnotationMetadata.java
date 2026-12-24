@@ -33,13 +33,15 @@ import java.util.function.UnaryOperator;
  * {@code OwnerCachedAnnotationMetadata} keeps it: the metadata mutated for the owning type when
  * there is one, otherwise the metadata the member shares with every type it is read through.
  *
- * <p>A member's mutations are shared: an inherited field is the same field whichever class it is
- * read through, so annotating it through one is visible through all. A bean property is not --
- * it is resolved for the type it is read through, and annotating the property of a super type
- * must not annotate the same property read through a subclass. The two views of one
+ * <p>As in Core, it depends on the kind of member whom a mutation belongs to. An inherited field
+ * is the same field whichever class it is read through, and so is a parameter, so annotating it
+ * through one is visible through all. A method belongs to the type it is read through:
+ * Micronaut Data annotates the {@code save} which each repository inherits with the query for
+ * that repository's own entity. So does a bean property: annotating the property of a super
+ * type must not annotate the same property read through a subclass. The two views of one
  * {@link Scope} tell the cases apart: a mutation through the {@code ownerMutation} view, the one
- * a property writes through, first copies the shared metadata for the owning type, and from
- * then on both views of that owner read and write the copy.</p>
+ * a method and a property write through, first copies the shared metadata for the owning type,
+ * and from then on both views of that owner read and write the copy.</p>
  */
 final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
 
@@ -100,7 +102,7 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
 
         /**
          * A scope whose shared metadata is made up of others', and read again each time as they
-         * can change. Only its {@link #propertyComponentView()} can be written through.
+         * can change. Only its {@link #ownerView()} can be written through.
          *
          * @param shared Supplies the shared metadata
          * @param annotationMetadataBuilder The annotation metadata builder
@@ -111,21 +113,22 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
         }
 
         /**
-         * The view a mutation made on the member itself writes through.
+         * The view a mutation made on a field or a parameter itself writes through: every type
+         * the member is read through sees it.
          *
          * @return The view
          */
-        ElementAnnotationMetadata memberView() {
+        ElementAnnotationMetadata sharedView() {
             return new OwnerScopedAnnotationMetadata(this, false);
         }
 
         /**
-         * The view a mutation made on the member as a component of a bean property writes
-         * through.
+         * The view a mutation which belongs to the owning type writes through: one made on a
+         * method, or on a field as a component of a bean property.
          *
          * @return The view
          */
-        ElementAnnotationMetadata propertyComponentView() {
+        ElementAnnotationMetadata ownerView() {
             return new OwnerScopedAnnotationMetadata(this, true);
         }
 
