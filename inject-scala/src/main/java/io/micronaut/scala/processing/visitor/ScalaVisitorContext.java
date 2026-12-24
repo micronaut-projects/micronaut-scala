@@ -855,14 +855,14 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     @Override
     public BeanElementBuilder registerBean(ClassElement beanType, Element... originatingElements) {
         AbstractBeanDefinitionBuilder.requireOriginatingElements(beanType, originatingElements);
-        ScalaBeanDefinitionBuilder builder = new ScalaBeanDefinitionBuilder(
+        // The bean belongs to the source of its first origin. The others are left out: Core keeps the
+        // origins by name, so another method of the same name would take the place of the first.
+        return new ScalaBeanDefinitionBuilder(
             originatingElements[0],
             beanType,
             annotationMetadataFactory,
             this
         );
-        builder.addOriginatingElements(originatingElements);
-        return builder;
     }
 
     @Override

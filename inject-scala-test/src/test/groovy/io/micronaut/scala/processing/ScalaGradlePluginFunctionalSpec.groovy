@@ -277,9 +277,7 @@ $body
         definition(bean).getText('ISO-8859-1')
     }
 
-    /** A jar with a visitor which generates a class for several sources, and one for single ones. */
-    private String registryVisitorJar() {
-        def types = [RegistryGeneratingVisitor, RegistryGeneratingVisitor.Isolating]
+    private String visitorJar(Class<?>... types) {
         def target = projectDir.resolve('visitor.jar').toFile()
         target.withOutputStream { out ->
             def jar = new java.util.jar.JarOutputStream(out)
@@ -299,7 +297,7 @@ $body
 
     void 'a class generated for several sources outlives each of them'() {
         given:
-        writeProject([pluginJar()], [registryVisitorJar()])
+        writeProject([pluginJar()], [visitorJar(RegistryGeneratingVisitor, RegistryGeneratingVisitor.Isolating)])
         writeUnrelatedSources()
         writeSource('ContributorA', 'class ContributorA')
         writeSource('ContributorB', 'class ContributorB')
@@ -343,6 +341,38 @@ $body
         and: 'a class which a shared service file still lists is kept'
         new File(classes, 'META-INF/services/demo.Service').text.contains('demo.ListedContributorA')
         exists('ListedContributorA')
+    }
+
+    void 'a bean registered for methods of several sources goes with the source of the first'() {
+        given: 'two methods of the same name'
+        writeProject([pluginJar()], [visitorJar(RegisteringVisitor)])
+        writeUnrelatedSources()
+        writeSource('Made', 'class Made')
+        writeSource('MakerA', 'class MakerA:\n  def make(): String = "a"')
+        writeSource('MakerB', 'class MakerB:\n  def make(): String = "b"')
+        rerun()
+        def registeredClasses = { generatedDefinitions() - ['$Demo$Definition.class'] }
+        def registeredMarkers = { beanMarkers() - ['demo.$Demo$Definition'] }
+
+        expect:
+        registeredClasses().size() == 1
+        registeredMarkers().size() == 1
+
+        when: 'the source of the second is deleted'
+        sourceDir().resolve('MakerB.scala').toFile().delete()
+        rerun()
+
+        then:
+        registeredClasses().size() == 1
+        registeredMarkers().size() == 1
+
+        when: 'the source of the first is deleted'
+        sourceDir().resolve('MakerA.scala').toFile().delete()
+        rerun()
+
+        then:
+        registeredClasses().empty
+        registeredMarkers().empty
     }
 
     void 'the definition of a bean goes with its source'() {
