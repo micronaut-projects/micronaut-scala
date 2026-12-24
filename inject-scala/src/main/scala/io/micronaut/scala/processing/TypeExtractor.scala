@@ -464,13 +464,27 @@ private[processing] object TypeExtractor:
       TypeHierarchy(null, Nil)
     else
       val nextVisited = visitedTypes + name
-      val parents = tpe.parents
-        .filterNot(parent => typeName(parent) == classOf[Object].getName)
-        .map(parent => typeData(parent, nextVisited, visitedTypeParameters, None, Nil))
-      TypeHierarchy(
-        parents.find(parent => !parent.interfaceType()).orNull,
-        parents.filter(_.interfaceType())
-      )
+      parentTypes(symbol, tpe.parents, typeData(_, nextVisited, visitedTypeParameters, None, Nil))
+
+  /**
+   * The superclass and the interfaces among the parents of a class. A Java class has its
+   * superclass first, so what follows is an interface, even one missing from the classpath of
+   * which nothing else says so.
+   *
+   * @param symbol The class
+   * @param parents Its parents
+   * @param model Models one of them
+   * @return The superclass, unless it is `Object`, and the interfaces
+   */
+  def parentTypes(symbol: Symbol, parents: List[Type], model: Type => ScalaTypeData)(using Context): TypeHierarchy =
+    val java = hasFlag(symbol, Flags.JavaDefined)
+    val (interfaces, classes) = parents.zipWithIndex
+      .filterNot((parent, _) => typeName(parent) == classOf[Object].getName)
+      .map((parent, index) => (model(parent), java && index > 0))
+      // `Any` and `AnyVal` are modelled as `Object`, and a walk that found it here would not end
+      .filterNot((parent, _) => parent.name() == classOf[Object].getName)
+      .partition((parent, implemented) => implemented || parent.interfaceType())
+    TypeHierarchy(classes.headOption.map(_._1).orNull, interfaces.map(_._1.asInterface()))
 
   def typeArguments(symbol: Symbol, arguments: List[Type], visitedTypes: Set[String], visitedTypeParameters: Map[String, Int], argumentTrees: List[tpd.Tree] = Nil)(using Context, AnnotationDefaults): java.util.Map[String, ScalaTypeData] =
     // A type argument is a nested position: `List[UserId]` really is `List<UserId>`.
