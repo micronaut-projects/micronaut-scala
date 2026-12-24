@@ -157,6 +157,12 @@ trait Books extends Bounded[java.lang.Long, Book]:
         method('Books', 'saveAll').overrides(method('Repo', 'saveAll'))
         method('Bounded', 'count').overrides(method('Repo', 'count'))
 
+        and: 'the types are what the methods compile to, and the generic ones what they mean'
+        !method('Repo', 'saveAll').parameters[0].type.array
+        method('Repo', 'saveAll').parameters[0].type.name == 'java.lang.Object'
+        method('Repo', 'saveAll').parameters[0].genericType.array
+        method('Repo', 'saveAll').parameters[0].genericType.name == 'test.Book'
+
         and: 'not the other way round, and an overload is not an override'
         !method('Repo', 'findById').overrides(method('Books', 'findById'))
         !method('Books', 'find').overrides(method('Repo', 'find'))
@@ -184,6 +190,7 @@ class RepoAdvice extends MethodInterceptor[AnyRef, Object]:
   override def intercept(context: MethodInvocationContext[AnyRef, Object]): Object =
     val name = context.stringValue(classOf[Named]).orElse("missing")
     if context.getMethodName == "next" then java.lang.Long.valueOf(context.getParameterValues()(0).asInstanceOf[java.lang.Long] + 1)
+    else if context.getMethodName == "saveAll" then Array(Item(name))
     else Item(name)
 
 @Introduction
@@ -195,6 +202,9 @@ trait Repo[E, ID]:
   def findById(id: ID): E
   def save[S <: E](entity: S): S
   def next(id: ID): ID
+  def saveAll(entities: Array[E]): Array[E]
+  def nested(entities: Array[Array[E]]): E
+  def bounded[S <: Item](entities: Array[S]): E
 
 @RepoDef
 trait Items extends Repo[Item, Long]:
@@ -203,6 +213,10 @@ trait Items extends Repo[Item, Long]:
   @Named("saved")
   override def save[S <: Item](entity: S): S
   override def next(id: Long): Long
+  @Named("saved all")
+  override def saveAll(entities: Array[Item]): Array[Item]
+  @Named("nested")
+  override def nested(entities: Array[Array[Item]]): Item
 
 @RepoDef
 trait Overloaded extends Repo[Item, java.lang.Long]:
@@ -222,6 +236,11 @@ class Caller(items: Items, overloaded: Overloaded, implemented: Implemented):
   private val repo: Repo[Item, Long] = items
   def direct(): String = items.findById(1L).name + ", " + items.save(Item("a")).name + ", " + items.next(1L)
   def inherited(): String = repo.findById(1L).name + ", " + repo.save(Item("a")).name + ", " + repo.next(1L)
+  def arrays(): String =
+    val item = Item("a")
+    List(items.saveAll(Array(item)).head, repo.saveAll(Array(item)).head,
+      items.nested(Array(Array(item))), repo.nested(Array(Array(item))), repo.bounded(Array(item))).map(_.name).mkString(", ")
+  def arraysNotOverridden(): String = implemented.saveAll(Array(Item("a"))).head.name
   def besideOverloads(): String =
     val repo: Repo[Item, java.lang.Long] = overloaded
     repo.findById(1L).name + ", " + repo.save(Item("a")).name
@@ -234,6 +253,10 @@ class Caller(items: Items, overloaded: Overloaded, implemented: Implemented):
         expect:
         caller.direct() == 'by id, saved, 2'
         caller.inherited() == 'by id, saved, 2'
+
+        and: 'an array of a type variable, which Scala compiles to an Object, reaches the override as well'
+        caller.arrays() == 'saved all, saved all, nested, nested, missing'
+        caller.arraysNotOverridden() == 'missing'
 
         and: 'an overload is not taken for the override'
         caller.besideOverloads() == 'by id, missing'

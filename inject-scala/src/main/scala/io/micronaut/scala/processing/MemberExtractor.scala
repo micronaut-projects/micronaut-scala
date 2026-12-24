@@ -114,9 +114,10 @@ private[processing] object MemberExtractor:
       .collect { case (parameter, fromClassFile) if parameter != null => withAnnotations(parameter, fromClassFile) }
       .zipAll(classFile.parameterNames, null, null)
       .collect { case (parameter, name) if parameter != null => if name == null then parameter else withName(parameter, name) }
+    val compiledReturnType = if constructor then None else compiledArrayType(symbol, symbol.info.finalResultType, returnType)
     ScalaMethodData(
       if constructor then "<init>" else methodName(symbol.name),
-      returnType,
+      compiledReturnType.getOrElse(returnType),
       parameters.asJava,
       (if constructor then Nil else methodTypeParameters(symbol)).asJava,
       thrownTypes(symbol).asJava,
@@ -124,7 +125,8 @@ private[processing] object MemberExtractor:
       modifiers(symbol).asJava,
       constructor,
       symbol,
-      (if constructor || !overridden then Nil else overriddenMethods(symbol)).asJava
+      (if constructor || !overridden then Nil else overriddenMethods(symbol)).asJava,
+      compiledReturnType.map(_ => returnType).orNull
     )
 
   /**
@@ -220,7 +222,8 @@ private[processing] object MemberExtractor:
               method.modifiers(),
               method.constructor(),
               method.nativeType(),
-              method.overriddenMethods()
+              method.overriddenMethods(),
+              method.genericReturnType()
             )
 
   /**
@@ -317,7 +320,7 @@ private[processing] object MemberExtractor:
         val field = fields.find(_.name == propertyName).orNull
         ScalaPropertyData(
           propertyName,
-          if field != null then field.`type`() else if readMethod != null then readMethod.returnType() else typeData(param.tpe),
+          if field != null then field.`type`() else if readMethod != null then readMethod.resolvedReturnType() else typeData(param.tpe),
           readMethod,
           writeMethod,
           field,
@@ -346,7 +349,7 @@ private[processing] object MemberExtractor:
           val field = fieldsByName.getOrElse(propertyName, null)
           properties += ScalaPropertyData(
             propertyName,
-            if field == null then readMethod.returnType() else field.`type`(),
+            if field == null then readMethod.resolvedReturnType() else field.`type`(),
             readMethod,
             writeMethod,
             field,
@@ -386,10 +389,10 @@ private[processing] object MemberExtractor:
         if writeMethod != null
           && !writeMethod.modifiers().contains(ElementModifier.PRIVATE)
           && writeMethod.parameters().size == 1
-          && sameType(writeMethod.parameters().get(0).`type`(), readMethod.returnType()) then
+          && sameType(writeMethod.parameters().get(0).resolvedType(), readMethod.resolvedReturnType()) then
           properties += ScalaPropertyData(
             name,
-            readMethod.returnType(),
+            readMethod.resolvedReturnType(),
             readMethod,
             writeMethod,
             null,
@@ -464,9 +467,10 @@ private[processing] object MemberExtractor:
       else
         methodReturnType(method.name.toString, method.tpt)
     val methodAnnotations = annotations(method.symbol) ++ typeUseNullabilityAnnotations(returnType)
+    val compiledReturnType = if constructor then None else compiledArrayType(method.symbol, method.tpt.tpe, returnType)
     ScalaMethodData(
       if constructor then "<init>" else methodName(method.name),
-      returnType,
+      compiledReturnType.getOrElse(returnType),
       method.termParamss.flatten.filterNot(param => hasFlag(param.symbol, Flags.Erased)).map(parameterData).asJava,
       (if constructor then Nil else typeParameters(method)).asJava,
       thrownTypes(method.symbol).asJava,
@@ -474,7 +478,8 @@ private[processing] object MemberExtractor:
       modifiers(method.symbol).asJava,
       constructor,
       method,
-      (if constructor then Nil else overriddenMethods(method.symbol)).asJava
+      (if constructor then Nil else overriddenMethods(method.symbol)).asJava,
+      compiledReturnType.map(_ => returnType).orNull
     )
 
   /**
@@ -709,7 +714,8 @@ private[processing] object MemberExtractor:
           accessor,
           true,
           parameter.nativeType(),
-          parameter.overriddenParameters()
+          parameter.overriddenParameters(),
+          parameter.genericType()
         )
     }
     ScalaMethodData(
@@ -721,7 +727,9 @@ private[processing] object MemberExtractor:
       data.annotations(),
       (data.modifiers().asScala.toSet + ElementModifier.STATIC).asJava,
       data.constructor(),
-      data.nativeType()
+      data.nativeType(),
+      Nil.asJava,
+      data.genericReturnType()
     )
 
   def enumValueOfMethodData(symbol: Symbol)(using Context): ScalaMethodData =
@@ -769,7 +777,8 @@ private[processing] object MemberExtractor:
       parameter.defaultAccessor(),
       parameter.defaultAccessorStatic(),
       parameter.nativeType(),
-      parameter.overriddenParameters()
+      parameter.overriddenParameters(),
+      parameter.genericType()
     )
 
   def constantValue(tree: tpd.Tree): Object | Null =
@@ -847,14 +856,16 @@ private[processing] object MemberExtractor:
     // element type is false even though the class names match. Metadata is data rather than a
     // type, so it crosses that boundary.
     val defaultAnnotations = accessor.map { case (name, isStatic) => defaultAccessorAnnotation(name, isStatic) }
+    val compiledType = compiledArrayType(symbol.owner, symbol.info, parameterType)
     ScalaParameterData(
       symbol.name.toString,
-      parameterType,
+      compiledType.getOrElse(parameterType),
       (parameterAnnotations ++ defaultAnnotations).asJava,
       accessor.map(_._1).orNull,
       accessor.exists(_._2),
       nativeType,
-      overriddenParameters(symbol).asJava
+      overriddenParameters(symbol).asJava,
+      compiledType.map(_ => parameterType).orNull
     )
 
   /**
@@ -902,11 +913,16 @@ private[processing] object MemberExtractor:
     val parameterType = byNameTypeData(parameterSymbol.info)
       .orElse(javaVarargsTypeData(parameterSymbol))
       .getOrElse(typeData(parameterSymbol.info))
+    val compiledType = compiledArrayType(parameterSymbol.owner, parameterSymbol.info, parameterType)
     ScalaParameterData(
       parameterSymbol.name.toString,
-      parameterType,
+      compiledType.getOrElse(parameterType),
       (annotations(parameterSymbol) ++ typeUseNullabilityAnnotations(parameterType)).asJava,
-      parameterSymbol
+      null,
+      false,
+      parameterSymbol,
+      Nil.asJava,
+      compiledType.map(_ => parameterType).orNull
     )
 
   /**

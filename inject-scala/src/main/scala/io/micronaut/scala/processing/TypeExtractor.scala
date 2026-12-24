@@ -267,6 +267,24 @@ private[processing] object TypeExtractor:
         array.lowerBounds()
       )
 
+  /**
+   * What an array compiles to, when that is not the array it is modelled as.
+   *
+   * An `Array[E]` may hold primitives when nothing bounds `E` to a reference type, and no array
+   * type of the JVM covers both `Object[]` and `long[]`, so Scala compiles it to `Object`. The
+   * method generated to implement a `saveAll(entities: Array[E])` has to be declared with that;
+   * with an `Object[]` it is another method, and the one of the trait stays abstract. Java
+   * compiles its own `E[]` to an `Object[]`.
+   *
+   * @param declaration The method declaring the type
+   * @param tpe The type of a parameter or a result
+   * @param modelled The type as it is written
+   * @return The compiled type, if it differs
+   */
+  def compiledArrayType(declaration: Symbol, tpe: Type, modelled: ScalaTypeData)(using Context, AnnotationDefaults): Option[ScalaTypeData] =
+    if modelled.arrayDimensions() == 0 || hasFlag(declaration, Flags.JavaDefined) then None
+    else Some(typeData(TypeErasure.erasure(tpe))).filter(_.arrayDimensions() < modelled.arrayDimensions())
+
   def containsAnnotatedType(tree: tpd.Tree)(using Context): Boolean =
     tree match
       case _: tpd.Annotated => true
