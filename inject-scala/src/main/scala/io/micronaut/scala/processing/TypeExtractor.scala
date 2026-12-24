@@ -467,7 +467,7 @@ private[processing] object TypeExtractor:
             val (baseTree, treeAnnotations) = annotatedTree(argumentTree)
             typeData(baseTree.tpe, visitedTypes, visitedTypeParameters, Some(baseTree), treeAnnotations)
           case None => typeData(argument, visitedTypes, visitedTypeParameters, None, Nil)
-        converted.put(parameter.name.toString, boxPrimitiveTypeArgument(resolveUnboundedWildcard(argumentData, parameter)))
+        converted.put(parameter.name.toString, boxPrimitiveTypeArgument(resolveUnboundedWildcard(argumentData, parameter, visitedTypeParameters)))
       }
       converted
 
@@ -477,12 +477,16 @@ private[processing] object TypeExtractor:
    * Its own bounds stay what was written, `Object` above and nothing below, which is what the
    * Java, Kotlin and Groovy models answer for `Bounded<?>` and `Bounded<*>`; reporting the
    * parameter's bounds as the wildcard's made the same declaration read as `? <: Number`.
+   *
+   * The bound can have the same wildcard again: `B <: Builder[T, ?]` in `Builder[T, B]`. The
+   * visited-type-parameter counts are carried in and this parameter is counted, so that it ends
+   * at the depth where a recursive type parameter does, with the wildcard as it was written.
    */
-  def resolveUnboundedWildcard(argumentData: ScalaTypeData, parameter: Symbol)(using Context, AnnotationDefaults): ScalaTypeData =
+  def resolveUnboundedWildcard(argumentData: ScalaTypeData, parameter: Symbol, visitedTypeParameters: Map[String, Int])(using Context, AnnotationDefaults): ScalaTypeData =
     if !isObjectWildcard(argumentData) then
       argumentData
     else
-      val parameterBounds = typeParameterBounds(parameter, Map.empty)
+      val parameterBounds = guardedTypeParameterBounds(parameter, visitedTypeParameters)
       if isObjectOnlyBound(parameterBounds) then
         argumentData
       else
@@ -546,14 +550,7 @@ private[processing] object TypeExtractor:
       explicitNullable: Boolean,
       visitedTypeParameters: Map[String, Int]
   )(using Context, AnnotationDefaults): ScalaTypeData =
-    val symbolId = typeParameterId(symbol)
-    val visitedCount = visitedTypeParameters.getOrElse(symbolId, 0)
-    val bounds =
-      if visitedCount >= 2 then
-        summon[AnnotationDefaults].runCaches.foreach(_.cuts += symbolId)
-        List(objectTypeData)
-      else
-        typeParameterBounds(symbol, visitedTypeParameters.updated(symbolId, visitedCount + 1))
+    val bounds = guardedTypeParameterBounds(symbol, visitedTypeParameters)
     val primaryBound = bounds.head
     ScalaTypeData(
       primaryBound.name(),
@@ -570,6 +567,16 @@ private[processing] object TypeExtractor:
       symbol.name.toString,
       bounds.asJava
     )
+
+  /** The bounds of a type parameter, or `Object` once it was reached twice on the way here. */
+  def guardedTypeParameterBounds(symbol: Symbol, visitedTypeParameters: Map[String, Int])(using Context, AnnotationDefaults): List[ScalaTypeData] =
+    val symbolId = typeParameterId(symbol)
+    val visitedCount = visitedTypeParameters.getOrElse(symbolId, 0)
+    if visitedCount >= 2 then
+      summon[AnnotationDefaults].runCaches.foreach(_.cuts += symbolId)
+      List(objectTypeData)
+    else
+      typeParameterBounds(symbol, visitedTypeParameters.updated(symbolId, visitedCount + 1))
 
   def typeParameterId(symbol: Symbol)(using Context): String =
     val owner = symbol.owner
