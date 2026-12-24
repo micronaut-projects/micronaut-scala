@@ -314,15 +314,17 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             AnnotationMetadata declared = declaration == null ? AnnotationMetadata.EMPTY_METADATA : declaration.getAnnotationMetadata();
             // Outside a type argument the model of the use has what the class declares, but not
             // what the class inherits
-            Set<String> declaredNames = declared.getDeclaredAnnotationNames();
-            if (!declaredNames.isEmpty()
-                && typeData.annotations().stream().map(ScalaAnnotationData::name).collect(Collectors.toSet()).containsAll(declaredNames)) {
+            if (typeData.declarationAnnotations() && !declared.isEmpty()) {
                 ScalaAnnotationMetadataBuilder builder = visitorContext.getScalaAnnotationMetadataBuilder();
-                AnnotationMetadata inherited = MutableAnnotationMetadata.of(declared);
-                for (String name : Set.copyOf(declaredNames)) {
-                    inherited = builder.removeAnnotation(inherited, name);
+                Set<String> declaredNames = Set.copyOf(declared.getDeclaredAnnotationNames());
+                declared = MutableAnnotationMetadata.of(declared);
+                for (ScalaAnnotationData annotation : typeData.annotations()) {
+                    ScalaAnnotationTypeData annotationType = annotation.annotationType();
+                    String container = annotationType == null ? null : annotationType.repeatableContainerName();
+                    if (declaredNames.contains(annotation.name()) || container != null && declaredNames.contains(container)) {
+                        declared = builder.removeAnnotation(declared, annotation.name());
+                    }
                 }
-                declared = inherited;
             }
             classAnnotations = withoutRemoved(declared);
             classAnnotationsVersion = currentVersion;

@@ -248,6 +248,43 @@ class Shelf extends Library
         !inLibrary.hasAnnotation('typeuse.Changed')
     }
 
+    void "an annotation of a use and that of the class it names are two"() {
+        given:
+        def element = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import io.micronaut.core.annotation.Indexed
+import jakarta.inject.Named
+import org.jspecify.annotations.NonNull
+
+@Named("class")
+class Book
+
+@Indexed(classOf[CharSequence])
+class Journal
+
+class Shelf:
+  def books: java.util.List[Book @Named("use")] = null
+  def journal: Journal @NonNull = null
+  def journals: java.util.List[Journal @NonNull] = null
+''')
+        def type = { String name -> element.findMethod(name).get().genericReturnType }
+        def book = type('books').firstTypeArgument.get()
+
+        expect:
+        book.stringValue(Named).get() == 'use'
+
+        when: 'that of the use is removed'
+        book.typeAnnotationMetadata.removeAnnotation(Named.name)
+
+        then: 'that of the class is there'
+        book.stringValue(Named).get() == 'class'
+
+        and: 'a repeatable one of the class is there once'
+        type('journal').getAnnotationValuesByType(Indexed).size() == 1
+        type('journals').firstTypeArgument.get().getAnnotationValuesByType(Indexed).size() == 1
+    }
+
     void "a predicate decides which annotations are removed from a use of a class when it is given"() {
         given:
         def argument = buildClassElement('typeuse.Shelf', '''

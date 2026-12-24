@@ -182,7 +182,7 @@ private[processing] object TypeExtractor:
           val symbol = applied.tycon.classSymbol
           val interfaceType = isInterfaceSymbol(symbol)
           val hierarchy = typeHierarchy(widened, symbol, name, primitiveName.isDefined, visitedTypes, visitedTypeParameters)
-          ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, typeArguments(symbol, applied.args, visitedTypes, visitedTypeParameters, typeTree.flatMap(appliedTypeArguments).getOrElse(Nil)), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol)
+          withPosition(ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, typeArguments(symbol, applied.args, visitedTypes, visitedTypeParameters, typeTree.flatMap(appliedTypeArguments).getOrElse(Nil)), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol))
         case _ =>
           val rawName = typeName(widened)
           val primitiveName = ScalaPrimitiveNames.get(rawName)
@@ -190,7 +190,11 @@ private[processing] object TypeExtractor:
           val symbol = widened.classSymbol
           val interfaceType = isInterfaceSymbol(symbol)
           val hierarchy = typeHierarchy(widened, symbol, name, primitiveName.isDefined, visitedTypes, visitedTypeParameters)
-          ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, java.util.Map.of(), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol)
+          withPosition(ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, java.util.Map.of(), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol))
+
+  /** Notes on a type whether [[typeAnnotationsFor]] gave it the annotations of its class. */
+  private def withPosition(typeData: ScalaTypeData)(using TypePosition): ScalaTypeData =
+    if summon[TypePosition] == TypePosition.TopLevel then typeData.withDeclarationAnnotations() else typeData
 
   /**
    * An array, from its component. An array component is a nested position: `Array[UserId]`

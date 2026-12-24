@@ -42,6 +42,8 @@ import java.util.Map;
  * @param lowerBounds The wildcard lower bounds
  * @param boundAnnotations For the type a variable with annotations of its own is bound to, the
  *     annotations of that type alone, which {@code annotations} has together with the variable's
+ * @param declarationAnnotations Whether {@code annotations} has those the class declares as well,
+ *     which only the type of a member or parameter has, and no type argument
  */
 @SuppressWarnings("ParameterNumber")
 public record ScalaTypeData(
@@ -61,7 +63,8 @@ public record ScalaTypeData(
     boolean wildcard,
     List<ScalaTypeData> upperBounds,
     List<ScalaTypeData> lowerBounds,
-    List<ScalaAnnotationData> boundAnnotations
+    List<ScalaAnnotationData> boundAnnotations,
+    boolean declarationAnnotations
 ) implements ScalaAnnotatedElementData {
 
     public ScalaTypeData {
@@ -94,7 +97,7 @@ public record ScalaTypeData(
         List<ScalaTypeData> lowerBounds
     ) {
         this(name, primitive, arrayDimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder, variableName, bounds,
-            wildcard, upperBounds, lowerBounds, Collections.emptyList());
+            wildcard, upperBounds, lowerBounds, Collections.emptyList(), false);
     }
 
     public ScalaTypeData(
@@ -164,7 +167,7 @@ public record ScalaTypeData(
      */
     public ScalaTypeData withTypeArguments(Map<String, ScalaTypeData> newTypeArguments) {
         return new ScalaTypeData(name, primitive, arrayDimensions, interfaceType, newTypeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType,
-            genericPlaceholder, variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
+            genericPlaceholder, variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations, declarationAnnotations);
     }
 
     /**
@@ -190,12 +193,12 @@ public record ScalaTypeData(
             .findFirst()
             .orElse(null);
         return new ScalaTypeData(name, primitive, arrayDimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, resolvedNativeType,
-            false, null, Collections.emptyList(), false, Collections.emptyList(), Collections.emptyList(), boundAnnotations);
+            false, null, Collections.emptyList(), false, Collections.emptyList(), Collections.emptyList(), boundAnnotations, declarationAnnotations);
     }
 
     public ScalaTypeData withArrayDimensions(int dimensions) {
         return new ScalaTypeData(name, primitive, dimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder,
-            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
+            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations, declarationAnnotations);
     }
 
     /**
@@ -209,6 +212,16 @@ public record ScalaTypeData(
             return this;
         }
         return new ScalaTypeData(name, primitive, arrayDimensions, true, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder,
-            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
+            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations, declarationAnnotations);
+    }
+
+    /**
+     * This type with a note that its annotations include those the class declares.
+     *
+     * @return The type
+     */
+    public ScalaTypeData withDeclarationAnnotations() {
+        return new ScalaTypeData(name, primitive, arrayDimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder,
+            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations, true);
     }
 }
