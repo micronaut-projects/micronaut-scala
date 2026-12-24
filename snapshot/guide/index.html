@@ -151,7 +151,7 @@
         <h1>Micronaut Scala</h1>
         <p></p>
         <p>Micronaut Scala compiler plugin and integration tests</p>
-        <p><strong>Version:</strong> 1.0.0-M3 </p>
+        <p><strong>Version:</strong> 1.0.0-SNAPSHOT </p>
     </div>
     
 <h1 id="introduction"><a class="anchor" href="#introduction"></a>1 Introduction</h1>
@@ -207,7 +207,7 @@ compiler-version suffix.</p>
 </div>
 <div class="paragraph">
 <p>Micronaut Scala has its own version, independent of Micronaut Core. This guide
-is built for version <code>1.0.0-M3</code>. The build requires JDK 25.</p>
+is built for version <code>1.0.0-SNAPSHOT</code>. The build requires JDK 25.</p>
 </div>
 </div>
 </div>
@@ -255,8 +255,8 @@ and choose a plugin artifact that matches your full Scala compiler version.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M3")
-runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M3")</code></pre>
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-SNAPSHOT")
+runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-SNAPSHOT")</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -328,7 +328,7 @@ qualifiers and the other framework features.</p>
 <a href="#introduction">Supported versions</a> for the available variants.</p>
 </div>
 <div class="paragraph">
-<p>The examples use the guide version <code>1.0.0-M3</code>. For a different Micronaut Scala
+<p>The examples use the guide version <code>1.0.0-SNAPSHOT</code>. For a different Micronaut Scala
 release, use that release version in both dependencies.</p>
 </div>
 </div>
@@ -1046,8 +1046,8 @@ dependencies {
     implementation("org.scala-lang:scala3-library_3:3.9.0")
     implementation("io.micronaut:micronaut-context:5.2.26")
 
-    scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M3")
-    runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M3")
+    scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-SNAPSHOT")
+    runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-SNAPSHOT")
 }
 
 tasks.withType&lt;ScalaCompile&gt;().configureEach {
@@ -1079,7 +1079,7 @@ configuration. Add runtime support as an application dependency:</p>
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="xml">&lt;properties&gt;
   &lt;scala.version&gt;3.9.0&lt;/scala.version&gt;
-  &lt;micronaut.scala.version&gt;1.0.0-M3&lt;/micronaut.scala.version&gt;
+  &lt;micronaut.scala.version&gt;1.0.0-SNAPSHOT&lt;/micronaut.scala.version&gt;
 &lt;/properties&gt;
 
 &lt;dependencies&gt;
@@ -1136,11 +1136,11 @@ the Scala Maven plugin version and compile executions are configured.</p>
 
 libraryDependencies ++= Seq(
   "io.micronaut" % "micronaut-context" % "5.2.26",
-  "io.micronaut.scala" % "micronaut-runtime-scala" % "1.0.0-M3" % Runtime
+  "io.micronaut.scala" % "micronaut-runtime-scala" % "1.0.0-SNAPSHOT" % Runtime
 )
 
 addCompilerPlugin(
-  "io.micronaut.scala" % "micronaut-inject-scala_3.9.0" % "1.0.0-M3"
+  "io.micronaut.scala" % "micronaut-inject-scala_3.9.0" % "1.0.0-SNAPSHOT"
 )
 
 javacOptions ++= Seq("--add-modules", "java.compiler")</code></pre>
@@ -1165,11 +1165,11 @@ The default binary-version suffix <code>_3</code> does not identify a published 
 
   def ivyDeps = Agg(
     ivy"io.micronaut:micronaut-context:5.2.26",
-    ivy"io.micronaut.scala:micronaut-runtime-scala:1.0.0-M3"
+    ivy"io.micronaut.scala:micronaut-runtime-scala:1.0.0-SNAPSHOT"
   )
 
   def scalacPluginIvyDeps = Agg(
-    ivy"io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M3"
+    ivy"io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-SNAPSHOT"
   )
 
   def scalacOptions = Seq("-J--add-modules=java.compiler")
@@ -1418,8 +1418,8 @@ class Managed extends StaticAnnotation, java.lang.annotation.Annotation:
 <div class="sectionbody">
 <div class="paragraph">
 <p>A Scala annotation extends <code>scala.annotation.StaticAnnotation</code> and declares its
-members as constructor parameters. Use <code>@Retention(RetentionPolicy.RUNTIME)</code>
-for Micronaut annotation processing and <code>@Target</code> to specify where it applies:</p>
+members as constructor parameters. Use <code>@Retention</code> to specify whether it is in the
+metadata Micronaut generates, and <code>@Target</code> to specify where it applies:</p>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
@@ -1430,6 +1430,12 @@ class Audited(val category: String = "general") extends StaticAnnotation
 @Audited(category = "billing")
 class Invoice(val total: Long)</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>An annotation without a <code>@Retention</code>, whether declared in Scala or in Java, is in the
+generated metadata at runtime, as if it declared <code>RetentionPolicy.RUNTIME</code>. This is the
+default of Micronaut&#8217;s processors for the other languages too, and not the <code>CLASS</code> of
+the Java language.</p>
 </div>
 <div class="paragraph">
 <p>If another annotation accepts your annotation type as a <code>classOf[&#8230;&#8203;]</code> argument
@@ -2410,15 +2416,16 @@ module also compares generated query metadata with an equivalent Java repository
 <div class="sectionbody">
 <div class="paragraph">
 <p><code>micronaut-inject-scala_3.9.0</code> runs inside the Scala compiler. It bundles the
-Micronaut and ASM classes it needs because the compiler loads plugins in an
-isolated classloader.</p>
+Micronaut, ASM and SnakeYAML classes it needs because the compiler loads plugins in an
+isolated classloader. With SnakeYAML, visitors that read your application&#8217;s configuration
+at compile time, such as the one of Micronaut OpenAPI, can read <code>application.yml</code>.</p>
 </div>
 <div class="paragraph">
 <p>The bundled dependencies are omitted from the published POM to avoid resolving
 them again as separate plugin jars. Its only declared dependency is
 <code>scala3-library_3</code> at the plugin&#8217;s own compiler version. Keep the compiler plugin on the compiler
 plugin configuration: putting it on an application&#8217;s runtime classpath can
-introduce conflicting copies of Micronaut and ASM.</p>
+introduce conflicting copies of Micronaut, ASM and SnakeYAML.</p>
 </div>
 </div>
 </div>
@@ -2479,7 +2486,7 @@ compiled against.</p>
 <div class="paragraph">
 <p>Visitors load their dependencies from the compilation classpath in preference
 to the compiler process&#8217;s own libraries. They share the JDK, Scala compiler
-classes and classes bundled with the plugin. This keeps libraries used by a
+classes and, except for SnakeYAML, classes bundled with the plugin. This keeps libraries used by a
 visitor, such as Jackson or SnakeYAML, separate from versions used by the build
 tool&#8217;s compiler infrastructure.</p>
 </div>
@@ -2656,20 +2663,38 @@ affect compile-time visitors.</p>
 <h2 id="_incremental_compilation">Incremental compilation</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Generated bean definitions are written directly into the class output directory.
-Build tools do not track them as outputs belonging to a particular source file.
-Deleting or renaming a bean&#8217;s source can therefore leave its generated definition
-and registration marker behind.</p>
+<p>Bean definitions such as <code>$Foo$Definition.class</code>, introspections, and their
+registration markers under <code>META-INF/micronaut/</code> belong to the source they were
+generated for. Build tools that use Zinc, such as Gradle and sbt, delete them when
+that source is deleted, or when it is compiled again and no longer needs them. The
+same applies to a class that a <code>TypeElementVisitor</code> of the kind <code>ISOLATING</code>
+generates, if the visitor names the element it is for.</p>
 </div>
 <div class="paragraph">
-<p>For example, <code>$Foo$Definition.class</code> and its marker under
-<code>META-INF/micronaut/io.micronaut.inject.BeanDefinitionReference/</code> may survive an
-incremental rebuild. The application can then still discover the old bean.
-A compilation that fails after generating files can also leave stale output.</p>
+<p>Some files can still be left behind by an incremental build:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Classes generated by a visitor of the kind <code>AGGREGATING</code>, which is the default,
+because they can describe several sources.</p>
+</li>
+<li>
+<p>Classes that a visitor generates without naming an element, or registers in a
+shared file under <code>META-INF/services/</code>.</p>
+</li>
+<li>
+<p>Other files that a visitor writes, such as an OpenAPI document. One such file can
+describe classes from many sources, so it is not tracked. It can also be
+incomplete if only some of those sources were compiled again.</p>
+</li>
+<li>
+<p>Files generated by a compilation that failed.</p>
+</li>
+</ul>
 </div>
 <div class="paragraph">
-<p>Run a clean build after deleting or renaming a bean, or when stale generated
-classes remain after a failed compilation.</p>
+<p>Run a clean build if such a file is out of date.</p>
 </div>
 <div class="paragraph">
 <p>Compiling to a jar archive (<code>-d app.jar</code>) or an in-memory virtual output is not
@@ -2860,9 +2885,9 @@ version pinning.</p>
 <h2 id="_a_deleted_bean_is_still_available">A deleted bean is still available</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Run a clean build after deleting or renaming a bean. Build tools do not track
-the generated bean definition as an output of its source, so an incremental
-build can leave the definition behind. See <a href="#limitations">Limitations</a>.</p>
+<p>Run a clean build. The definition was left behind by a compilation that failed, or
+by a version of the plugin that did not tell the build tool which source a
+generated definition belongs to. See <a href="#limitations">Limitations</a>.</p>
 </div>
 </div>
 </div>
