@@ -15,8 +15,10 @@
  */
 package io.micronaut.scala.processing
 
+import io.micronaut.core.annotation.Indexed
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 
+import jakarta.inject.Named
 import jakarta.inject.Singleton
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Min
@@ -102,7 +104,8 @@ class Book
 trait Repository[E]:
   def save(entity: E): E
 
-trait BookRepository extends Repository[Book @Valid]
+trait BookRepository extends Repository[Book @Valid]:
+  def book: Book
 ''')
         def argument = element.getTypeArguments('typeuse.Repository').get('E')
         def save = element.findMethod('save').get()
@@ -115,6 +118,65 @@ trait BookRepository extends Repository[Book @Valid]
         and: 'what is written at the use is known apart'
         argument.typeAnnotationMetadata.hasAnnotation(Valid)
         !argument.typeAnnotationMetadata.hasAnnotation(Singleton)
+
+        when: 'an annotation of the class is removed from the use'
+        argument.removeAnnotation(Singleton)
+
+        then: 'the class keeps it'
+        !argument.hasAnnotation(Singleton)
+        argument.hasAnnotation(Valid)
+        !argument.withArrayDimensions(1).fromArray().hasAnnotation(Singleton)
+        element.findMethod('book').get().returnType.hasAnnotation(Singleton)
+    }
+
+    void "an annotated use of a class has what the class inherits"() {
+        given:
+        def element = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import io.micronaut.core.annotation.Indexed
+import io.micronaut.scala.processing.fixtures.ExternalInheritedSingleton
+import jakarta.inject.Named
+import jakarta.validation.Valid
+
+@ExternalInheritedSingleton @Indexed(classOf[CharSequence])
+class Publication
+class Book extends Publication
+@Named("journal")
+class Journal extends Publication
+
+class Shelf:
+  def nested: java.util.List[Book @Valid] = null
+  def book: Book @Valid = null
+  def journal: Journal @Valid = null
+  def plain: Book = null
+  def plainJournal: Journal = null
+''')
+        def type = { String name -> element.findMethod(name).get().genericReturnType }
+        def nested = type('nested').firstTypeArgument.get()
+        def names = { it.annotationNames.findAll { !it.contains('.validation.') } as Set }
+        def inherited = 'io.micronaut.scala.processing.fixtures.ExternalInheritedSingleton'
+
+        expect:
+        names(type('plain')).contains(inherited)
+        type('plain').hasStereotype(Singleton)
+        names(nested) == names(type('plain'))
+        names(type('book')) == names(type('plain'))
+        names(type('journal')) == names(type('plainJournal'))
+        [nested, type('book'), type('journal')].every { it.hasStereotype(Singleton) && it.hasAnnotation(Valid) }
+
+        and: 'once'
+        [type('plain'), nested, type('book'), type('journal')]*.getAnnotationValuesByType(Indexed)*.size() == [1, 1, 1, 1]
+
+        when:
+        type('journal').removeAnnotation(inherited)
+        nested.removeStereotype(Singleton)
+
+        then:
+        !type('journal').hasAnnotation(inherited)
+        type('journal').hasAnnotation(Named)
+        !nested.hasStereotype(Singleton)
+        type('plain').hasStereotype(Singleton)
     }
 
     void "an annotation of the class removed from a use of it stays removed"() {
