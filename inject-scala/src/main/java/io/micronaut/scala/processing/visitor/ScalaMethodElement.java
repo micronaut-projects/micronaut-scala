@@ -363,7 +363,7 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         if (isPrivate() || overridden.isPrivate()) {
             return false;
         }
-        return overridesSignatureOf(overridden) && declaringTypeIsBelow(overridden);
+        return (overridesSignatureOf(overridden) || overridesGenericSignatureOf(overridden)) && declaringTypeIsBelow(overridden);
     }
 
     @Override
@@ -377,6 +377,40 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             return false;
         }
         return overridesSignatureOf(hiddenMethod) && declaringTypeIsBelow(hiddenMethod);
+    }
+
+    /**
+     * Whether the compiler resolved this method as an override of the other though the two differ
+     * on the JVM: {@code findById(id: Long)} overrides the {@code findById(id: ID)} of a
+     * {@code Repo[Book, Long]}, which takes an {@code Object}. Core generates the method forwarding
+     * the second to the first. Comparing the types instead would also match an overload Scala keeps
+     * apart, one taking a {@code Long} next to one taking a {@code java.lang.Long}.
+     *
+     * <p>Not for a method a trait implements. Core leaves out what such a method overrides, and
+     * scalac writes the forwarding method into classes only, so a bean introduced for the trait
+     * would have no implementation of the other.</p>
+     */
+    private boolean overridesGenericSignatureOf(MethodElement other) {
+        return !isDefault() && methodData.overriddenMethods().stream().anyMatch(overridden -> declaredAs(overridden, other));
+    }
+
+    /**
+     * Whether a method is the declaration a model describes, going by what it compiles to.
+     */
+    private static boolean declaredAs(ScalaMethodData method, MethodElement other) {
+        ParameterElement[] otherParameters = other.getParameters();
+        List<ScalaParameterData> parameters = method.parameters();
+        if (!method.name().equals(other.getName()) || parameters.size() != otherParameters.length) {
+            return false;
+        }
+        for (int i = 0; i < otherParameters.length; i++) {
+            ScalaTypeData type = parameters.get(i).type();
+            ClassElement otherType = otherParameters[i].getType();
+            if (type.arrayDimensions() != otherType.getArrayDimensions() || !type.name().equals(otherType.getName())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
