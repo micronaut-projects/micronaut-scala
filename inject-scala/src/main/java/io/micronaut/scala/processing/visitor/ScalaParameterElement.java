@@ -103,7 +103,7 @@ public final class ScalaParameterElement extends AbstractScalaElement implements
             return new ScalaParameterElement(methodElement, parameterData, visitorContext);
         }
         return new ScalaParameterElement(methodElement, parameterData, visitorContext,
-            visitorContext.ownerScope(declaringType.getName(), parameterData).memberView());
+            visitorContext.ownerScope(declaringType.getName(), parameterData).sharedView());
     }
 
     /**

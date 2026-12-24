@@ -743,8 +743,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     /**
      * The metadata of an inherited member as read through the given owning type: the member's
-     * shared metadata until a bean property of the owning type mutates it, and the owning
-     * type's own copy from then on.
+     * shared metadata until a mutation which belongs to the owning type, and the owning type's
+     * own copy from then on.
      *
      * @param owningTypeName The name of the type the member is read through
      * @param element The member
