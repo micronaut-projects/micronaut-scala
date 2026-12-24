@@ -751,11 +751,11 @@ private[processing] object TypeExtractor:
       // is another type parameter -- `S <: E`, with `E` unbounded -- to its class `Any`, and
       // `S` was recorded as bounded by `Object`, with no way back to `E` once `E` was bound:
       // `save[S <: E]` inherited through `Repo[String]` still returned `Object`.
-      case widened if widened.typeSymbol == Symbols.defn.AnyClass =>
-        Nil
-      // With the annotations written on it, which `widenDealias` drops.
-      case _ =>
-        List(tpe.widenDealiasKeepAnnots)
+      case widened =>
+        // With the annotations written on it, which `widenDealias` drops.
+        tpe.widenDealiasKeepAnnots match
+          case plain if plain eq widened => if widened.typeSymbol == Symbols.defn.AnyClass then Nil else List(widened)
+          case annotated => List(annotated)
 
   def lowerBounds(bounds: TypeBounds, visitedTypeParameters: Map[String, Int])(using Context, AnnotationDefaults): List[ScalaTypeData] =
     val lowerBound = bounds.lo.widenDealias

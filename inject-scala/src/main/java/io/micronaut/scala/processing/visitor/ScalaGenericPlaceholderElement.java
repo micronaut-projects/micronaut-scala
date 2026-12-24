@@ -73,7 +73,7 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
             return own;
         }
         ScalaTypeData bound = bounds.get(0);
-        if (bound.primitive() || Object.class.getName().equals(bound.name())) {
+        if (bound.primitive() || Object.class.getName().equals(bound.name()) && !bound.annotatedTypeUse()) {
             return own;
         }
         // The element of the bound has the annotations of its class, inherited ones included, and
