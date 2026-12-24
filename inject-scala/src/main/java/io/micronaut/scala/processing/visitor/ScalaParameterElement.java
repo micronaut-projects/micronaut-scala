@@ -114,7 +114,7 @@ public final class ScalaParameterElement extends AbstractScalaElement implements
      * @return The parameter of the copy
      */
     ScalaParameterElement ofCopy(MethodElement methodElement) {
-        return new ScalaParameterElement(methodElement, parameterData, visitorContext, getAnnotationMetadataToWrite());
+        return new ScalaParameterElement(methodElement, parameterData, visitorContext, getElementAnnotationMetadata());
     }
 
     /**

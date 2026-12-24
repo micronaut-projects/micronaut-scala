@@ -144,6 +144,22 @@ class Holder:
         moved.parameters[0].hasAnnotation(ADDED)
     }
 
+    void 'a method copied for the same owning type shares the annotations of its parameters both ways'() {
+        given:
+        def save = find(type(buildClassElement('test.Holder', SOURCE), 'left'), 'save')
+        def copy = save.withNewOwningType(save.owningType)
+
+        when: 'the copy is changed, and then the original'
+        copy.parameters[0].annotate(ADDED)
+        save.parameters[0].annotate('test.AddedLater')
+
+        then:
+        save.parameters[0].hasAnnotation(ADDED)
+        copy.parameters[0].hasAnnotation('test.AddedLater')
+        copy.parameters[0].methodElement.is(copy)
+        save.parameters[0].methodElement.is(save)
+    }
+
     void 'a method given a read-only owning type, or read through one, keeps its annotations to itself'() {
         given:
         Map<String, Boolean> kept = [:]
