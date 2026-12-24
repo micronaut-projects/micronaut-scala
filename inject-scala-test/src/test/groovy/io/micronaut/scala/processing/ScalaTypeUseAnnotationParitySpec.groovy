@@ -205,6 +205,77 @@ class Shelf:
         type.hasAnnotation(Valid)
     }
 
+    void "an annotation removed from the type of a method is removed from it as a subclass has it"() {
+        given: 'the subclass is read first, and no visitor changes a type for the annotation it has'
+        def shelf = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import jakarta.inject.{Named, Singleton}
+import org.jspecify.annotations.NonNull
+
+@Singleton @Named("book")
+class Book
+
+class Library:
+  def books: java.util.List[Book @NonNull] = null
+
+class Shelf extends Library
+''')
+        def book = { it.findMethod('books').get().genericReturnType.firstTypeArgument.get() }
+        def inShelf = book(shelf)
+        def inLibrary = book(shelf.superType.get())
+
+        expect:
+        inShelf.hasAnnotation(Singleton)
+        inLibrary.hasAnnotation(Singleton)
+
+        when:
+        inLibrary.removeAnnotation(Singleton)
+
+        then:
+        !inLibrary.hasAnnotation(Singleton)
+        !inShelf.hasAnnotation(Singleton)
+        inShelf.hasAnnotation(Named)
+
+        when: 'the subclass has changed its own'
+        inShelf.annotate('typeuse.Changed')
+        inLibrary.removeAnnotation(Named)
+
+        then:
+        !inLibrary.hasAnnotation(Named)
+        inShelf.hasAnnotation(Named)
+        !inShelf.hasAnnotation(Singleton)
+        !inLibrary.hasAnnotation('typeuse.Changed')
+    }
+
+    void "a predicate decides which annotations are removed from a use of a class when it is given"() {
+        given:
+        def argument = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import jakarta.inject.{Named, Singleton}
+import jakarta.validation.Valid
+
+@Singleton @Named("book")
+class Book
+
+class Shelf:
+  def books: java.util.List[Book @Valid] = null
+''').findMethod('books').get().genericReturnType.firstTypeArgument.get()
+        def names = [Singleton.name] as Set
+
+        when:
+        argument.removeAnnotationIf { it.annotationName in names }
+        names.clear()
+        names.add(Named.name)
+
+        then:
+        !argument.hasAnnotation(Singleton)
+        argument.hasAnnotation(Named)
+        argument.hasAnnotation(Valid)
+        !argument.withArrayDimensions(1).fromArray().hasAnnotation(Singleton)
+    }
+
     void "does not merge the parameter class's own annotations into the parameter"() {
         when:
         def definition = buildBeanDefinition('typeuse.Test', '''

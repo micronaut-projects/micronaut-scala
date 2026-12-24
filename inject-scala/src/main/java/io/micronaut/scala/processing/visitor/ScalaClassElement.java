@@ -105,9 +105,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     // see isolateMembers.
     private @Nullable ElementAnnotationMetadataFactory memberMetadataFactory;
     // The annotations of this use of the type, or null for one without an annotated type use
-    private @Nullable ElementAnnotationMetadata typeUseMetadata;
-    // What was removed from this use of the type, which the class it names still has
-    private final List<UnaryOperator<AnnotationMetadata>> typeUseRemovals = new ArrayList<>(0);
+    private @Nullable OwnerScopedAnnotationMetadata typeUseMetadata;
     private @Nullable AnnotationMetadata classAnnotations;
     private int classAnnotationsVersion = -1;
     // Whether the annotations were given to withAnnotationMetadata, and so are all this has
@@ -258,11 +256,10 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (typeUseMetadata == null) {
             return;
         }
-        typeUseRemovals.addAll(declared.typeUseRemovals);
         ScalaAnnotationMetadataBuilder builder = visitorContext.getScalaAnnotationMetadataBuilder();
         if (declared.typeUseMetadata != null) {
             if (declared.typeUseMetadata.getAnnotationMetadata() instanceof MutableAnnotationMetadata shared) {
-                typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, builder).propertyComponentView();
+                typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, declared.typeUseMetadata.removals(), builder).propertyComponentView();
             }
         } else if (declared.typeData.annotatedTypeUse()) {
             // A type variable, bound here. It has what the variable has at the time, which visitors
@@ -285,21 +282,24 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      */
     @Override
     public AnnotationMetadata getAnnotationMetadata() {
-        AnnotationMetadata annotationMetadata = super.getAnnotationMetadata();
         if (typeUseMetadata == null || presetAnnotationMetadata) {
-            return annotationMetadata;
+            return super.getAnnotationMetadata();
         }
-        if (typeData.annotatedTypeUse() || annotationMetadata.isEmpty()) {
-            // What the model of a type argument has is written on it alone: the `Book @Valid` of a
-            // `CrudRepository[Book @Valid, Long]` is as much an entity as a `Book` is
-            annotationMetadata = classAnnotations();
-            if (annotationMetadata.isEmpty()) {
-                return typeUseMetadata.getAnnotationMetadata();
-            }
-        } else {
-            annotationMetadata = withoutRemoved(annotationMetadata);
+        AnnotationMetadata annotationMetadata = annotationsApartFromTypeUse();
+        if (annotationMetadata.isEmpty()) {
+            return typeUseMetadata.getAnnotationMetadata();
         }
         return typeUseMetadata.isEmpty() ? annotationMetadata : new AnnotationMetadataHierarchy(true, annotationMetadata, typeUseMetadata);
+    }
+
+    /**
+     * The annotations of an annotated use of a type which are not its own.
+     */
+    private AnnotationMetadata annotationsApartFromTypeUse() {
+        AnnotationMetadata annotationMetadata = super.getAnnotationMetadata();
+        // What the model of a type argument has is written on it alone: the `Book @Valid` of a
+        // `CrudRepository[Book @Valid, Long]` is as much an entity as a `Book` is
+        return typeData.annotatedTypeUse() || annotationMetadata.isEmpty() ? classAnnotations() : withoutRemoved(annotationMetadata);
     }
 
     /**
@@ -330,11 +330,11 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     private AnnotationMetadata withoutRemoved(AnnotationMetadata annotationMetadata) {
-        if (typeUseRemovals.isEmpty() || annotationMetadata.isEmpty()) {
+        if (typeUseMetadata == null || typeUseMetadata.removals().isEmpty() || annotationMetadata.isEmpty()) {
             return annotationMetadata;
         }
         AnnotationMetadata remaining = MutableAnnotationMetadata.of(annotationMetadata);
-        for (UnaryOperator<AnnotationMetadata> removal : typeUseRemovals) {
+        for (UnaryOperator<AnnotationMetadata> removal : typeUseMetadata.removals()) {
             remaining = removal.apply(remaining);
         }
         return remaining;
@@ -348,7 +348,21 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     @Override
     public <T extends Annotation> Element removeAnnotationIf(Predicate<AnnotationValue<T>> predicate) {
-        removeFromTypeUse(metadata -> visitorContext.getScalaAnnotationMetadataBuilder().removeAnnotationIf(metadata, predicate));
+        if (typeUseMetadata != null && !presetAnnotationMetadata) {
+            // The predicate is the visitor's, and can answer differently later
+            ScalaAnnotationMetadataBuilder builder = visitorContext.getScalaAnnotationMetadataBuilder();
+            Set<String> removed = new HashSet<>();
+            builder.<T>removeAnnotationIf(MutableAnnotationMetadata.of(annotationsApartFromTypeUse()), value -> {
+                boolean matches = predicate.test(value);
+                if (matches) {
+                    removed.add(value.getAnnotationName());
+                }
+                return matches;
+            });
+            if (!removed.isEmpty()) {
+                removeFromTypeUse(metadata -> builder.removeAnnotationIf(metadata, value -> removed.contains(value.getAnnotationName())));
+            }
+        }
         return super.removeAnnotationIf(predicate);
     }
 
@@ -360,7 +374,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     private void removeFromTypeUse(UnaryOperator<AnnotationMetadata> removal) {
         if (typeUseMetadata != null && !presetAnnotationMetadata) {
-            typeUseRemovals.add(removal);
+            typeUseMetadata.addRemoval(removal);
             classAnnotations = null;
         }
     }
@@ -1423,8 +1437,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (typeUseMetadata != null) {
             // What visitors have added to this use of the type, and to its arguments
             copied.typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
-                MutableAnnotationMetadata.of(typeUseMetadata.getAnnotationMetadata()), visitorContext.getScalaAnnotationMetadataBuilder()).memberView();
-            copied.typeUseRemovals.addAll(typeUseRemovals);
+                MutableAnnotationMetadata.of(typeUseMetadata.getAnnotationMetadata()),
+                new ArrayList<>(typeUseMetadata.removals()),
+                visitorContext.getScalaAnnotationMetadataBuilder()).memberView();
             copied.presetAnnotationMetadata = presetAnnotationMetadata;
             if (newTypeData.typeArguments().equals(typeData.typeArguments())) {
                 copied.typeArgumentElements = getTypeArguments();
