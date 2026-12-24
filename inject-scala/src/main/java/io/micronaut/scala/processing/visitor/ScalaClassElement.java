@@ -304,26 +304,13 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     /**
-     * The annotations of the class this is a use of, without those the use has itself and those
-     * that were removed from it.
+     * The annotations of the class this is a use of, without those that were removed from it.
      */
     private AnnotationMetadata classAnnotations() {
         int currentVersion = visitorContext.mutationVersion();
         if (classAnnotations == null || classAnnotationsVersion != currentVersion) {
             ClassElement declaration = declaration();
             AnnotationMetadata declared = declaration == null ? AnnotationMetadata.EMPTY_METADATA : declaration.getAnnotationMetadata();
-            // Outside a type argument the model of the use has what the class declares, but not
-            // what the class inherits
-            Set<String> declaredNames = declared.getDeclaredAnnotationNames();
-            if (!declaredNames.isEmpty()
-                && typeData.annotations().stream().map(ScalaAnnotationData::name).collect(Collectors.toSet()).containsAll(declaredNames)) {
-                ScalaAnnotationMetadataBuilder builder = visitorContext.getScalaAnnotationMetadataBuilder();
-                AnnotationMetadata inherited = MutableAnnotationMetadata.of(declared);
-                for (String name : Set.copyOf(declaredNames)) {
-                    inherited = builder.removeAnnotation(inherited, name);
-                }
-                declared = inherited;
-            }
             classAnnotations = withoutRemoved(declared);
             classAnnotationsVersion = currentVersion;
         }

@@ -219,11 +219,15 @@ private[processing] object TypeExtractor:
       case None => typeData(component, visitedTypes, visitedTypeParameters, None, Nil)
     // An array of Unit is an array of BoxedUnit in the class file (TypeErasure.eraseArray erases
     // the element as a value, not as a result type), never the `void[]` the JVM has no class for.
-    // An `Array[Long | Null]` is an `Object[]`, and no `Long[]` is made for it to be given as one.
+    // An `Array[Long | Null]` is an `Object[]`, and no `Long[]` is made for it to be given as one,
+    // while an `Array[Unit | Null]` is a `BoxedUnit[]` too.
     val compiledElement =
       if componentType.primitive() && componentType.arrayDimensions == 0 && componentType.name() == "void" then
         Some(Symbols.defn.BoxedUnitClass.typeRef)
-      else if isNullableValue(component) then Some(Symbols.defn.ObjectType)
+      else if isNullableValue(component) then
+        TypeErasure.erasure(Symbols.defn.ArrayOf(component)) match
+          case JavaArrayType(erased) => Some(erased)
+          case _ => None
       else None
     val elementType = compiledElement match
       case Some(compiled) =>
@@ -457,8 +461,8 @@ private[processing] object TypeExtractor:
       Nil
 
   /**
-   * The annotations of a type as written, plus -- outside a nested position -- the ones its own
-   * symbol declares.
+   * The annotations of a type as written, or -- outside a nested position, if there are none --
+   * the ones its own symbol declares.
    *
    * The symbol's annotations are what carries a supertype's stereotypes down to a subclass, and
    * what lets a type variable report the annotations of its bound. At a type argument they are
@@ -468,7 +472,9 @@ private[processing] object TypeExtractor:
    * the use. Java builds a type argument from the type mirror and reports only what was written
    * there, and an annotation that acts by its presence alone acts on the difference.
    *
-   * A type variable is unaffected: it is built by `typeParameterData`, not here.
+   * An annotated use has what was written alone in any position: its element adds the
+   * annotations of the class, and an annotation of the use removed from it must not take one of
+   * the class with it. A type variable has no such element, and keeps what it declares.
    */
   def typeAnnotationsFor(
       symbol: Symbol,
@@ -476,8 +482,12 @@ private[processing] object TypeExtractor:
       explicitNullable: Boolean
   )(using Context, AnnotationDefaults, TypePosition): List[ScalaAnnotationData] =
     val nullable = if explicitNullable then List(NullableAnnotationData) else Nil
+    // which no element of a class would add
+    val typeParameter = symbol != Symbols.NoSymbol && symbol.isTypeParam
     val declared =
-      if summon[TypePosition] == TypePosition.TopLevel then annotations(symbol) else Nil
+      if summon[TypePosition] == TypePosition.TopLevel && (typeParameter || typeAnnotations.isEmpty && !explicitNullable) then
+        annotations(symbol)
+      else Nil
     nullable ++ typeAnnotations.map(annotationData(_, Set.empty)) ++ declared
 
   /**
@@ -700,7 +710,7 @@ private[processing] object TypeExtractor:
 
   def upperBounds(bounds: TypeBounds, visitedTypeParameters: Map[String, Int])(using Context, AnnotationDefaults): List[ScalaTypeData] =
     val upperBound = bounds.hi.widenDealias
-    val upperBoundTypes = erasedBoundFirst(upperBound, upperBoundTypesFor(upperBound))
+    val upperBoundTypes = erasedBoundFirst(upperBound, upperBoundTypesFor(bounds.hi))
     if upperBoundTypes.isEmpty then
       List(objectTypeData)
     else
@@ -741,10 +751,11 @@ private[processing] object TypeExtractor:
       // is another type parameter -- `S <: E`, with `E` unbounded -- to its class `Any`, and
       // `S` was recorded as bounded by `Object`, with no way back to `E` once `E` was bound:
       // `save[S <: E]` inherited through `Repo[String]` still returned `Object`.
-      case widened if widened.typeSymbol == Symbols.defn.AnyClass =>
-        Nil
       case widened =>
-        List(widened)
+        // With the annotations written on it, which `widenDealias` drops.
+        tpe.widenDealiasKeepAnnots match
+          case plain if plain eq widened => if widened.typeSymbol == Symbols.defn.AnyClass then Nil else List(widened)
+          case annotated => List(annotated)
 
   def lowerBounds(bounds: TypeBounds, visitedTypeParameters: Map[String, Int])(using Context, AnnotationDefaults): List[ScalaTypeData] =
     val lowerBound = bounds.lo.widenDealias

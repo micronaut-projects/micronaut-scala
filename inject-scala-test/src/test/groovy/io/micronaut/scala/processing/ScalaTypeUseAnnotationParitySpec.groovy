@@ -16,6 +16,7 @@
 package io.micronaut.scala.processing
 
 import io.micronaut.core.annotation.Indexed
+import io.micronaut.core.annotation.Introspected
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 
 import jakarta.inject.Named
@@ -246,6 +247,121 @@ class Shelf extends Library
         inShelf.hasAnnotation(Named)
         !inShelf.hasAnnotation(Singleton)
         !inLibrary.hasAnnotation('typeuse.Changed')
+    }
+
+    void "an annotation of a use and that of the class it names are two"() {
+        given:
+        def element = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import io.micronaut.core.annotation.Indexed
+import jakarta.inject.Named
+import org.jspecify.annotations.NonNull
+
+@Named("class")
+class Book
+
+@Indexed(classOf[CharSequence])
+class Journal
+
+class Shelf:
+  def books: java.util.List[Book @Named("use")] = null
+  def book: Book @Named("use") = null
+  def journal: Journal @NonNull = null
+  def journals: java.util.List[Journal @NonNull] = null
+''')
+        def type = { String name -> element.findMethod(name).get().genericReturnType }
+        def uses = [type('books').firstTypeArgument.get(), type('book')]
+
+        expect:
+        uses*.stringValue(Named)*.get() == ['use', 'use']
+
+        and: 'what is written at a use is known apart'
+        !type('journal').typeAnnotationMetadata.empty
+        !type('journal').typeAnnotationMetadata.hasAnnotation(Indexed)
+
+        when: 'that of the use is removed'
+        uses*.typeAnnotationMetadata*.removeAnnotation(Named.name)
+
+        then: 'that of the class is there'
+        uses*.stringValue(Named)*.get() == ['class', 'class']
+
+        and: 'a repeatable one of the class is there once'
+        type('journal').getAnnotationValuesByType(Indexed).size() == 1
+        type('journals').firstTypeArgument.get().getAnnotationValuesByType(Indexed).size() == 1
+    }
+
+    void "an annotated use of a type parameter or a parent keeps what they declare"() {
+        when:
+        def element = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import io.micronaut.scala.processing.fixtures.{ExternalAnnotatedBase, ExternalInheritedSingleton}
+import jakarta.inject.Named
+import org.jspecify.annotations.NonNull
+
+@ExternalInheritedSingleton
+class Library
+
+class FromLibrary extends (ExternalAnnotatedBase @NonNull)
+
+class Shelf[@Named("variable") T] extends (Library @NonNull):
+  def plain: T = null.asInstanceOf[T]
+  def annotated: T @NonNull = null.asInstanceOf[T]
+  def fromLibrary: FromLibrary = null
+''')
+        def type = { String name -> element.findMethod(name).get().genericReturnType }
+
+        then:
+        type('annotated').nonNull
+        type('annotated').stringValue(Named) == type('plain').stringValue(Named)
+        type('plain').stringValue(Named).get() == 'variable'
+
+        and:
+        element.hasStereotype(Singleton)
+        element.superType.get().hasStereotype(Singleton)
+
+        and: 'a parent that is not compiled with it'
+        element.findMethod('fromLibrary').get().returnType.hasStereotype(Singleton)
+    }
+
+    void "a type parameter has the annotations of the class and of the use in its bound"() {
+        given:
+        def element = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import io.micronaut.core.annotation.{Indexed, Introspected}
+import io.micronaut.scala.processing.fixtures.{ExternalAnnotatedBase, ExternalInheritedSingleton}
+import jakarta.inject.Named
+import org.jspecify.annotations.NonNull
+
+@ExternalInheritedSingleton
+class Publication
+
+@Introspected @Named("class") @Indexed(classOf[CharSequence])
+class Book extends Publication
+
+class Shelf:
+  def nullable[T <: Book | Null](book: T): Unit = ()
+  def annotated[T <: Book @Named("use")](book: T): Unit = ()
+  def ofAnother[T <: Book | Null, U <: T](book: U): Unit = ()
+  def library[T <: ExternalAnnotatedBase @NonNull](book: T): Unit = ()
+  def plain[T <: Book](book: T): Unit = ()
+  def ofObject[T <: Object @NonNull](value: T): Unit = ()
+  def ofAny[T <: Any @NonNull](value: T): Unit = ()
+  def unbounded[T](value: T): Unit = ()
+''')
+        def type = { String name -> element.findMethod(name).get().parameters[0].genericType }
+
+        expect:
+        ['nullable', 'annotated', 'plain', 'ofAnother', 'library'].findAll { type(it).hasAnnotation(Introspected) } == ['nullable', 'annotated', 'plain', 'ofAnother']
+        ['nullable', 'annotated', 'plain', 'ofAnother', 'library'].findAll { type(it).hasStereotype(Singleton) } == ['nullable', 'annotated', 'plain', 'ofAnother', 'library']
+        ['nullable', 'annotated', 'plain'].every { type(it).getAnnotationValuesByType(Indexed).size() == 1 }
+        type('nullable').nullable
+        ['library', 'ofObject', 'ofAny', 'unbounded'].findAll { type(it).nonNull } == ['library', 'ofObject', 'ofAny']
+        ['ofObject', 'ofAny', 'unbounded'].every { type(it).name == Object.name }
+        type('nullable').stringValue(Named).get() == 'class'
+        type('annotated').stringValue(Named).get() == 'use'
     }
 
     void "a predicate decides which annotations are removed from a use of a class when it is given"() {

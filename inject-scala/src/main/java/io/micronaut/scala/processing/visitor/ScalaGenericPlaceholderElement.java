@@ -73,11 +73,14 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
             return own;
         }
         ScalaTypeData bound = bounds.get(0);
-        if (bound.primitive() || Object.class.getName().equals(bound.name())) {
+        if (bound.primitive() || Object.class.getName().equals(bound.name()) && !bound.annotatedTypeUse()) {
             return own;
         }
-        // `of` clones, so the cached metadata of the bound is not mutated here.
-        MutableAnnotationMetadata combined = MutableAnnotationMetadata.of(visitorContext.annotationMetadata(bound));
+        // The element of the bound has the annotations of its class, inherited ones included, and
+        // those written in the bound, as in `Book | Null`. The data of the bound has only some of
+        // them. `of` clones, so the metadata of that element is not mutated here.
+        MutableAnnotationMetadata combined = MutableAnnotationMetadata.of(
+            visitorContext.getElementFactory().newClassElement(bound).getAnnotationMetadata());
         combined.addAnnotationMetadata(own);
         return combined;
     }
