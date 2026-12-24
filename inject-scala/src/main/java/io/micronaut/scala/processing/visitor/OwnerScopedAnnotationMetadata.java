@@ -23,6 +23,8 @@ import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.annotation.Annotation;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -56,6 +58,26 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
     @Override
     public AnnotationMetadata getAnnotationMetadata() {
         return scope.current();
+    }
+
+    /**
+     * What was removed from the element this is the metadata of and has to be removed as well
+     * from annotations it takes from elsewhere. It is shared for as long as the metadata is.
+     *
+     * @return The removals
+     */
+    List<UnaryOperator<AnnotationMetadata>> removals() {
+        return scope.removals;
+    }
+
+    /**
+     * Adds to the {@link #removals()}.
+     *
+     * @param removal The removal
+     */
+    void addRemoval(UnaryOperator<AnnotationMetadata> removal) {
+        scope.startMutation(ownerMutation);
+        scope.removals.add(removal);
     }
 
     @Override
@@ -95,9 +117,19 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
         private final ScalaAnnotationMetadataBuilder annotationMetadataBuilder;
         @Nullable
         private MutableAnnotationMetadata owned;
+        // Shared like the metadata, and copied with it
+        private List<UnaryOperator<AnnotationMetadata>> removals = new ArrayList<>(0);
 
         Scope(MutableAnnotationMetadata shared, ScalaAnnotationMetadataBuilder annotationMetadataBuilder) {
             this(() -> shared, annotationMetadataBuilder);
+        }
+
+        Scope(
+            MutableAnnotationMetadata shared,
+            List<UnaryOperator<AnnotationMetadata>> removals,
+            ScalaAnnotationMetadataBuilder annotationMetadataBuilder) {
+            this(shared, annotationMetadataBuilder);
+            this.removals = removals;
         }
 
         /**
@@ -118,7 +150,7 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
          *
          * @return The view
          */
-        ElementAnnotationMetadata sharedView() {
+        OwnerScopedAnnotationMetadata sharedView() {
             return new OwnerScopedAnnotationMetadata(this, false);
         }
 
@@ -128,7 +160,7 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
          *
          * @return The view
          */
-        ElementAnnotationMetadata ownerView() {
+        OwnerScopedAnnotationMetadata ownerView() {
             return new OwnerScopedAnnotationMetadata(this, true);
         }
 
@@ -137,11 +169,16 @@ final class OwnerScopedAnnotationMetadata implements ElementAnnotationMetadata {
         }
 
         private AnnotationMetadata mutate(boolean ownerMutation, UnaryOperator<AnnotationMetadata> mutation) {
-            if (ownerMutation && owned == null) {
-                owned = MutableAnnotationMetadata.of(shared.get());
-            }
+            startMutation(ownerMutation);
             annotationMetadataBuilder.recordMutation();
             return mutation.apply(current());
+        }
+
+        private void startMutation(boolean ownerMutation) {
+            if (ownerMutation && owned == null) {
+                owned = MutableAnnotationMetadata.of(shared.get());
+                removals = new ArrayList<>(removals);
+            }
         }
     }
 }
