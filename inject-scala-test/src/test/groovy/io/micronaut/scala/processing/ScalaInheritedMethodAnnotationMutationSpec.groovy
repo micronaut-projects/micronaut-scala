@@ -18,7 +18,9 @@ package io.micronaut.scala.processing
 import io.micronaut.inject.ast.ClassElement
 import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.MethodElement
+import io.micronaut.inject.visitor.VisitorContext
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import io.micronaut.scala.processing.test.ScalaVisitorContextCaptureVisitor
 import spock.lang.Unroll
 
 /**
@@ -120,6 +122,55 @@ class Holder:
         !find(left, 'save').withNewOwningType(right).hasAnnotation(ADDED)
         find(right, 'save').withNewOwningType(left).hasAnnotation(ADDED)
         find(left, 'save').withNewOwningType(left).hasAnnotation(ADDED)
+    }
+
+    void 'the parameters of a method given another owning type belong to that method'() {
+        given:
+        def holder = buildClassElement('test.Holder', SOURCE)
+        def right = type(holder, 'right')
+        def save = find(type(holder, 'left'), 'save')
+        save.annotate(ADDED)
+        save.parameters[0].annotate(ADDED)
+
+        when:
+        def moved = save.withNewOwningType(right)
+
+        then: 'a visitor reading the method through its parameter gets the one of the new owner'
+        moved.parameters[0].methodElement.is(moved)
+        moved.parameters[0].methodElement.owningType.name == 'test.Right'
+        !moved.parameters[0].methodElement.hasAnnotation(ADDED)
+
+        and: 'what was added to the parameter itself is still shared'
+        moved.parameters[0].hasAnnotation(ADDED)
+    }
+
+    void 'a method given a read-only owning type, or read through one, keeps its annotations to itself'() {
+        given:
+        Map<String, Boolean> kept = [:]
+        Map<String, Boolean> shared = [:]
+
+        when:
+        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
+            def readOnly = ctx.elementAnnotationMetadataFactory.readOnly()
+            def lookup = { String name -> find(ctx.getClassElement(name).orElseThrow(), 'save') }
+            def write = { String key, MethodElement method, String owner ->
+                method.annotate(ADDED)
+                method.parameters[0].annotate(ADDED)
+                kept[key] = method.hasAnnotation(ADDED) && method.parameters[0].hasAnnotation(ADDED)
+                shared[key] = lookup(owner).hasAnnotation(ADDED) || lookup(owner).parameters[0].hasAnnotation(ADDED)
+            }
+            def readOnlyLeft = ctx.getClassElement('test.Left', readOnly).orElseThrow()
+            write('same type', lookup('test.Left').withNewOwningType(readOnlyLeft), 'test.Left')
+            write('other type', lookup('test.Right').withNewOwningType(readOnlyLeft), 'test.Left')
+            write('from a read-only type', find(readOnlyLeft, 'save')
+                .withNewOwningType(ctx.getClassElement('test.Right').orElseThrow()), 'test.Right')
+        }) {
+            buildClassElement('test.Holder', SOURCE)
+        }
+
+        then:
+        kept == ['same type': true, 'other type': true, 'from a read-only type': true]
+        shared == ['same type': false, 'other type': false, 'from a read-only type': false]
     }
 
     void 'an annotation added to an inherited field or parameter is there through every type'() {

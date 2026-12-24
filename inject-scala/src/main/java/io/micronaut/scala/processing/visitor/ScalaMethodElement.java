@@ -301,14 +301,15 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
     public MethodElement withNewOwningType(ClassElement owningType) {
         // Another owner has metadata of its own for the method, one for all the copies made for
         // that owner: Micronaut Data records the query it derived by annotating whichever copy
-        // the visitor was handed, and the definition writer reads a later one.
+        // the visitor was handed, and the definition writer reads a later one. A read-only view
+        // of an owner keeps its own copy, and a method read through one stays read-only. The
+        // parameters are new as well: each names the method it belongs to, and they share their
+        // annotations with those of this method.
         if (presetAnnotationMetadata == null
             && owningType instanceof ScalaClassElement newOwner
-            && !newOwner.getName().equals(this.owningType.getName())
+            && (newOwner.isIsolated() || !newOwner.getName().equals(this.owningType.getName()))
             && !(this.owningType instanceof ScalaClassElement currentOwner && currentOwner.isIsolated())) {
-            ScalaMethodElement methodElement = newOwner.inheritedMethodElement(declaringType, methodData);
-            methodElement.replaceParameters(parameters);
-            return methodElement;
+            return newOwner.inheritedMethodElement(declaringType, methodData);
         }
         // The copy shares this method's own mutable metadata rather than a snapshot of it, for
         // the same reason. Sharing the delegate is also what keeps the class's annotations out
