@@ -265,24 +265,63 @@ class Journal
 
 class Shelf:
   def books: java.util.List[Book @Named("use")] = null
+  def book: Book @Named("use") = null
   def journal: Journal @NonNull = null
   def journals: java.util.List[Journal @NonNull] = null
 ''')
         def type = { String name -> element.findMethod(name).get().genericReturnType }
-        def book = type('books').firstTypeArgument.get()
+        def uses = [type('books').firstTypeArgument.get(), type('book')]
 
         expect:
-        book.stringValue(Named).get() == 'use'
+        uses*.stringValue(Named)*.get() == ['use', 'use']
+
+        and: 'what is written at a use is known apart'
+        !type('journal').typeAnnotationMetadata.empty
+        !type('journal').typeAnnotationMetadata.hasAnnotation(Indexed)
 
         when: 'that of the use is removed'
-        book.typeAnnotationMetadata.removeAnnotation(Named.name)
+        uses*.typeAnnotationMetadata*.removeAnnotation(Named.name)
 
         then: 'that of the class is there'
-        book.stringValue(Named).get() == 'class'
+        uses*.stringValue(Named)*.get() == ['class', 'class']
 
         and: 'a repeatable one of the class is there once'
         type('journal').getAnnotationValuesByType(Indexed).size() == 1
         type('journals').firstTypeArgument.get().getAnnotationValuesByType(Indexed).size() == 1
+    }
+
+    void "an annotated use of a type parameter or a parent keeps what they declare"() {
+        when:
+        def element = buildClassElement('typeuse.Shelf', '''
+package typeuse
+
+import io.micronaut.scala.processing.fixtures.{ExternalAnnotatedBase, ExternalInheritedSingleton}
+import jakarta.inject.Named
+import org.jspecify.annotations.NonNull
+
+@ExternalInheritedSingleton
+class Library
+
+class FromLibrary extends (ExternalAnnotatedBase @NonNull)
+
+class Shelf[@Named("variable") T] extends (Library @NonNull):
+  def plain: T = null.asInstanceOf[T]
+  def annotated: T @NonNull = null.asInstanceOf[T]
+  def fromLibrary: FromLibrary = null
+''')
+        def type = { String name -> element.findMethod(name).get().genericReturnType }
+
+        then:
+        type('annotated').nonNull
+        type('annotated').stringValue(Named) == type('plain').stringValue(Named)
+        type('plain').stringValue(Named).get() == 'variable'
+
+        and:
+        element.hasStereotype(Singleton)
+        element.superType.get().hasStereotype(Singleton)
+
+        and: 'a parent that is not compiled with it'
+        element.findMethod('fromLibrary').get().returnType.hasStereotype(Singleton)
     }
 
     void "a predicate decides which annotations are removed from a use of a class when it is given"() {

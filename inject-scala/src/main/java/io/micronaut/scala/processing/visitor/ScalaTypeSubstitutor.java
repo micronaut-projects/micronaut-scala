@@ -154,8 +154,7 @@ final class ScalaTypeSubstitutor {
             typeParameter.wildcard(),
             typeParameter.upperBounds(),
             typeParameter.lowerBounds(),
-            typeParameter.boundAnnotations(),
-            typeParameter.declarationAnnotations()
+            typeParameter.boundAnnotations()
         );
     }
 
@@ -304,8 +303,7 @@ final class ScalaTypeSubstitutor {
             type.wildcard(),
             upperBounds,
             lowerBounds,
-            type.boundAnnotations(),
-            type.declarationAnnotations()
+            type.boundAnnotations()
         );
     }
 
@@ -389,8 +387,7 @@ final class ScalaTypeSubstitutor {
             type.wildcard(),
             type.upperBounds(),
             type.lowerBounds(),
-            type.annotations(),
-            type.declarationAnnotations()
+            type.annotations()
         );
     }
 

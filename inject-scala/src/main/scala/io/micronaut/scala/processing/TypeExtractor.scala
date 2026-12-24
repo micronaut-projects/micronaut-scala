@@ -182,7 +182,7 @@ private[processing] object TypeExtractor:
           val symbol = applied.tycon.classSymbol
           val interfaceType = isInterfaceSymbol(symbol)
           val hierarchy = typeHierarchy(widened, symbol, name, primitiveName.isDefined, visitedTypes, visitedTypeParameters)
-          withPosition(ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, typeArguments(symbol, applied.args, visitedTypes, visitedTypeParameters, typeTree.flatMap(appliedTypeArguments).getOrElse(Nil)), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol))
+          ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, typeArguments(symbol, applied.args, visitedTypes, visitedTypeParameters, typeTree.flatMap(appliedTypeArguments).getOrElse(Nil)), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol)
         case _ =>
           val rawName = typeName(widened)
           val primitiveName = ScalaPrimitiveNames.get(rawName)
@@ -190,11 +190,7 @@ private[processing] object TypeExtractor:
           val symbol = widened.classSymbol
           val interfaceType = isInterfaceSymbol(symbol)
           val hierarchy = typeHierarchy(widened, symbol, name, primitiveName.isDefined, visitedTypes, visitedTypeParameters)
-          withPosition(ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, java.util.Map.of(), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol))
-
-  /** Notes on a type whether [[typeAnnotationsFor]] gave it the annotations of its class. */
-  private def withPosition(typeData: ScalaTypeData)(using TypePosition): ScalaTypeData =
-    if summon[TypePosition] == TypePosition.TopLevel then typeData.withDeclarationAnnotations() else typeData
+          ScalaTypeData(name, primitiveName.isDefined, 0, interfaceType, java.util.Map.of(), hierarchy.superType, hierarchy.interfaces.asJava, typeAnnotationsFor(symbol, allTypeAnnotations, explicitNullable).asJava, allTypeAnnotations.nonEmpty || explicitNullable, symbol)
 
   /**
    * An array, from its component. An array component is a nested position: `Array[UserId]`
@@ -465,8 +461,8 @@ private[processing] object TypeExtractor:
       Nil
 
   /**
-   * The annotations of a type as written, plus -- outside a nested position -- the ones its own
-   * symbol declares.
+   * The annotations of a type as written, or -- outside a nested position, if there are none --
+   * the ones its own symbol declares.
    *
    * The symbol's annotations are what carries a supertype's stereotypes down to a subclass, and
    * what lets a type variable report the annotations of its bound. At a type argument they are
@@ -476,7 +472,9 @@ private[processing] object TypeExtractor:
    * the use. Java builds a type argument from the type mirror and reports only what was written
    * there, and an annotation that acts by its presence alone acts on the difference.
    *
-   * A type variable is unaffected: it is built by `typeParameterData`, not here.
+   * An annotated use has what was written alone in any position: its element adds the
+   * annotations of the class, and an annotation of the use removed from it must not take one of
+   * the class with it. A type variable has no such element, and keeps what it declares.
    */
   def typeAnnotationsFor(
       symbol: Symbol,
@@ -484,8 +482,12 @@ private[processing] object TypeExtractor:
       explicitNullable: Boolean
   )(using Context, AnnotationDefaults, TypePosition): List[ScalaAnnotationData] =
     val nullable = if explicitNullable then List(NullableAnnotationData) else Nil
+    // which no element of a class would add
+    val typeParameter = symbol != Symbols.NoSymbol && symbol.isTypeParam
     val declared =
-      if summon[TypePosition] == TypePosition.TopLevel then annotations(symbol) else Nil
+      if summon[TypePosition] == TypePosition.TopLevel && (typeParameter || typeAnnotations.isEmpty && !explicitNullable) then
+        annotations(symbol)
+      else Nil
     nullable ++ typeAnnotations.map(annotationData(_, Set.empty)) ++ declared
 
   /**
