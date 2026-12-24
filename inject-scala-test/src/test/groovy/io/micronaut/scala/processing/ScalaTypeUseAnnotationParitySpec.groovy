@@ -349,7 +349,9 @@ class Shelf:
   def plain[T <: Book](book: T): Unit = ()
   def ofObject[T <: Object @NonNull](value: T): Unit = ()
   def ofAny[T <: Any @NonNull](value: T): Unit = ()
+  def ofAnotherObject[T <: Object @NonNull, U <: T](value: U): Unit = ()
   def unbounded[T](value: T): Unit = ()
+  def ofUnbounded[T, U <: T](value: U): Unit = ()
 ''')
         def type = { String name -> element.findMethod(name).get().parameters[0].genericType }
 
@@ -358,8 +360,9 @@ class Shelf:
         ['nullable', 'annotated', 'plain', 'ofAnother', 'library'].findAll { type(it).hasStereotype(Singleton) } == ['nullable', 'annotated', 'plain', 'ofAnother', 'library']
         ['nullable', 'annotated', 'plain'].every { type(it).getAnnotationValuesByType(Indexed).size() == 1 }
         type('nullable').nullable
-        ['library', 'ofObject', 'ofAny', 'unbounded'].findAll { type(it).nonNull } == ['library', 'ofObject', 'ofAny']
-        ['ofObject', 'ofAny', 'unbounded'].every { type(it).name == Object.name }
+        ['library', 'ofObject', 'ofAny', 'ofAnotherObject'].every { type(it).nonNull }
+        ['unbounded', 'ofUnbounded'].every { type(it).annotationNames.empty }
+        ['ofObject', 'ofAny', 'ofAnotherObject', 'unbounded', 'ofUnbounded'].every { type(it).name == Object.name }
         type('nullable').stringValue(Named).get() == 'class'
         type('annotated').stringValue(Named).get() == 'use'
     }
