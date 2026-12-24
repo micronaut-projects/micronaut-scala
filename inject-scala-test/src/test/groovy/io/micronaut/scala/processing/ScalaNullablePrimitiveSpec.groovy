@@ -41,7 +41,8 @@ class Holder(var id: Long | Null):
         def array = element.findMethod('array').get()
         array.parameters[0].type.name == 'java.lang.Object'
         array.parameters[0].type.arrayDimensions == 1
-        array.parameters[0].genericType.name == 'java.lang.Long'
+        array.parameters[0].genericType.name == 'java.lang.Object'
+        array.parameters[0].genericType.arrayDimensions == 1
         array.returnType.firstTypeArgument.get().name == 'java.lang.Integer'
 
         and:
@@ -113,6 +114,36 @@ case class Book(id: Long | Null, title: String, var pages: Int | Null):
         introspection.getRequiredProperty('pages', Integer).get(saved) == 412
         introspection.getRequiredProperty('pages', Integer).get(fresh) == 100
         introspection.getRequiredProperty('id', Long).withValue(fresh, 7L).id() == 7L
+    }
+
+    void 'an introspected class takes the array of objects Scala makes for nullable values'() {
+        given:
+        def loader = buildClassLoader('test.Scores', '''
+package test
+
+import io.micronaut.core.annotation.Introspected
+
+class Isbn(val value: Long) extends AnyVal
+
+@Introspected
+class Scores(val values: Array[Long | Null], val grid: Array[Array[Int | Null]], val books: Array[Isbn | Null], val names: Array[String | Null])
+
+object Samples:
+  def values: Array[Long | Null] = new Array[Long | Null](1)
+  def grid: Array[Array[Int | Null]] = Array(Array[Int | Null](1, null))
+  def books: Array[Isbn | Null] = Array[Isbn | Null](Isbn(3), null)
+  def names: Array[String | Null] = Array[String | Null]("a", null)
+''')
+        def introspection = BeanIntrospection.getIntrospection(loader.loadClass('test.Scores'))
+        def arguments = ['values', 'grid', 'books', 'names'].collect { loader.loadClass('test.Samples').getMethod(it).invoke(null) } as Object[]
+
+        when:
+        def created = introspection.instantiate(arguments)
+
+        then:
+        introspection.constructorArguments*.type == arguments*.getClass()
+        ['values', 'grid', 'books', 'names'].collect { introspection.getRequiredProperty(it, Object).get(created) }
+            .withIndex().every { value, index -> value.is(arguments[index]) }
     }
 
     void 'a bean takes nullable primitives, and its methods are called and intercepted'() {

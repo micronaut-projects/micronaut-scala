@@ -219,10 +219,16 @@ private[processing] object TypeExtractor:
       case None => typeData(component, visitedTypes, visitedTypeParameters, None, Nil)
     // An array of Unit is an array of BoxedUnit in the class file (TypeErasure.eraseArray erases
     // the element as a value, not as a result type), never the `void[]` the JVM has no class for.
-    val elementType =
+    // An `Array[Long | Null]` is an `Object[]`, and no `Long[]` is made for it to be given as one.
+    val compiledElement =
       if componentType.primitive() && componentType.arrayDimensions == 0 && componentType.name() == "void" then
+        Some(Symbols.defn.BoxedUnitClass.typeRef)
+      else if isNullableValue(component) then Some(Symbols.defn.ObjectType)
+      else None
+    val elementType = compiledElement match
+      case Some(compiled) =>
         // Boxed, but still the element that was written: `Array[Unit @Tag]` keeps its `@Tag`.
-        val boxed = typeData(Symbols.defn.BoxedUnitClass.typeRef, visitedTypes, visitedTypeParameters, None, Nil)
+        val boxed = typeData(compiled, visitedTypes, visitedTypeParameters, None, Nil)
         ScalaTypeData(
           boxed.name(),
           boxed.primitive(),
@@ -241,7 +247,7 @@ private[processing] object TypeExtractor:
           boxed.upperBounds(),
           boxed.lowerBounds()
         )
-      else componentType
+      case None => componentType
     val array = elementType.withArrayDimensions(elementType.arrayDimensions + 1)
     if typeAnnotations.isEmpty && !explicitNullable then
       array
