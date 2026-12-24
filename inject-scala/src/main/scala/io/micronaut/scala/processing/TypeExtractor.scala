@@ -219,11 +219,15 @@ private[processing] object TypeExtractor:
       case None => typeData(component, visitedTypes, visitedTypeParameters, None, Nil)
     // An array of Unit is an array of BoxedUnit in the class file (TypeErasure.eraseArray erases
     // the element as a value, not as a result type), never the `void[]` the JVM has no class for.
-    // An `Array[Long | Null]` is an `Object[]`, and no `Long[]` is made for it to be given as one.
+    // An `Array[Long | Null]` is an `Object[]`, and no `Long[]` is made for it to be given as one,
+    // while an `Array[Unit | Null]` is a `BoxedUnit[]` too.
     val compiledElement =
       if componentType.primitive() && componentType.arrayDimensions == 0 && componentType.name() == "void" then
         Some(Symbols.defn.BoxedUnitClass.typeRef)
-      else if isNullableValue(component) then Some(Symbols.defn.ObjectType)
+      else if isNullableValue(component) then
+        TypeErasure.erasure(Symbols.defn.ArrayOf(component)) match
+          case JavaArrayType(erased) => Some(erased)
+          case _ => None
       else None
     val elementType = compiledElement match
       case Some(compiled) =>

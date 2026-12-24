@@ -126,7 +126,7 @@ import io.micronaut.core.annotation.Introspected
 class Isbn(val value: Long) extends AnyVal
 
 @Introspected
-class Scores(val values: Array[Long | Null], val grid: Array[Array[Int | Null]], val books: Array[Isbn | Null], val names: Array[String | Null])
+class Scores(val values: Array[Long | Null], val grid: Array[Array[Int | Null]], val books: Array[Isbn | Null], val names: Array[String | Null], val units: Array[Unit | Null])
 
 object Samples:
   def values: Array[Long | Null] = new Array[Long | Null](1)
@@ -134,15 +134,20 @@ object Samples:
   def books: Array[Isbn | Null] = Array[Isbn | Null](Isbn(3), null)
   def names: Array[String | Null] = Array[String | Null]("a", null)
 ''')
-        def introspection = BeanIntrospection.getIntrospection(loader.loadClass('test.Scores'))
-        def arguments = ['values', 'grid', 'books', 'names'].collect { loader.loadClass('test.Samples').getMethod(it).invoke(null) } as Object[]
+        def scores = loader.loadClass('test.Scores')
+        def introspection = BeanIntrospection.getIntrospection(scores)
+        def compiled = scores.constructors[0].parameterTypes.toList()
+        def names = ['values', 'grid', 'books', 'names']
+        def arguments = names.collect { loader.loadClass('test.Samples').getMethod(it).invoke(null) } + [java.lang.reflect.Array.newInstance(compiled[4].componentType, 1)]
+        names << 'units'
 
         when:
-        def created = introspection.instantiate(arguments)
+        def created = introspection.instantiate(arguments as Object[])
 
         then:
-        introspection.constructorArguments*.type == arguments*.getClass()
-        ['values', 'grid', 'books', 'names'].collect { introspection.getRequiredProperty(it, Object).get(created) }
+        introspection.constructorArguments*.type == compiled
+        arguments*.getClass() == compiled
+        names.collect { introspection.getRequiredProperty(it, Object).get(created) }
             .withIndex().every { value, index -> value.is(arguments[index]) }
     }
 
