@@ -9,6 +9,8 @@ scalaLts = "3.3.9"
 # Scala 3.10 is a non-LTS compiler release and is published as an additional variant.
 scalaLatest = "3.10.1"
 micronaut = "5.2.26"
+# The version Core manages, bundled into the compiler plugin.
+snakeyaml = "2.4"
 
 htmlsanitycheck = "1.1.6"
 japicmp-gradle-plugin="0.4.6"
@@ -46,6 +48,7 @@ micronaut-docs = "3.0.0"
 [libraries]
 test-boms-micronaut-validation = { module = "io.micronaut.validation:micronaut-validation-bom", version.ref = "micronaut-validation" }
 asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
+snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
 
 graalvm-nativeimage = { module = "org.graalvm.sdk:nativeimage", version.ref = "graal" }
 groovy-core = { module = "org.apache.groovy:groovy", version.ref = "groovy" }

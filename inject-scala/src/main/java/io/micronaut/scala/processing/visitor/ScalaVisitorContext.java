@@ -29,6 +29,7 @@ import io.micronaut.inject.annotation.MutableAnnotationMetadata;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.ElementQuery;
+import io.micronaut.inject.ast.MemberElement;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadataFactory;
 import io.micronaut.inject.ast.beans.BeanElementBuilder;
 import io.micronaut.inject.processing.ProcessingException;
@@ -77,6 +78,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final MutableConvertibleValues<Object> attributes = new MutableConvertibleValuesMap<>();
     private final File outputDirectory;
     private final DirectoryClassWriterOutputVisitor outputVisitor;
+    /** What was generated so far, by class name. */
+    private final Map<String, ScalaGeneratedClass> generatedClasses = new LinkedHashMap<>();
     private final ScalaElementFactory elementFactory = new ScalaElementFactory(this);
     private final ScalaElementAnnotationMetadataFactory annotationMetadataFactory;
     private final ScalaAnnotationMetadataBuilder annotationMetadataBuilder;
@@ -136,6 +139,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     // cannot ride along inside the extracted data the way annotations do.
     private final Map<Object, String> documentation;
     private TypeElementVisitor.VisitorKind visitorKind = TypeElementVisitor.VisitorKind.ISOLATING;
+    private boolean visitingTypes;
 
     public ScalaVisitorContext(
         File outputDirectory,
@@ -743,8 +747,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     /**
      * The metadata of an inherited member as read through the given owning type: the member's
-     * shared metadata until a bean property of the owning type mutates it, and the owning
-     * type's own copy from then on.
+     * shared metadata until a mutation which belongs to the owning type, and the owning type's
+     * own copy from then on.
      *
      * @param owningTypeName The name of the type the member is read through
      * @param element The member
@@ -828,6 +832,14 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     void setVisitorKind(TypeElementVisitor.VisitorKind visitorKind) {
         this.visitorKind = visitorKind;
+    }
+
+    /**
+     * @param visitingTypes Whether the type element visitors are running, whose kind is known. The
+     *                      visitors of bean elements which run later have none.
+     */
+    void setVisitingTypes(boolean visitingTypes) {
+        this.visitingTypes = visitingTypes;
     }
 
     List<AbstractBeanDefinitionBuilder> getBeanElementBuilders() {
@@ -1150,17 +1162,70 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     @Override
     public OutputStream visitClass(String classname, Element... originatingElements) throws IOException {
-        return outputVisitor.visitClass(classname, originatingElements);
+        OutputStream outputStream = outputVisitor.visitClass(classname, originatingElements);
+        ScalaGeneratedClass generatedClass = generatedClass(classname);
+        generatedClass.addFile(outputDirectory.toPath().resolve(classname.replace('.', '/') + ".class"));
+        if (originatingElements.length == 0) {
+            generatedClass.addOrigin(null);
+        }
+        for (Element element : originatingElements) {
+            generatedClass.addOrigin(declaredOriginOf(element));
+        }
+        return outputStream;
+    }
+
+    /**
+     * The classes generated so far. Other files a visitor writes are not included: one of them can
+     * describe classes of several sources, also of sources which are not part of this compilation.
+     *
+     * @return The generated classes
+     */
+    Collection<ScalaGeneratedClass> generatedClasses() {
+        return Collections.unmodifiableCollection(generatedClasses.values());
+    }
+
+    /**
+     * Declares which of its originating elements a generated class belongs to.
+     *
+     * @param classname The name of the generated class
+     * @param owner     The element it belongs to
+     */
+    void setOwner(String classname, Element owner) {
+        generatedClass(classname).setOwner(originOf(owner));
+    }
+
+    private ScalaGeneratedClass generatedClass(String classname) {
+        return generatedClasses.computeIfAbsent(classname, name -> new ScalaGeneratedClass());
+    }
+
+    /**
+     * The origin of a class written by a visitor. The elements an aggregating visitor names are only
+     * the ones this compilation has: an incremental one can have a single contributor of a class
+     * which describes many. An isolating visitor states that there is no more than the one it names.
+     */
+    private @Nullable Object declaredOriginOf(@Nullable Element element) {
+        return visitingTypes && visitorKind == TypeElementVisitor.VisitorKind.ISOLATING ? originOf(element) : null;
+    }
+
+    private static @Nullable Object originOf(@Nullable Element element) {
+        // A factory method can be inherited from a class in another source. The definition is
+        // generated for the factory, so it belongs to the source of that one.
+        return nativeTypeOf(element instanceof MemberElement member ? member.getOwningType() : element);
     }
 
     @Override
     public void visitServiceDescriptor(String type, String classname) {
         outputVisitor.visitServiceDescriptor(type, classname);
+        // Core adds the name to the file of all services of the type, which outlives the class
+        generatedClass(classname).addOrigin(null);
     }
 
     @Override
     public void visitServiceDescriptor(String type, String classname, Element originatingElement) {
         outputVisitor.visitServiceDescriptor(type, classname, originatingElement);
+        ScalaGeneratedClass generatedClass = generatedClass(classname);
+        generatedClass.addFile(outputDirectory.toPath().resolve("META-INF/micronaut/" + type + "/" + classname));
+        generatedClass.addOrigin(declaredOriginOf(originatingElement));
     }
 
     @Override

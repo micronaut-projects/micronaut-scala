@@ -19,18 +19,13 @@ import io.micronaut.core.annotation.AnnotationUtil
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 
 /**
- * An annotation type that declares no {@code @Retention} was treated as {@code RUNTIME},
- * so a Java annotation the JLS says is {@code CLASS} was written into the bean definition
- * and shipped at runtime.
- *
- * <p>The JLS default cannot be applied to every annotation, though: a Scala annotation is a
- * class extending {@code StaticAnnotation}, not a Java annotation type, and has no JLS
- * retention at all. It exists as compile-time metadata that Micronaut bakes into the
- * generated definition, so treating it as {@code CLASS} makes it vanish.
+ * An annotation type that declares no {@code @Retention}, in Java or in Scala, is retained in the
+ * metadata Micronaut generates, as by Micronaut's processors for Java, Kotlin and Groovy, whose
+ * default is not the {@code CLASS} of the Java language.
  */
 class ScalaRetentionSpec extends AbstractScalaTypeElementSpec {
 
-    void 'a Java annotation declaring no retention is CLASS and is not written at runtime'() {
+    void 'a Java annotation declaring no retention is written at runtime'() {
         given:
         def definition = buildBeanDefinition('probe.Target', '''
 package probe
@@ -44,10 +39,10 @@ class Target
 ''')
 
         expect:
-        !definition.getAnnotationMetadata()
+        definition.getAnnotationMetadata()
                 .hasAnnotation('io.micronaut.scala.processing.fixtures.ExternalUnretained')
 
-        and: 'a runtime-retained annotation on the same class is still written'
+        and: 'so is a runtime-retained annotation on the same class'
         definition.getAnnotationMetadata().hasAnnotation('jakarta.inject.Singleton')
     }
 

@@ -269,6 +269,7 @@ public final class ScalaProcessingEngine {
 
     private void processTypeVisitors(ScalaVisitorContext context) {
         List<LoadedScalaVisitor> loadedVisitors = loadTypeElementVisitors(context);
+        context.setVisitingTypes(true);
         for (LoadedScalaVisitor loadedVisitor : loadedVisitors) {
             context.setVisitorKind(loadedVisitor.getVisitor().getVisitorKind());
             try {
@@ -320,6 +321,7 @@ public final class ScalaProcessingEngine {
             }
         }
         context.setVisitorKind(TypeElementVisitor.VisitorKind.ISOLATING);
+        context.setVisitingTypes(false);
     }
 
     /**
@@ -638,6 +640,17 @@ public final class ScalaProcessingEngine {
         }
     }
 
+    /**
+     * The classes generated so far, each with what it was generated for, so that the compiler can
+     * tell the build tool which source they belong to.
+     *
+     * @return The generated classes
+     */
+    public Collection<ScalaGeneratedClass> generatedClasses() {
+        ScalaVisitorContext context = visitorContext;
+        return context == null ? List.of() : context.generatedClasses();
+    }
+
     private void writeBeanDefinition(OutputObjectDef outputObjectDef, ScalaVisitorContext context) throws IOException {
         ObjectDef objectDef = outputObjectDef.objectDef();
         Element[] originating = outputObjectDef.originatingElements().getOriginatingElements();
@@ -650,6 +663,11 @@ public final class ScalaProcessingEngine {
         }
         try (var outputStream = context.visitClass(objectDef.getName(), originating)) {
             outputStream.write(ByteCodeWriterUtils.writeByteCode(objectDef, context));
+        }
+        if (originating.length > 0) {
+            // The bean or its factory. The others are types it depends on, such as a superclass, and
+            // it has to outlive a change of those: only its own source has it written again.
+            context.setOwner(objectDef.getName(), originating[0]);
         }
     }
 

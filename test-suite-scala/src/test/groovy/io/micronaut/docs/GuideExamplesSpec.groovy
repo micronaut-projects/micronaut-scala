@@ -296,7 +296,7 @@ class GuideExamplesSpec extends Specification {
         Audited.$lessinit$greater$default$1() == 'general'
     }
 
-    void "an instance of an annotation declared in Scala cannot be made at run time"() {
+    void "an annotation declared in Scala cannot be synthesized from its metadata"() {
         when: 'as AnnotationMetadata.synthesize does'
         AnnotationMetadataSupport.buildAnnotation(Managed, null)
 

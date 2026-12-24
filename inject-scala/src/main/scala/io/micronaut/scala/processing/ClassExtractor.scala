@@ -316,7 +316,11 @@ private[processing] object ClassExtractor:
             .filter(method => method.symbol != template.constr.symbol && method.symbol.denot.isConstructor)
             .filterNot(method => hasFlag(method.symbol, Flags.Synthetic) || hasFlag(method.symbol, Flags.Artifact))
             .map(method => methodData(method, constructor = true, owner = symbol))
-          val constructors = methodData(template.constr, constructor = true, owner = symbol) +: secondaryConstructors
+          // The compiler gives a trait a constructor as well, but the interface it compiles to has
+          // none, and an introspection which was told of one tried to instantiate the interface.
+          val constructors =
+            if isInterfaceSymbol(symbol) then Nil
+            else methodData(template.constr, constructor = true, owner = symbol) +: secondaryConstructors
           val constructorProps = constructorProperties(constructorParameters(template.constr), methodByName, allFields)
           val properties = withPropertyAnnotations(
             constructorProps ++ bodyProperties(declarations, methodByName, allFields, constructorProps.map(_.name).toSet),
@@ -481,7 +485,8 @@ private[processing] object ClassExtractor:
       .filter(member => member != primaryConstructor && member.denot.isConstructor)
       .filterNot(member => hasFlag(member, Flags.Synthetic) || hasFlag(member, Flags.Artifact))
       .map(constructor => methodData(constructor, constructor = true, owner = symbol, classFileAnnotations(classFile, constructor)))
-    val constructors = primaryConstructorData.toList ++ secondaryConstructors
+    // As for a trait in source, there is no constructor in the interface.
+    val constructors = if isInterfaceSymbol(symbol) then Nil else primaryConstructorData.toList ++ secondaryConstructors
     // A Java class has no Scala properties. What it has are getters and setters, which core
     // derives from the methods by Java's own conventions when the element is asked.
     val constructorProps = if java then Nil else constructorProperties(parameters, methodByName, allFields)
@@ -491,9 +496,7 @@ private[processing] object ClassExtractor:
         constructorProps ++ bodyProperties(declarations, methodByName, allFields, constructorProps.map(_.name).toSet),
         parameterAnnotations
       )
-    val parents = withoutObject(symbol.classInfo.declaredParents.map(typeData))
-    val superType = parents.find(parent => !parent.interfaceType()).orNull
-    val interfaces = parents.filter(_.interfaceType())
+    val parents = parentTypes(symbol, symbol.classInfo.declaredParents, typeData(_))
     val classData = ScalaClassData(
       className(symbol),
       annotations(symbol).asJava,
@@ -502,8 +505,8 @@ private[processing] object ClassExtractor:
       isInterfaceSymbol(symbol),
       isEnumType(symbol),
       typeParameters(symbol).asJava,
-      superType,
-      interfaces.asJava,
+      parents.superType,
+      parents.interfaces.asJava,
       constructors.asJava,
       (methods ++ enumMethods ++ companionCreators).asJava,
       allFields.asJava,

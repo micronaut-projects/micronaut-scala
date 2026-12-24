@@ -67,6 +67,19 @@ class BookRepositorySpec extends Specification {
         repository.getClass() != BookRepository
     }
 
+    void "inherited methods a repository declares again are called through the type declaring them"() {
+        given:
+        def catalog = context.getBean(BookCatalog)
+
+        when: 'they are called by the signatures of the supertype, not those Groovy picks at run time'
+        def saved = Catalog.getMethod('save', Object).invoke(catalog, new Book(0L, 'Dune', 412)) as Book
+        def found = Catalog.getMethod('findById', Object).invoke(catalog, saved.id()) as Optional<Book>
+
+        then:
+        saved.id() != 0L
+        found.get().title() == 'Dune'
+    }
+
     void "saves a case class entity and reads back the generated identifier"() {
         when: '''the identifier is zero on the way in, because the database assigns it. A Scala
                  Long is the primitive, so zero rather than null is what "not yet saved" looks
