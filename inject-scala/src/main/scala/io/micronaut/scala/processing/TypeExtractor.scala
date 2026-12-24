@@ -159,7 +159,7 @@ private[processing] object TypeExtractor:
   )(using Context, AnnotationDefaults, TypePosition): ScalaTypeData =
     val (annotatedWidened, typeAnnotations) = annotatedType(tpe.widenDealiasKeepAnnots)
     val (nullableWidened, explicitNullable) = explicitNullableType(annotatedWidened)
-    val widened = jvmModelledType(nullableWidened)
+    val widened = if explicitNullable then nullableModelledType(nullableWidened) else jvmModelledType(nullableWidened)
     val allTypeAnnotations = extraAnnotations ++ typeAnnotations
     if widened.isInstanceOf[TypeBounds] then
       wildcardTypeData(widened.asInstanceOf[TypeBounds], allTypeAnnotations, explicitNullable, visitedTypeParameters)
@@ -219,10 +219,16 @@ private[processing] object TypeExtractor:
       case None => typeData(component, visitedTypes, visitedTypeParameters, None, Nil)
     // An array of Unit is an array of BoxedUnit in the class file (TypeErasure.eraseArray erases
     // the element as a value, not as a result type), never the `void[]` the JVM has no class for.
-    val elementType =
+    // An `Array[Long | Null]` is an `Object[]`, and no `Long[]` is made for it to be given as one.
+    val compiledElement =
       if componentType.primitive() && componentType.arrayDimensions == 0 && componentType.name() == "void" then
+        Some(Symbols.defn.BoxedUnitClass.typeRef)
+      else if isNullableValue(component) then Some(Symbols.defn.ObjectType)
+      else None
+    val elementType = compiledElement match
+      case Some(compiled) =>
         // Boxed, but still the element that was written: `Array[Unit @Tag]` keeps its `@Tag`.
-        val boxed = typeData(Symbols.defn.BoxedUnitClass.typeRef, visitedTypes, visitedTypeParameters, None, Nil)
+        val boxed = typeData(compiled, visitedTypes, visitedTypeParameters, None, Nil)
         ScalaTypeData(
           boxed.name(),
           boxed.primitive(),
@@ -241,7 +247,7 @@ private[processing] object TypeExtractor:
           boxed.upperBounds(),
           boxed.lowerBounds()
         )
-      else componentType
+      case None => componentType
     val array = elementType.withArrayDimensions(elementType.arrayDimensions + 1)
     if typeAnnotations.isEmpty && !explicitNullable then
       array
@@ -268,22 +274,48 @@ private[processing] object TypeExtractor:
       )
 
   /**
-   * What an array compiles to, when that is not the array it is modelled as.
+   * What a type compiles to, when that is not the type it is modelled as.
    *
    * An `Array[E]` may hold primitives when nothing bounds `E` to a reference type, and no array
-   * type of the JVM covers both `Object[]` and `long[]`, so Scala compiles it to `Object`. The
-   * method generated to implement a `saveAll(entities: Array[E])` has to be declared with that;
-   * with an `Object[]` it is another method, and the one of the trait stays abstract. Java
-   * compiles its own `E[]` to an `Object[]`.
+   * type of the JVM covers both `Object[]` and `long[]`, so Scala compiles it to `Object`. A
+   * `Long | Null` is modelled as the `java.lang.Long` it holds, and is an `Object` too. A method
+   * generated to implement or to call another one has to be declared with that: with another
+   * type it is another method. Java compiles its own `E[]` to an `Object[]`.
    *
-   * @param declaration The method declaring the type
-   * @param tpe The type of a parameter or a result
+   * @param declaration The member declaring the type
+   * @param tpe The type of a field, a parameter or a result
    * @param modelled The type as it is written
    * @return The compiled type, if it differs
    */
-  def compiledArrayType(declaration: Symbol, tpe: Type, modelled: ScalaTypeData)(using Context, AnnotationDefaults): Option[ScalaTypeData] =
-    if modelled.arrayDimensions() == 0 || hasFlag(declaration, Flags.JavaDefined) then None
-    else Some(typeData(TypeErasure.erasure(tpe))).filter(_.arrayDimensions() < modelled.arrayDimensions())
+  def compiledType(declaration: Symbol, tpe: Type, modelled: ScalaTypeData)(using Context, AnnotationDefaults): Option[ScalaTypeData] =
+    if hasFlag(declaration, Flags.JavaDefined) || modelled.arrayDimensions() == 0 && !isNullableValue(tpe) then None
+    else
+      Some(typeData(TypeErasure.erasure(tpe)))
+        .filter(compiled => compiled.arrayDimensions() != modelled.arrayDimensions() || compiled.name() != modelled.name())
+
+  /**
+   * Whether a type is a value or `null`, such as `Long | Null`. An opaque type is the type it
+   * is an alias of, and a value class is not unboxed where it may be `null`.
+   */
+  private def isNullableValue(tpe: Type)(using Context): Boolean =
+    annotatedType(tpe.widenDealiasKeepAnnots)._1 match
+      case orType: OrType =>
+        val (present, absent) = flattenOrTypes(orType).partition(part => !isNullType(part))
+        absent.nonEmpty && present.size == 1 && {
+          nullableModelledType(present.head.widenDealias).classSymbol match
+            case symbol: Symbols.ClassSymbol =>
+              isDerivedValueClass(symbol) || Symbols.defn.ScalaBoxedClasses().contains(symbol) && !present.head.derivesFrom(symbol)
+            case _ => false
+        }
+      case _ => false
+
+  /**
+   * The type an `A | Null` holds when it is not `null`: a `java.lang.Long` for a `Long`, since
+   * `null` is no `long`, and a value class itself rather than what it wraps.
+   */
+  private def nullableModelledType(present: Type)(using Context): Type =
+    val modelled = jvmModelledType(present)(using summon[Context], TypePosition.Nested).widenDealias
+    if modelled.typeSymbol.isPrimitiveValueClass then Symbols.defn.boxedType(modelled) else modelled
 
   def containsAnnotatedType(tree: tpd.Tree)(using Context): Boolean =
     tree match

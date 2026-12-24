@@ -114,7 +114,7 @@ private[processing] object MemberExtractor:
       .collect { case (parameter, fromClassFile) if parameter != null => withAnnotations(parameter, fromClassFile) }
       .zipAll(classFile.parameterNames, null, null)
       .collect { case (parameter, name) if parameter != null => if name == null then parameter else withName(parameter, name) }
-    val compiledReturnType = if constructor then None else compiledArrayType(symbol, symbol.info.finalResultType, returnType)
+    val compiledReturnType = if constructor then None else compiledType(symbol, symbol.info.finalResultType, returnType)
     ScalaMethodData(
       if constructor then "<init>" else methodName(symbol.name),
       compiledReturnType.getOrElse(returnType),
@@ -144,16 +144,18 @@ private[processing] object MemberExtractor:
     // A Scala `val` is a private field behind a public accessor, whatever it was declared as; a
     // Java field is the member itself, and its modifiers are what the class file says.
     val fieldModifiers = if hasFlag(symbol, Flags.JavaDefined) then modifiers(symbol) else backingFieldModifiers(symbol)
+    val compiled = compiledType(symbol, symbol.info, fieldType)
     ScalaFieldData(
       symbol.name.toString,
-      fieldType,
+      compiled.getOrElse(fieldType),
       fieldAnnotations.asJava,
       fieldModifiers.asJava,
       isEnumConstant(symbol),
       // A `final val` keeps its literal as a constant type, which is all a class file keeps of
       // a constant expression either.
       if hasFlag(symbol, Flags.Mutable) then null else constantValue(symbol.info),
-      symbol
+      symbol,
+      compiled.map(_ => fieldType).orNull
     )
 
   /**
@@ -320,7 +322,7 @@ private[processing] object MemberExtractor:
         val field = fields.find(_.name == propertyName).orNull
         ScalaPropertyData(
           propertyName,
-          if field != null then field.`type`() else if readMethod != null then readMethod.resolvedReturnType() else typeData(param.tpe),
+          if field != null then field.resolvedType() else if readMethod != null then readMethod.resolvedReturnType() else typeData(param.tpe),
           readMethod,
           writeMethod,
           field,
@@ -349,7 +351,7 @@ private[processing] object MemberExtractor:
           val field = fieldsByName.getOrElse(propertyName, null)
           properties += ScalaPropertyData(
             propertyName,
-            if field == null then readMethod.resolvedReturnType() else field.`type`(),
+            if field == null then readMethod.resolvedReturnType() else field.resolvedType(),
             readMethod,
             writeMethod,
             field,
@@ -467,7 +469,7 @@ private[processing] object MemberExtractor:
       else
         methodReturnType(method.name.toString, method.tpt)
     val methodAnnotations = annotations(method.symbol) ++ typeUseNullabilityAnnotations(returnType)
-    val compiledReturnType = if constructor then None else compiledArrayType(method.symbol, method.tpt.tpe, returnType)
+    val compiledReturnType = if constructor then None else compiledType(method.symbol, method.tpt.tpe, returnType)
     ScalaMethodData(
       if constructor then "<init>" else methodName(method.name),
       compiledReturnType.getOrElse(returnType),
@@ -605,14 +607,16 @@ private[processing] object MemberExtractor:
   def fieldData(field: tpd.ValDef)(using Context, AnnotationDefaults): ScalaFieldData =
     val fieldType = typeData(field.tpt)
     val fieldAnnotations = annotations(field.symbol) ++ typeUseNullabilityAnnotations(fieldType)
+    val compiled = compiledType(field.symbol, field.tpt.tpe, fieldType)
     ScalaFieldData(
       field.name.toString,
-      fieldType,
+      compiled.getOrElse(fieldType),
       fieldAnnotations.asJava,
       backingFieldModifiers(field.symbol).asJava,
       isEnumConstant(field.symbol),
       fieldConstantValue(field),
-      field
+      field,
+      compiled.map(_ => fieldType).orNull
     )
 
   def enumConstantFieldData(symbol: Symbol, owner: Symbol)(using Context, AnnotationDefaults): ScalaFieldData =
@@ -856,16 +860,16 @@ private[processing] object MemberExtractor:
     // element type is false even though the class names match. Metadata is data rather than a
     // type, so it crosses that boundary.
     val defaultAnnotations = accessor.map { case (name, isStatic) => defaultAccessorAnnotation(name, isStatic) }
-    val compiledType = compiledArrayType(symbol.owner, symbol.info, parameterType)
+    val compiled = compiledType(symbol.owner, symbol.info, parameterType)
     ScalaParameterData(
       symbol.name.toString,
-      compiledType.getOrElse(parameterType),
+      compiled.getOrElse(parameterType),
       (parameterAnnotations ++ defaultAnnotations).asJava,
       accessor.map(_._1).orNull,
       accessor.exists(_._2),
       nativeType,
       overriddenParameters(symbol).asJava,
-      compiledType.map(_ => parameterType).orNull
+      compiled.map(_ => parameterType).orNull
     )
 
   /**
@@ -913,16 +917,16 @@ private[processing] object MemberExtractor:
     val parameterType = byNameTypeData(parameterSymbol.info)
       .orElse(javaVarargsTypeData(parameterSymbol))
       .getOrElse(typeData(parameterSymbol.info))
-    val compiledType = compiledArrayType(parameterSymbol.owner, parameterSymbol.info, parameterType)
+    val compiled = compiledType(parameterSymbol.owner, parameterSymbol.info, parameterType)
     ScalaParameterData(
       parameterSymbol.name.toString,
-      compiledType.getOrElse(parameterType),
+      compiled.getOrElse(parameterType),
       (annotations(parameterSymbol) ++ typeUseNullabilityAnnotations(parameterType)).asJava,
       null,
       false,
       parameterSymbol,
       Nil.asJava,
-      compiledType.map(_ => parameterType).orNull
+      compiled.map(_ => parameterType).orNull
     )
 
   /**
