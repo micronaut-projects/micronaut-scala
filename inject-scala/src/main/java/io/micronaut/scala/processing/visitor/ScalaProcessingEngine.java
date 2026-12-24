@@ -308,20 +308,35 @@ public final class ScalaProcessingEngine {
                 }
             }
         }
+        // A Scala compilation is a single round: nothing a visitor generates as source is compiled
+        // by this compiler. Every visitor ends the round before any of them ends the compilation,
+        // and does that before any of them finishes, as the other compilers do. The beans registered
+        // on the way are written with the bean definitions, in the next phase.
+        endVisitors(loadedVisitors, context, "finishing the round of", TypeElementVisitor::finishRound);
+        endVisitors(loadedVisitors, context, "finishing the compilation of", TypeElementVisitor::finishCompilation);
+        endVisitors(loadedVisitors, context, "finalizing", TypeElementVisitor::finish);
+        context.setVisitorKind(TypeElementVisitor.VisitorKind.ISOLATING);
+        context.setVisitingTypes(false);
+    }
+
+    private void endVisitors(
+        List<LoadedScalaVisitor> loadedVisitors,
+        ScalaVisitorContext context,
+        String action,
+        BiConsumer<TypeElementVisitor<?, ?>, VisitorContext> end) {
         for (LoadedScalaVisitor loadedVisitor : loadedVisitors) {
-            context.setVisitorKind(loadedVisitor.getVisitor().getVisitorKind());
+            TypeElementVisitor<?, ?> visitor = loadedVisitor.getVisitor();
+            context.setVisitorKind(visitor.getVisitorKind());
             try {
-                loadedVisitor.getVisitor().finish(context);
+                end.accept(visitor, context);
             } catch (ProcessingException e) {
                 reportProcessingException(e);
             } catch (Throwable e) {
                 // See the start() loop: reported rather than thrown so the remaining
                 // visitors still get to finish.
-                context.reportError("Error finalizing type visitor [" + loadedVisitor.getVisitor() + "]: " + exceptionMessage(e), null);
+                context.reportError("Error " + action + " type visitor [" + visitor + "]: " + exceptionMessage(e), null);
             }
         }
-        context.setVisitorKind(TypeElementVisitor.VisitorKind.ISOLATING);
-        context.setVisitingTypes(false);
     }
 
     /**

@@ -19,6 +19,7 @@ import dotty.tools.dotc.Main;
 import dotty.tools.dotc.reporting.Diagnostic;
 import dotty.tools.dotc.reporting.Reporter;
 import dotty.tools.dotc.util.SourcePosition;
+import io.micronaut.aop.internal.InterceptorChainFactoryBean;
 import io.micronaut.aop.internal.InterceptorRegistryBean;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.BeanDefinitionsProvider;
@@ -307,6 +308,7 @@ public final class ScalaCompiler {
                     if (includeAllBeans) {
                         references.addAll(new DefaultBeanDefinitionsProvider().provide(classLoader));
                     } else {
+                        references.add(new InterceptorChainFactoryBean());
                         references.add(new InterceptorRegistryBean());
                         references.add(new BeanProviderDefinition());
                         references.add(new JakartaProviderBeanDefinition());

@@ -18,15 +18,21 @@ package io.micronaut.scala.processing.test;
 import io.micronaut.context.annotation.Primary;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.inject.ast.ClassElement;
+import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.ElementQuery;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.beans.BeanElementBuilder;
+import io.micronaut.inject.processing.ProcessingException;
 import io.micronaut.inject.visitor.TypeElementVisitor;
 import io.micronaut.inject.visitor.VisitorContext;
 import org.jspecify.annotations.NonNull;
 
 import java.lang.annotation.Annotation;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Test visitor used to verify Scala parity for {@link BeanElementBuilder}.
@@ -41,10 +47,18 @@ public final class ScalaBeanElementBuilderVisitor implements TypeElementVisitor<
         MULTIPLE_FACTORIES,
         EXECUTABLE_METHODS,
         AOP_ON_TYPE,
-        AOP_ON_METHOD
+        AOP_ON_METHOD,
+        REGISTER_IN_VISIT,
+        REGISTER_AFTER_ROUND,
+        REGISTER_AFTER_COMPILATION,
+        REGISTER_WITHOUT_ORIGIN,
+        FAIL_AFTER_ROUND,
+        THROW_AFTER_COMPILATION
     }
 
     private static final ThreadLocal<Mode> MODE = new ThreadLocal<>();
+
+    private final List<ClassElement> visited = new ArrayList<>();
 
     /**
      * Executes a compilation with the given bean builder behavior enabled.
@@ -64,20 +78,60 @@ public final class ScalaBeanElementBuilderVisitor implements TypeElementVisitor<
     }
 
     @Override
+    public void start(VisitorContext visitorContext) {
+        visited.clear();
+    }
+
+    @Override
     public void visitClass(ClassElement element, VisitorContext context) {
         Mode mode = MODE.get();
         if (mode == null) {
             return;
         }
+        visited.add(element);
         switch (mode) {
             case ASSOCIATED_FACTORY -> addAssociatedFactory(element, context);
             case MULTIPLE_FACTORIES -> addMultipleFactories(element, context);
             case EXECUTABLE_METHODS -> addExecutableMethods(element, context);
             case AOP_ON_TYPE -> addAopBean(element, context, true);
             case AOP_ON_METHOD -> addAopBean(element, context, false);
+            case REGISTER_IN_VISIT -> registerBean(context, element);
             default -> {
             }
         }
+    }
+
+    @Override
+    public void finishRound(VisitorContext visitorContext) {
+        Mode mode = MODE.get();
+        if (mode == Mode.REGISTER_AFTER_ROUND) {
+            registerBean(visitorContext, visited.toArray(Element[]::new));
+        } else if (mode == Mode.REGISTER_WITHOUT_ORIGIN) {
+            registerBean(visitorContext);
+        } else if (mode == Mode.FAIL_AFTER_ROUND) {
+            throw new ProcessingException(visited.getFirst(), "Rejected after the round");
+        }
+    }
+
+    @Override
+    public void finishCompilation(VisitorContext visitorContext) {
+        Mode mode = MODE.get();
+        if (mode == Mode.REGISTER_AFTER_COMPILATION) {
+            registerBean(visitorContext, visited.toArray(Element[]::new));
+        } else if (mode == Mode.THROW_AFTER_COMPILATION) {
+            throw new IllegalStateException("Broken after the compilation");
+        }
+    }
+
+    @Override
+    public boolean aggregatesCompilation() {
+        return true;
+    }
+
+    private static void registerBean(VisitorContext context, Element... origins) {
+        String names = Arrays.stream(origins).map(Element::getSimpleName).collect(Collectors.joining(","));
+        context.registerBean(context.getClassElement(BeanA.class).orElseThrow(), origins)
+            .withParameters(parameters -> parameters[0].injectValue(names));
     }
 
     @Override

@@ -40,6 +40,10 @@ class OrderedBean:
             'low-start',
             'high-class:visitororder.OrderedBean',
             'low-class:visitororder.OrderedBean',
+            'high-finish-round',
+            'low-finish-round',
+            'high-finish-compilation',
+            'low-finish-compilation',
             'high-finish',
             'low-finish'
         ]
@@ -67,6 +71,10 @@ class Second:
             'low-class:visitororder.First',
             'high-class:visitororder.Second',
             'low-class:visitororder.Second',
+            'high-finish-round',
+            'low-finish-round',
+            'high-finish-compilation',
+            'low-finish-compilation',
             'high-finish',
             'low-finish'
         ]

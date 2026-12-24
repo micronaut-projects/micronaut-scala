@@ -25,6 +25,14 @@ import java.util.function.Supplier
 
 class ScalaBeanElementBuilderParitySpec extends AbstractScalaTypeElementSpec {
 
+    private static final String REGISTERING_CLASSES = '''
+package registering
+
+class First
+
+class Second
+'''
+
     void "adds associated factory beans for Scala originating elements"() {
         when:
         def context = ScalaBeanElementBuilderVisitor.withMode(ScalaBeanElementBuilderVisitor.Mode.ASSOCIATED_FACTORY, {
@@ -159,5 +167,41 @@ class Mutating extends StaticAnnotation, java.lang.annotation.Annotation:
         mode                                                         | description    | expectedPlain
         ScalaBeanElementBuilderVisitor.Mode.AOP_ON_TYPE             | 'type-level'    | 'Hello changed'
         ScalaBeanElementBuilderVisitor.Mode.AOP_ON_METHOD           | 'method-level'  | 'Hello john'
+    }
+
+    void "writes the beans registered with #mode"() {
+        when:
+        def context = ScalaBeanElementBuilderVisitor.withMode(mode, {
+            buildContext(REGISTERING_CLASSES)
+        } as Supplier)
+
+        then:
+        context.getBeansOfType(ScalaBeanElementBuilderVisitor.BeanA)*.name().sort() == expected
+
+        cleanup:
+        context?.close()
+
+        where: "a bean is registered for each class, or for every class of the compilation"
+        mode                                                           | expected
+        ScalaBeanElementBuilderVisitor.Mode.REGISTER_IN_VISIT          | ['First', 'Second']
+        ScalaBeanElementBuilderVisitor.Mode.REGISTER_AFTER_ROUND       | ['First,Second']
+        ScalaBeanElementBuilderVisitor.Mode.REGISTER_AFTER_COMPILATION | ['First,Second']
+    }
+
+    void "reports the failure of a visitor with #mode"() {
+        when:
+        ScalaBeanElementBuilderVisitor.withMode(mode, {
+            buildContext(REGISTERING_CLASSES)
+        } as Supplier)
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains(message)
+
+        where:
+        mode                                                        | message
+        ScalaBeanElementBuilderVisitor.Mode.REGISTER_WITHOUT_ORIGIN | 'cannot be registered without an originating element'
+        ScalaBeanElementBuilderVisitor.Mode.FAIL_AFTER_ROUND        | 'Rejected after the round'
+        ScalaBeanElementBuilderVisitor.Mode.THROW_AFTER_COMPILATION | 'Broken after the compilation'
     }
 }

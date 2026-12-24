@@ -853,6 +853,19 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     }
 
     @Override
+    public BeanElementBuilder registerBean(ClassElement beanType, Element... originatingElements) {
+        AbstractBeanDefinitionBuilder.requireOriginatingElements(beanType, originatingElements);
+        ScalaBeanDefinitionBuilder builder = new ScalaBeanDefinitionBuilder(
+            originatingElements[0],
+            beanType,
+            annotationMetadataFactory,
+            this
+        );
+        builder.addOriginatingElements(originatingElements);
+        return builder;
+    }
+
+    @Override
     public BeanElementBuilder addAssociatedBean(Element originatingElement, ClassElement type) {
         return new ScalaBeanDefinitionBuilder(
             originatingElement,

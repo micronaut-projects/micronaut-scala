@@ -40,6 +40,21 @@ public final class ScalaHighOrderVisitor implements TypeElementVisitor<Object, O
     }
 
     @Override
+    public void finishRound(VisitorContext visitorContext) {
+        ScalaVisitorOrderRecorder.record("high-finish-round");
+    }
+
+    @Override
+    public void finishCompilation(VisitorContext visitorContext) {
+        ScalaVisitorOrderRecorder.record("high-finish-compilation");
+    }
+
+    @Override
+    public boolean aggregatesCompilation() {
+        return true;
+    }
+
+    @Override
     public void finish(VisitorContext visitorContext) {
         ScalaVisitorOrderRecorder.record("high-finish");
     }
