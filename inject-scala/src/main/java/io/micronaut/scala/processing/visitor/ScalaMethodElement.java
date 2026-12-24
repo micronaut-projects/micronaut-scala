@@ -97,9 +97,9 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             methodData.name(),
             methodData.nativeType(),
             methodData.modifiers(),
-            // The declaration's view of its own metadata: shared with every type the method is
-            // read through until a bean property mutates it; see OwnerScopedAnnotationMetadata
-            visitorContext.ownerScope(declaringType.getName(), methodData).memberView(),
+            // The owning type's view: what is added to the method through one type is not added
+            // to it for the others inheriting it; see OwnerScopedAnnotationMetadata
+            visitorContext.ownerScope(owningType.getName(), methodData).ownerView(),
             visitorContext.getScalaAnnotationMetadataBuilder()
         );
         this.declaringType = declaringType;
@@ -299,18 +299,30 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
 
     @Override
     public MethodElement withNewOwningType(ClassElement owningType) {
-        // The copy shares this method's own mutable metadata rather than a snapshot of it. An
-        // inherited method is reached through a fresh copy every time its owner is asked for
-        // its members, and Micronaut Data records the query it derived by annotating whichever
-        // copy the visitor was handed; a snapshot per copy left the definition writer reading a
-        // later copy that knew nothing of it, and the repository failed at runtime for want of
-        // the query it had already computed. Sharing the delegate is also what keeps the class's
-        // annotations out of the method's own surface -- the composed view is built afresh on
-        // the copy, from its declaring type and the shared method metadata.
+        // Another owner has metadata of its own for the method, one for all the copies made for
+        // that owner: Micronaut Data records the query it derived by annotating whichever copy
+        // the visitor was handed, and the definition writer reads a later one. A read-only view
+        // of an owner keeps its own copy, and a method read through one stays read-only. The
+        // parameters are new as well: each names the method it belongs to, and they share their
+        // annotations with those of this method.
+        if (presetAnnotationMetadata == null
+            && owningType instanceof ScalaClassElement newOwner
+            && (newOwner.isIsolated() || !newOwner.getName().equals(this.owningType.getName()))
+            && !(this.owningType instanceof ScalaClassElement currentOwner && currentOwner.isIsolated())) {
+            return newOwner.inheritedMethodElement(declaringType, methodData);
+        }
+        // The copy shares this method's own mutable metadata rather than a snapshot of it, for
+        // the same reason. Sharing the delegate is also what keeps the class's annotations out
+        // of the method's own surface -- the composed view is built afresh on the copy, from its
+        // declaring type and the shared method metadata.
         getMethodAnnotationMetadata();
         ScalaMethodElement methodElement = new ScalaMethodElement(
             declaringType, owningType, methodData, visitorContext, presetAnnotationMetadata, methodAnnotationMetadata);
-        methodElement.replaceParameters(parameters);
+        ParameterElement[] moved = new ParameterElement[parameters.length];
+        for (int i = 0; i < parameters.length; i++) {
+            moved[i] = parameters[i] instanceof ScalaParameterElement parameter ? parameter.ofCopy(methodElement) : parameters[i];
+        }
+        methodElement.replaceParameters(moved);
         return methodElement;
     }
 

@@ -103,7 +103,18 @@ public final class ScalaParameterElement extends AbstractScalaElement implements
             return new ScalaParameterElement(methodElement, parameterData, visitorContext);
         }
         return new ScalaParameterElement(methodElement, parameterData, visitorContext,
-            visitorContext.ownerScope(declaringType.getName(), parameterData).memberView());
+            visitorContext.ownerScope(declaringType.getName(), parameterData).sharedView());
+    }
+
+    /**
+     * This parameter as the one of a copy of its method, with the same annotations: what is added
+     * to the one is there on the other.
+     *
+     * @param methodElement The copy of the method
+     * @return The parameter of the copy
+     */
+    ScalaParameterElement ofCopy(MethodElement methodElement) {
+        return new ScalaParameterElement(methodElement, parameterData, visitorContext, getElementAnnotationMetadata());
     }
 
     /**
