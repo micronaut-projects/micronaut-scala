@@ -318,7 +318,11 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         getMethodAnnotationMetadata();
         ScalaMethodElement methodElement = new ScalaMethodElement(
             declaringType, owningType, methodData, visitorContext, presetAnnotationMetadata, methodAnnotationMetadata);
-        methodElement.replaceParameters(parameters);
+        ParameterElement[] moved = new ParameterElement[parameters.length];
+        for (int i = 0; i < parameters.length; i++) {
+            moved[i] = parameters[i] instanceof ScalaParameterElement parameter ? parameter.ofCopy(methodElement) : parameters[i];
+        }
+        methodElement.replaceParameters(moved);
         return methodElement;
     }
 

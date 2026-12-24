@@ -148,12 +148,14 @@ class Holder:
         given:
         Map<String, Boolean> kept = [:]
         Map<String, Boolean> shared = [:]
+        Map<String, Boolean> ownParameters = [:]
 
         when:
         ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
             def readOnly = ctx.elementAnnotationMetadataFactory.readOnly()
             def lookup = { String name -> find(ctx.getClassElement(name).orElseThrow(), 'save') }
             def write = { String key, MethodElement method, String owner ->
+                ownParameters[key] = method.parameters[0].methodElement.is(method)
                 method.annotate(ADDED)
                 method.parameters[0].annotate(ADDED)
                 kept[key] = method.hasAnnotation(ADDED) && method.parameters[0].hasAnnotation(ADDED)
@@ -171,6 +173,7 @@ class Holder:
         then:
         kept == ['same type': true, 'other type': true, 'from a read-only type': true]
         shared == ['same type': false, 'other type': false, 'from a read-only type': false]
+        ownParameters == ['same type': true, 'other type': true, 'from a read-only type': true]
     }
 
     void 'an annotation added to an inherited field or parameter is there through every type'() {
