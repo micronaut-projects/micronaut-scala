@@ -19,14 +19,15 @@ Choose dependencies according to where they run:
 == Compiler plugin
 
 `micronaut-inject-scala_3.9.0` runs inside the Scala compiler. It bundles the
-Micronaut and ASM classes it needs because the compiler loads plugins in an
-isolated classloader.
+Micronaut, ASM and SnakeYAML classes it needs because the compiler loads plugins in an
+isolated classloader. With SnakeYAML, visitors that read your application's configuration
+at compile time, such as the one of Micronaut OpenAPI, can read `application.yml`.
 
 The bundled dependencies are omitted from the published POM to avoid resolving
 them again as separate plugin jars. Its only declared dependency is
 `scala3-library_3` at the plugin's own compiler version. Keep the compiler plugin on the compiler
 plugin configuration: putting it on an application's runtime classpath can
-introduce conflicting copies of Micronaut and ASM.
+introduce conflicting copies of Micronaut, ASM and SnakeYAML.
 
 == Runtime support
 
@@ -74,7 +75,7 @@ compiled against.
 
 Visitors load their dependencies from the compilation classpath in preference
 to the compiler process's own libraries. They share the JDK, Scala compiler
-classes and classes bundled with the plugin. This keeps libraries used by a
+classes and, except for SnakeYAML, classes bundled with the plugin. This keeps libraries used by a
 visitor, such as Jackson or SnakeYAML, separate from versions used by the build
 tool's compiler infrastructure.
 

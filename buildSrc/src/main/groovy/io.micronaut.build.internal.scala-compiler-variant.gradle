@@ -66,6 +66,10 @@ dependencies {
         exclude(group: "org.scala-lang", module: "scala3-library_3")
     }
     bundled(catalog.findLibrary("asm").get())
+    // Core's YAML loader is bundled, but only optionally depends on SnakeYAML. A visitor which
+    // reads the application's configuration, such as micronaut-openapi's, uses that loader, which
+    // cannot see the SnakeYAML of the compilation classpath.
+    bundled(catalog.findLibrary("snakeyaml").get())
 
     // Compiled against, bundled into the jar, and deliberately absent from the POM.
     compileOnly(catalog.findLibrary("micronaut-core-processor").get()) {
