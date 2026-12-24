@@ -16,8 +16,7 @@
 package io.micronaut.scala.processing.fixtures;
 
 /**
- * A Java annotation that declares no {@code @Retention}, so the JLS default of
- * {@code CLASS} applies.
+ * A Java annotation that declares no {@code @Retention}.
  */
 public @interface ExternalUnretained {
 }

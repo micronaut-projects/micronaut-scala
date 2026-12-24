@@ -223,7 +223,10 @@ private[processing] object SymbolUtils:
         symbol.owner.isClass &&
         !hasFlag(symbol.owner, Flags.PackageClass)
     then
-      s"${className(symbol.owner)}$$${symbol.name}"
+      // The static members of a Java class belong to a module class of the compiler's own, which
+      // has no class file: `Outer.Middle.Inner` is `Outer$Middle$Inner`, not `Outer$Middle$$Inner`.
+      val name = if hasFlag(symbol, Flags.ModuleClass) then symbol.name.stripModuleClassSuffix else symbol.name
+      s"${className(symbol.owner)}$$$name"
     else
       val binaryName = symbol.denot.binaryClassName
       if binaryName == null || binaryName.isBlank then

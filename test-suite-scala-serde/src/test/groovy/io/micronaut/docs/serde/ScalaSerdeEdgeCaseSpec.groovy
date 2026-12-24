@@ -377,6 +377,19 @@ class ScalaSerdeEdgeCaseSpec extends Specification {
     }
 
     @Unroll
+    void "#value.class.simpleName has the name its parent gives it"() {
+        expect:
+        mapper.writeValueAsString(value) == json
+        mapper.readValue(json, parent) == value
+
+        where:
+        value               | parent       | json
+        new RoundTile(1)    | Tile         | '{"@type":"round","radius":1}'
+        new EvenTile(2)     | Tile         | '{"@type":"even","side":2}'
+        new Tracks.Rail(3)  | Tracks.Track | '{"kind":"steel-rail","length":3}'
+    }
+
+    @Unroll
     void "#type.simpleName is available in the bootstrap context"() {
         expect: '''the bootstrap context, which reads distributed configuration before the
                    application context exists, loads only beans that say they belong in it --

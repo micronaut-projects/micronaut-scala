@@ -59,10 +59,15 @@ For Micronaut annotations, common pairs are `@Requires` and `@Requirements`,
 == Declaring an annotation
 
 A Scala annotation extends `scala.annotation.StaticAnnotation` and declares its
-members as constructor parameters. Use `@Retention(RetentionPolicy.RUNTIME)`
-for Micronaut annotation processing and `@Target` to specify where it applies:
+members as constructor parameters. Use `@Retention` to specify whether it is in the
+metadata Micronaut generates, and `@Target` to specify where it applies:
 
 snippet::io.micronaut.docs.annotations.AnnotationExamples[source=main,language=scala,tags=declaring]
+
+An annotation without a `@Retention`, whether declared in Scala or in Java, is in the
+generated metadata at runtime, as if it declared `RetentionPolicy.RUNTIME`. This is the
+default of Micronaut's processors for the other languages too, and not the `CLASS` of
+the Java language.
 
 If another annotation accepts your annotation type as a `classOf[...]` argument
 bounded by `Annotation`, also extend `java.lang.annotation.Annotation` and
