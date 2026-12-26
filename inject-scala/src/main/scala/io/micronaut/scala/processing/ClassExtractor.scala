@@ -195,6 +195,16 @@ private[processing] object ClassExtractor:
     def span: Span = module.span
 
   /**
+   * The native identity of the factory an object from the classpath is modelled as; see
+   * `moduleClassData`. Annotation metadata is cached by the native object, and the plain class
+   * a sealed parent lists for the same object is keyed by its symbol; sharing that, both had the
+   * annotations of whichever was looked up first. A source object's factory is keyed by its tree.
+   */
+  final case class ModuleFactory(module: Symbol) extends SrcPos:
+    def sourcePos(using Context): SourcePosition = module.sourcePos
+    def span: Span = module.span
+
+  /**
    * A Scala `object` compiles to a class with a private constructor and a public static
    * `MODULE$` holding the single instance, so Micronaut cannot instantiate it the way it
    * instantiates a class. It is modelled instead as a factory that produces that field:
@@ -244,7 +254,9 @@ private[processing] object ClassExtractor:
       (data.fields().asScala.toList :+ instanceField).asJava,
       data.properties(),
       data.enclosingTypeName(),
-      data.nativeType()
+      data.nativeType() match
+        case module: Symbol => ModuleFactory(module)
+        case tree => tree
     )
 
   /**

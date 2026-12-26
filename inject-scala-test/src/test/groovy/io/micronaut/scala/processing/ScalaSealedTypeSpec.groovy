@@ -18,8 +18,10 @@ package io.micronaut.scala.processing
 import io.micronaut.aop.Intercepted
 import io.micronaut.inject.ast.ClassElement
 import io.micronaut.inject.ast.ProxyRestriction
+import io.micronaut.inject.visitor.VisitorContext
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import io.micronaut.scala.processing.test.ScalaCompiler
+import io.micronaut.scala.processing.test.ScalaVisitorContextCaptureVisitor
 import spock.lang.Unroll
 
 import java.nio.file.Path
@@ -182,6 +184,67 @@ sealed trait Shape
         !point.hasAnnotation('io.micronaut.context.annotation.Factory')
         point.final
         point.isAssignable('sealedtypes.Shape')
+    }
+
+    @Unroll
+    void 'an annotated object from the classpath is a factory and a subtype, whichever is looked up first: #first'() {
+        given:
+        Path library = precompile(ScalaCompiler.SourceFile.scala('sealedtypes.Shape', '''
+package sealedtypes
+
+import jakarta.inject.{Named, Singleton}
+
+sealed trait Shape
+@Singleton @Named("point") case object Point extends Shape
+'''))
+        Map<String, List<Boolean>> annotations = [:]
+
+        when:
+        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
+            Map<String, Closure<ClassElement>> lookups = [
+                factory: { ctx.getClassElement('sealedtypes.Point\$').orElseThrow() },
+                subtype: { ctx.getClassElement('sealedtypes.Shape').orElseThrow().permittedSubclasses[0] }
+            ]
+            (first == 'factory' ? ['factory', 'subtype'] : ['subtype', 'factory']).each { String view ->
+                ClassElement element = lookups[view].call()
+                annotations[view] = [
+                    element.hasAnnotation('io.micronaut.context.annotation.Factory'),
+                    element.hasAnnotation('jakarta.inject.Named')
+                ]
+            }
+        }) {
+            buildClassElementAgainst([library], 'app.Uses', 'package app; class Uses')
+        }
+
+        then:
+        annotations == [factory: [true, false], subtype: [false, true]]
+
+        where:
+        first << ['factory', 'subtype']
+    }
+
+    void 'the subtypes of a read-only type keep annotations to themselves'() {
+        given:
+        Map<String, List<Boolean>> marked = [:]
+
+        when:
+        ScalaVisitorContextCaptureVisitor.withConsumer({ VisitorContext ctx ->
+            def readOnly = ctx.elementAnnotationMetadataFactory.readOnly()
+            def shared = { ctx.getClassElement('sealedtypes.Media').orElseThrow().permittedSubclasses }
+            ctx.getClassElement('sealedtypes.Media', readOnly).orElseThrow().permittedSubclasses.each { ClassElement subtype ->
+                subtype.annotate('sealedtypes.Marker')
+                marked[subtype.simpleName] = [
+                    subtype.hasAnnotation('sealedtypes.Marker'),
+                    shared().find { it.name == subtype.name }.hasAnnotation('sealedtypes.Marker')
+                ]
+            }
+        }) {
+            buildClassElement('sealedtypes.Holder', MEDIA)
+        }
+
+        then: 'an object as well as a class'
+        marked.size() == SUBTYPES.size()
+        marked.values().every { it == [true, false] }
     }
 
     void 'an array and a primitive cannot be proxied'() {

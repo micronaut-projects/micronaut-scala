@@ -265,7 +265,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     /**
      * The direct subtypes of a sealed type. A {@code case object} is among them, as the class it
-     * compiles to; a constant of an enum is not, since it has no class of its own.
+     * compiles to; a constant of an enum is not, since it has no class of its own. Each is built
+     * through the factory this type was built through; see {@link #isolateMembers}.
      */
     @Override
     public Collection<ClassElement> getPermittedSubclasses() {
@@ -273,15 +274,21 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             ClassElement declaration = declaration();
             return declaration == null ? List.of() : declaration.getPermittedSubclasses();
         }
+        ElementAnnotationMetadataFactory factory = memberMetadataFactory == null
+            ? visitorContext.getElementAnnotationMetadataFactory()
+            : memberMetadataFactory;
         Map<String, ScalaClassData> objects = new HashMap<>();
         classData.permittedObjects().forEach(object -> objects.put(object.name(), object));
         List<ClassElement> permitted = new ArrayList<>();
         for (String name : classData.permittedTypeNames()) {
             ScalaClassData object = objects.get(name);
             if (object == null) {
-                visitorContext.getClassElement(name).ifPresent(permitted::add);
-            } else {
+                visitorContext.getClassElement(name, factory).ifPresent(permitted::add);
+            } else if (memberMetadataFactory == null) {
+                // Not through the element factory, which answers with the factory of a source object
                 permitted.add(new ScalaClassElement(object, visitorContext));
+            } else {
+                permitted.add(elementFactory.newClassElement(object, factory));
             }
         }
         return Collections.unmodifiableList(permitted);

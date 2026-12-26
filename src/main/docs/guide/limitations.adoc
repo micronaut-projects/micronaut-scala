@@ -51,6 +51,11 @@ When writing a visitor, keep these differences from Java source in mind:
   method that overrides or implements a method that is not `inline`: Scala 3
   keeps it in the bytecode for dynamic dispatch, so it stays in the model and can
   carry `@Executable`.
+* A Scala `sealed` type returns `true` from `isSealed()` and lists its direct
+  subtypes in `getPermittedSubclasses()`, but it can still have an AOP proxy: only
+  the Scala compiler enforces `sealed`, and the bytecode does not record it. A
+  sealed Java type cannot be proxied, and only that type returns `SEALED` from
+  `getProxyRestriction()`.
 * `export` clauses produce forwarder methods on the exporting class, matching the
   methods emitted in bytecode.
 * Scala 3 syntax does not allow annotations directly on a `package object`. Use
