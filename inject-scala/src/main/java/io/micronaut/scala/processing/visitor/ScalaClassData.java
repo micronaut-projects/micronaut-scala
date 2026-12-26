@@ -42,6 +42,10 @@ import java.util.Set;
  * @param nativeType The native Scala compiler object
  * @param nestedTypeNames The binary names of the classes declared inside this one, for a class
  *     read from the classpath; a source class's are extracted as classes of their own
+ * @param permittedTypeNames The binary names of the direct subtypes of a sealed class
+ * @param permittedObjects The models of those of its direct subtypes which are an {@code object},
+ *     as the class it compiles to and not as the factory of its beans
+ * @param javaType Whether the class is declared in Java
  */
 public record ScalaClassData(
     String name,
@@ -59,12 +63,15 @@ public record ScalaClassData(
     List<ScalaPropertyData> properties,
     @Nullable String enclosingTypeName,
     Object nativeType,
-    List<String> nestedTypeNames
+    List<String> nestedTypeNames,
+    List<String> permittedTypeNames,
+    List<ScalaClassData> permittedObjects,
+    boolean javaType
 ) implements ScalaAnnotatedElementData {
 
     /**
-     * A class whose nested types, if any, are found elsewhere -- a source class, whose nested
-     * classes are extracted as classes of their own.
+     * A Scala class that is not sealed, and whose nested types, if any, are found elsewhere -- a
+     * source class, whose nested classes are extracted as classes of their own.
      *
      * @param name The class name
      * @param annotations The annotations
@@ -100,7 +107,7 @@ public record ScalaClassData(
         @Nullable String enclosingTypeName,
         Object nativeType) {
         this(name, annotations, modifiers, annotationType, interfaceType, enumType, typeParameters, superType,
-            interfaces, constructors, methods, fields, properties, enclosingTypeName, nativeType, List.of());
+            interfaces, constructors, methods, fields, properties, enclosingTypeName, nativeType, List.of(), List.of(), List.of(), false);
     }
 
     public ScalaClassData {
@@ -112,6 +119,8 @@ public record ScalaClassData(
         methods = methods == null ? Collections.emptyList() : List.copyOf(methods);
         fields = fields == null ? Collections.emptyList() : List.copyOf(fields);
         properties = properties == null ? Collections.emptyList() : List.copyOf(properties);
+        permittedTypeNames = permittedTypeNames == null ? Collections.emptyList() : List.copyOf(permittedTypeNames);
+        permittedObjects = permittedObjects == null ? Collections.emptyList() : List.copyOf(permittedObjects);
     }
 
     /**

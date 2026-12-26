@@ -206,7 +206,10 @@ final class ScalaTypeSubstitutor {
             data.properties().stream().map(property -> substitute(property, substitutions, memo)).toList(),
             data.enclosingTypeName(),
             data.nativeType(),
-            data.nestedTypeNames()
+            data.nestedTypeNames(),
+            data.permittedTypeNames(),
+            data.permittedObjects(),
+            data.javaType()
         );
     }
 

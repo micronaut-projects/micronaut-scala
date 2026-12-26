@@ -39,6 +39,7 @@ import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.PackageElement;
 import io.micronaut.inject.ast.ParameterElement;
 import io.micronaut.inject.ast.PropertyElement;
+import io.micronaut.inject.ast.ProxyRestriction;
 import io.micronaut.inject.ast.PropertyElementQuery;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadataFactory;
@@ -52,6 +53,7 @@ import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -245,6 +247,62 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     public boolean isRecord() {
         return classData != null && classData.superType() != null
             && "java.lang.Record".equals(classData.superType().name());
+    }
+
+    /**
+     * A sealed class, trait or Java interface. An enum is one only when it has a case that is a
+     * class: the other cases are its constants, as they are for a Java enum, which is not sealed.
+     */
+    @Override
+    public boolean isSealed() {
+        if (classData == null) {
+            ClassElement declaration = declaration();
+            return declaration != null && declaration.isSealed();
+        }
+        return classData.modifiers().contains(ElementModifier.SEALED)
+            && !(classData.enumType() && classData.permittedTypeNames().isEmpty());
+    }
+
+    /**
+     * The direct subtypes of a sealed type. A {@code case object} is among them, as the class it
+     * compiles to; a constant of an enum is not, since it has no class of its own.
+     */
+    @Override
+    public Collection<ClassElement> getPermittedSubclasses() {
+        if (classData == null) {
+            ClassElement declaration = declaration();
+            return declaration == null ? List.of() : declaration.getPermittedSubclasses();
+        }
+        Map<String, ScalaClassData> objects = new HashMap<>();
+        classData.permittedObjects().forEach(object -> objects.put(object.name(), object));
+        List<ClassElement> permitted = new ArrayList<>();
+        for (String name : classData.permittedTypeNames()) {
+            ScalaClassData object = objects.get(name);
+            if (object == null) {
+                visitorContext.getClassElement(name).ifPresent(permitted::add);
+            } else {
+                permitted.add(new ScalaClassElement(object, visitorContext));
+            }
+        }
+        return Collections.unmodifiableList(permitted);
+    }
+
+    /**
+     * Only a sealed Java type refuses a proxy: its class file lists the subtypes the JVM accepts.
+     * Scala's compiler enforces {@code sealed} itself and writes no such list, so a proxy of a
+     * sealed Scala type loads and works.
+     */
+    @Override
+    public Optional<ProxyRestriction> getProxyRestriction() {
+        return ArrayableClassElement.super.getProxyRestriction()
+            .filter(restriction -> restriction != ProxyRestriction.SEALED || isJavaType());
+    }
+
+    private boolean isJavaType() {
+        if (classData == null) {
+            return !(declaration() instanceof ScalaClassElement declared) || declared.isJavaType();
+        }
+        return classData.javaType();
     }
 
     /**

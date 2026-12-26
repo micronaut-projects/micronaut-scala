@@ -157,6 +157,19 @@ private[processing] object SymbolUtils:
     (declaredClasses(symbol) ++ statics).flatMap(throughObjects).map(className).distinct
 
   /**
+   * The direct subtypes of a sealed class, in the order they are declared. The compiler records an
+   * `object` by its value, and what cannot be named -- an enum constant, an anonymous class -- by
+   * a value or by the sealed class itself; only the first of these has a class to report.
+   */
+  def permittedClasses(symbol: Symbol)(using Context): List[Symbol] =
+    if !hasFlag(symbol, Flags.Sealed) then Nil
+    else
+      symbol.children
+        .map(child => if child.isTerm && hasFlag(child, Flags.Module) then child.moduleClass else child)
+        .filter(child => child.isClass && child != symbol)
+        .distinct
+
+  /**
    * A method or constructor read from its symbol, for a class the compiler read from the
    * classpath. The tree form reads the same things from the definition; a classpath class has
    * no definition to read, and everything needed is on the symbol.
@@ -262,7 +275,9 @@ private[processing] object SymbolUtils:
     // compiler marks it `Trait` without `Abstract`, so a trait reported none.
     if hasFlag(symbol, Flags.Deferred) || hasFlag(symbol, Flags.Abstract) || (symbol.isClass && hasFlag(symbol, Flags.Trait)) then
       modifiers.add(ElementModifier.ABSTRACT)
-    if hasFlag(symbol, Flags.Final) then modifiers.add(ElementModifier.FINAL)
+    // An `object` compiles to a final class, which the compiler does not flag as one.
+    if hasFlag(symbol, Flags.Final) || (hasFlag(symbol, Flags.ModuleClass) && !hasFlag(symbol, Flags.JavaDefined)) then
+      modifiers.add(ElementModifier.FINAL)
     if symbol.isClass && hasFlag(symbol, Flags.Sealed) then modifiers.add(ElementModifier.SEALED)
     if hasFlag(symbol, Flags.JavaStatic) || isStaticNestedClass(symbol) then modifiers.add(ElementModifier.STATIC)
     // The compiler keeps a Java member's `transient`, `volatile` and `native` as annotations

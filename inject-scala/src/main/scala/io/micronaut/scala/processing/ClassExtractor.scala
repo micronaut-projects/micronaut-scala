@@ -329,6 +329,7 @@ private[processing] object ClassExtractor:
           val parents = withoutObject(template.parents.map(typeData))
           val superType = parents.find(parent => !parent.interfaceType()).orNull
           val interfaces = parents.filter(_.interfaceType())
+          val permitted = permittedClasses(symbol)
           val classData = ScalaClassData(
             className(symbol),
             annotations(symbol).asJava,
@@ -344,7 +345,11 @@ private[processing] object ClassExtractor:
             allFields.asJava,
             properties.asJava,
             enclosingTypeName,
-            typeDef
+            typeDef,
+            java.util.List.of(),
+            permitted.map(className).asJava,
+            permittedObjects(permitted).asJava,
+            hasFlag(symbol, Flags.JavaDefined)
           )
           Some(if hasFlag(symbol, Flags.ModuleClass) then moduleClassData(classData, symbol) else classData)
         case _ =>
@@ -427,7 +432,16 @@ private[processing] object ClassExtractor:
     else if hasFlag(symbol, Flags.ModuleClass) && (annotations(symbol).isEmpty || !isStaticObject(symbol)) then
       null
     else
-      classpathClassData(symbol.asClass)
+      val classData = classpathClassData(symbol.asClass)
+      if hasFlag(symbol, Flags.ModuleClass) then moduleClassData(classData, symbol) else classData
+
+  /**
+   * The models of the objects among the subtypes of a sealed type, as the plain classes they
+   * compile to. A lookup by name finds no unannotated object, or it would import every library's
+   * companions, and an annotated one it finds as a factory of itself, without its annotations.
+   */
+  def permittedObjects(permitted: List[Symbol])(using Context, AnnotationDefaults): List[ScalaClassData] =
+    permitted.filter(hasFlag(_, Flags.ModuleClass)).map(child => classpathClassData(child.asClass))
 
   def classpathClassData(symbol: ClassSymbol)(using Context, AnnotationDefaults): ScalaClassData =
     val java = hasFlag(symbol, Flags.JavaDefined)
@@ -497,7 +511,8 @@ private[processing] object ClassExtractor:
         parameterAnnotations
       )
     val parents = parentTypes(symbol, symbol.classInfo.declaredParents, typeData(_))
-    val classData = ScalaClassData(
+    val permitted = permittedClasses(symbol)
+    ScalaClassData(
       className(symbol),
       annotations(symbol).asJava,
       modifiers(symbol).asJava,
@@ -513,9 +528,11 @@ private[processing] object ClassExtractor:
       properties.asJava,
       enclosingTypeName,
       symbol,
-      nestedClassNames(symbol, java).asJava
+      nestedClassNames(symbol, java).asJava,
+      permitted.map(className).asJava,
+      permittedObjects(permitted).asJava,
+      java
     )
-    if hasFlag(symbol, Flags.ModuleClass) then moduleClassData(classData, symbol) else classData
 
 
 /**
