@@ -58,7 +58,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#constructor-detail" tabindex="0">Constructor Details</a>
 <ol class="toc-list">
 <li><a href="#%3Cinit%3E(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object)" tabindex="0">ScalaClassData(String, List, Set, boolean, boolean, boolean, List, ScalaTypeData, List, List, List, List, List, String, Object)</a></li>
-<li><a href="#%3Cinit%3E(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object,java.util.List)" tabindex="0">ScalaClassData(String, List, Set, boolean, boolean, boolean, List, ScalaTypeData, List, List, List, List, List, String, Object, List)</a></li>
+<li><a href="#%3Cinit%3E(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object,java.util.List,java.util.List,java.util.List,boolean)" tabindex="0">ScalaClassData(String, List, Set, boolean, boolean, boolean, List, ScalaTypeData, List, List, List, List, List, String, Object, List, List, List, boolean)</a></li>
 </ol>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
@@ -82,6 +82,9 @@ loadScripts(document, 'script');</script>
 <li><a href="#enclosingTypeName()" tabindex="0">enclosingTypeName()</a></li>
 <li><a href="#nativeType()" tabindex="0">nativeType()</a></li>
 <li><a href="#nestedTypeNames()" tabindex="0">nestedTypeNames()</a></li>
+<li><a href="#permittedTypeNames()" tabindex="0">permittedTypeNames()</a></li>
+<li><a href="#permittedObjects()" tabindex="0">permittedObjects()</a></li>
+<li><a href="#javaType()" tabindex="0">javaType()</a></li>
 </ol>
 </li>
 </ol>
@@ -116,6 +119,10 @@ loadScripts(document, 'script');</script>
 <dd><code><span id="param-nativeType">nativeType</span></code> - The native Scala compiler object</dd>
 <dd><code><span id="param-nestedTypeNames">nestedTypeNames</span></code> - The binary names of the classes declared inside this one, for a class
     read from the classpath; a source class's are extracted as classes of their own</dd>
+<dd><code><span id="param-permittedTypeNames">permittedTypeNames</span></code> - The binary names of the direct subtypes of a sealed class</dd>
+<dd><code><span id="param-permittedObjects">permittedObjects</span></code> - The models of those of its direct subtypes which are an <code>object</code>,
+    as the class it compiles to and not as the factory of its beans</dd>
+<dd><code><span id="param-javaType">javaType</span></code> - Whether the class is declared in Java</dd>
 </dl>
 <dl class="notes">
 <dt>All Implemented Interfaces:</dt>
@@ -123,7 +130,7 @@ loadScripts(document, 'script');</script>
 </dl>
 <hr>
 <div class="horizontal-scroll">
-<div class="type-signature"><span class="modifiers">public record </span><span class="element-name type-name-label">ScalaClassData</span>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaAnnotationData.html" title="class in io.micronaut.scala.processing.visitor">ScalaAnnotationData</a>&gt;&nbsp;annotations, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;io.micronaut.inject.ast.ElementModifier&gt;&nbsp;modifiers, boolean&nbsp;annotationType, boolean&nbsp;interfaceType, boolean&nbsp;enumType, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a>&gt;&nbsp;typeParameters, @Nullable <a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a>&nbsp;superType, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a>&gt;&nbsp;interfaces, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaMethodData.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodData</a>&gt;&nbsp;constructors, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaMethodData.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodData</a>&gt;&nbsp;methods, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaFieldData.html" title="class in io.micronaut.scala.processing.visitor">ScalaFieldData</a>&gt;&nbsp;fields, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaPropertyData.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyData</a>&gt;&nbsp;properties, @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;enclosingTypeName, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;nativeType, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;nestedTypeNames)
+<div class="type-signature"><span class="modifiers">public record </span><span class="element-name type-name-label">ScalaClassData</span>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaAnnotationData.html" title="class in io.micronaut.scala.processing.visitor">ScalaAnnotationData</a>&gt;&nbsp;annotations, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;io.micronaut.inject.ast.ElementModifier&gt;&nbsp;modifiers, boolean&nbsp;annotationType, boolean&nbsp;interfaceType, boolean&nbsp;enumType, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a>&gt;&nbsp;typeParameters, @Nullable <a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a>&nbsp;superType, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a>&gt;&nbsp;interfaces, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaMethodData.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodData</a>&gt;&nbsp;constructors, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaMethodData.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodData</a>&gt;&nbsp;methods, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaFieldData.html" title="class in io.micronaut.scala.processing.visitor">ScalaFieldData</a>&gt;&nbsp;fields, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaPropertyData.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyData</a>&gt;&nbsp;properties, @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;enclosingTypeName, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;nativeType, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;nestedTypeNames, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;permittedTypeNames, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a>&gt;&nbsp;permittedObjects, boolean&nbsp;javaType)
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html" title="class or interface in java.lang" class="external-link">Record</a>
 implements <a href="ScalaAnnotatedElementData.html" title="interface in io.micronaut.scala.processing.visitor">ScalaAnnotatedElementData</a></span></div>
 <div class="block">A Scala class observed by the compiler plugin.</div>
@@ -155,10 +162,10 @@ implements <a href="ScalaAnnotatedElementData.html" title="interface in io.micro
  @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;enclosingTypeName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;nativeType)</code></div>
 <div class="col-last even-row-color">
-<div class="block">A class whose nested types, if any, are found elsewhere -- a source class, whose nested
-classes are extracted as classes of their own.</div>
+<div class="block">A Scala class that is not sealed, and whose nested types, if any, are found elsewhere -- a
+source class, whose nested classes are extracted as classes of their own.</div>
 </div>
-<div class="col-constructor-name odd-row-color"><code><a href="#%3Cinit%3E(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object,java.util.List)" class="member-name-link">ScalaClassData</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+<div class="col-constructor-name odd-row-color"><code><a href="#%3Cinit%3E(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object,java.util.List,java.util.List,java.util.List,boolean)" class="member-name-link">ScalaClassData</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaAnnotationData.html" title="class in io.micronaut.scala.processing.visitor">ScalaAnnotationData</a>&gt;&nbsp;annotations,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;io.micronaut.inject.ast.ElementModifier&gt;&nbsp;modifiers,
  boolean&nbsp;annotationType,
@@ -173,7 +180,10 @@ classes are extracted as classes of their own.</div>
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaPropertyData.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyData</a>&gt;&nbsp;properties,
  @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;enclosingTypeName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;nativeType,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;nestedTypeNames)</code></div>
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;nestedTypeNames,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;permittedTypeNames,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a>&gt;&nbsp;permittedObjects,
+ boolean&nbsp;javaType)</code></div>
 <div class="col-last odd-row-color">
 <div class="block">Creates an instance of a <code>ScalaClassData</code> record class.</div>
 </div>
@@ -241,49 +251,64 @@ classes are extracted as classes of their own.</div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-interfaceType"><code>interfaceType</code></a> record component.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="ScalaMethodData.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodData</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#methods()" class="member-name-link">methods</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#javaType()" class="member-name-link">javaType</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the value of the <a href="#param-javaType"><code>javaType</code></a> record component.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="ScalaMethodData.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodData</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#methods()" class="member-name-link">methods</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-methods"><code>methods</code></a> record component.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a><wbr>&lt;io.micronaut.inject.ast.ElementModifier&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#modifiers()" class="member-name-link">modifiers</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a><wbr>&lt;io.micronaut.inject.ast.ElementModifier&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#modifiers()" class="member-name-link">modifiers</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-modifiers"><code>modifiers</code></a> record component.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#name()" class="member-name-link">name</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#name()" class="member-name-link">name</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-name"><code>name</code></a> record component.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nativeType()" class="member-name-link">nativeType</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nativeType()" class="member-name-link">nativeType</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-nativeType"><code>nativeType</code></a> record component.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nestedTypeNames()" class="member-name-link">nestedTypeNames</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nestedTypeNames()" class="member-name-link">nestedTypeNames</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-nestedTypeNames"><code>nestedTypeNames</code></a> record component.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="ScalaPropertyData.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyData</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#properties()" class="member-name-link">properties</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#permittedObjects()" class="member-name-link">permittedObjects</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the value of the <a href="#param-permittedObjects"><code>permittedObjects</code></a> record component.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#permittedTypeNames()" class="member-name-link">permittedTypeNames</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the value of the <a href="#param-permittedTypeNames"><code>permittedTypeNames</code></a> record component.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="ScalaPropertyData.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyData</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#properties()" class="member-name-link">properties</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-properties"><code>properties</code></a> record component.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#superType()" class="member-name-link">superType</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#superType()" class="member-name-link">superType</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-superType"><code>superType</code></a> record component.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns a string representation of this record class.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#typeParameters()" class="member-name-link">typeParameters</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#typeParameters()" class="member-name-link">typeParameters</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-typeParameters"><code>typeParameters</code></a> record component.</div>
 </div>
 </div>
@@ -322,8 +347,8 @@ classes are extracted as classes of their own.</div>
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaPropertyData.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyData</a>&gt;&nbsp;properties,
  @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;enclosingTypeName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;nativeType)</span></div>
-<div class="block">A class whose nested types, if any, are found elsewhere -- a source class, whose nested
-classes are extracted as classes of their own.</div>
+<div class="block">A Scala class that is not sealed, and whose nested types, if any, are found elsewhere -- a
+source class, whose nested classes are extracted as classes of their own.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>name</code> - The class name</dd>
@@ -346,7 +371,7 @@ classes are extracted as classes of their own.</div>
 </section>
 </li>
 <li>
-<section class="detail" id="&lt;init&gt;(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object,java.util.List)">
+<section class="detail" id="&lt;init&gt;(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object,java.util.List,java.util.List,java.util.List,boolean)">
 <h3>ScalaClassData</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="element-name">ScalaClassData</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
@@ -364,7 +389,10 @@ classes are extracted as classes of their own.</div>
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaPropertyData.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyData</a>&gt;&nbsp;properties,
  @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;enclosingTypeName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;nativeType,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;nestedTypeNames)</span></div>
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;nestedTypeNames,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;permittedTypeNames,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a>&gt;&nbsp;permittedObjects,
+ boolean&nbsp;javaType)</span></div>
 <div class="block">Creates an instance of a <code>ScalaClassData</code> record class.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
@@ -384,6 +412,9 @@ classes are extracted as classes of their own.</div>
 <dd><code>enclosingTypeName</code> - the value for the <a href="#param-enclosingTypeName"><code>enclosingTypeName</code></a> record component</dd>
 <dd><code>nativeType</code> - the value for the <a href="#param-nativeType"><code>nativeType</code></a> record component</dd>
 <dd><code>nestedTypeNames</code> - the value for the <a href="#param-nestedTypeNames"><code>nestedTypeNames</code></a> record component</dd>
+<dd><code>permittedTypeNames</code> - the value for the <a href="#param-permittedTypeNames"><code>permittedTypeNames</code></a> record component</dd>
+<dd><code>permittedObjects</code> - the value for the <a href="#param-permittedObjects"><code>permittedObjects</code></a> record component</dd>
+<dd><code>javaType</code> - the value for the <a href="#param-javaType"><code>javaType</code></a> record component</dd>
 </dl>
 </div>
 </section>
@@ -651,6 +682,45 @@ as keys of a hash map -- so every lookup was hashing the whole model of the clas
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the value of the <a href="#param-nestedTypeNames"><code>nestedTypeNames</code></a> record component</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="permittedTypeNames()">
+<h3>permittedTypeNames</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">permittedTypeNames</span>()</div>
+<div class="block">Returns the value of the <a href="#param-permittedTypeNames"><code>permittedTypeNames</code></a> record component.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the value of the <a href="#param-permittedTypeNames"><code>permittedTypeNames</code></a> record component</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="permittedObjects()">
+<h3>permittedObjects</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a>&gt;</span>&nbsp;<span class="element-name">permittedObjects</span>()</div>
+<div class="block">Returns the value of the <a href="#param-permittedObjects"><code>permittedObjects</code></a> record component.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the value of the <a href="#param-permittedObjects"><code>permittedObjects</code></a> record component</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="javaType()">
+<h3>javaType</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">javaType</span>()</div>
+<div class="block">Returns the value of the <a href="#param-javaType"><code>javaType</code></a> record component.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the value of the <a href="#param-javaType"><code>javaType</code></a> record component</dd>
 </dl>
 </div>
 </section>

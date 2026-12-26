@@ -2771,6 +2771,13 @@ keeps it in the bytecode for dynamic dispatch, so it stays in the model and can
 carry <code>@Executable</code>.</p>
 </li>
 <li>
+<p>A Scala <code>sealed</code> type returns <code>true</code> from <code>isSealed()</code> and lists its direct
+subtypes in <code>getPermittedSubclasses()</code>, but it can still have an AOP proxy: only
+the Scala compiler enforces <code>sealed</code>, and the bytecode does not record it. A
+sealed Java type cannot be proxied, and only that type returns <code>SEALED</code> from
+<code>getProxyRestriction()</code>.</p>
+</li>
+<li>
 <p><code>export</code> clauses produce forwarder methods on the exporting class, matching the
 methods emitted in bytecode.</p>
 </li>

@@ -1036,10 +1036,18 @@ reached: <code>Book</code> for the <code>E</code> of a method inherited through
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html#getParameters()" class="member-name-link">getParameters()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodElement</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html#getPermittedSubclasses()" class="member-name-link">getPermittedSubclasses()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassElement</a></dt>
+<dd>
+<div class="block">The direct subtypes of a sealed type.</div>
+</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html#getPrimaryConstructor()" class="member-name-link">getPrimaryConstructor()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassElement</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaVisitorContext.html#getProjectDir()" class="member-name-link">getProjectDir()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaVisitorContext.html" title="class in io.micronaut.scala.processing.visitor">ScalaVisitorContext</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html#getProxyRestriction()" class="member-name-link">getProxyRestriction()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassElement</a></dt>
+<dd>
+<div class="block">Only a sealed Java type refuses a proxy: its class file lists the subtypes the JVM accepts.</div>
+</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaPropertyElement.html#getReadAccessKind()" class="member-name-link">getReadAccessKind()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaPropertyElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyElement</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaPropertyElement.html#getReadMember()" class="member-name-link">getReadMember()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaPropertyElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaPropertyElement</a></dt>
@@ -1447,6 +1455,10 @@ the language allows no other, and the compiler recognises a record the same way.
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaFieldElement.html#isReflectionRequired(io.micronaut.inject.ast.ClassElement)" class="member-name-link">isReflectionRequired(ClassElement)</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaFieldElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaFieldElement</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html#isSealed()" class="member-name-link">isSealed()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassElement</a></dt>
+<dd>
+<div class="block">A sealed class, trait or Java interface.</div>
+</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html#isStatic()" class="member-name-link">isStatic()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassElement</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaConstructorElement.html#isStatic()" class="member-name-link">isStatic()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaConstructorElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaConstructorElement</a></dt>
@@ -1486,6 +1498,10 @@ the language allows no other, and the compiler recognises a record the same way.
 </dd>
 <dt><a href="io/micronaut/docs/data/reference/JavaBookRepository.html" class="type-name-link" title="interface in io.micronaut.docs.data.reference">JavaBookRepository</a> - Interface in <a href="io/micronaut/docs/data/reference/package-summary.html">io.micronaut.docs.data.reference</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaClassData.html#javaType()" class="member-name-link">javaType()</a> - Method in record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/scala/processing/visitor/ScalaClassData.html#param-javaType"><code>javaType</code></a> record component.</div>
+</dd>
 </dl>
 <h2 class="title" id="I:L">L</h2>
 <dl class="index">
@@ -1756,6 +1772,14 @@ the language allows no other, and the compiler recognises a record the same way.
 <dt><a href="io/micronaut/scala/processing/visitor/ClassFileParameterAnnotations.html#parse(byte%5B%5D)" class="member-name-link">parse(byte[])</a> - Static method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ClassFileParameterAnnotations.html" title="class in io.micronaut.scala.processing.visitor">ClassFileParameterAnnotations</a></dt>
 <dd>
 <div class="block">Reads a class file.</div>
+</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaClassData.html#permittedObjects()" class="member-name-link">permittedObjects()</a> - Method in record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/scala/processing/visitor/ScalaClassData.html#param-permittedObjects"><code>permittedObjects</code></a> record component.</div>
+</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaClassData.html#permittedTypeNames()" class="member-name-link">permittedTypeNames()</a> - Method in record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/scala/processing/visitor/ScalaClassData.html#param-permittedTypeNames"><code>permittedTypeNames</code></a> record component.</div>
 </dd>
 <dt><a href="io/micronaut/scala/processing/test/ScalaBeanElementBuilderVisitor.AopTarget.html#plain(java.lang.String)" class="member-name-link">plain(String)</a> - Method in class io.micronaut.scala.processing.test.<a href="io/micronaut/scala/processing/test/ScalaBeanElementBuilderVisitor.AopTarget.html" title="class in io.micronaut.scala.processing.test">ScalaBeanElementBuilderVisitor.AopTarget</a></dt>
 <dd>
@@ -2112,10 +2136,10 @@ through <code>VisitorContext.getAnnotationDefaultValues(String)</code> and throu
 </dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaClassData.html#%3Cinit%3E(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object)" class="member-name-link">ScalaClassData(String, List, Set, boolean, boolean, boolean, List, ScalaTypeData, List, List, List, List, List, String, Object)</a> - Constructor for record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a></dt>
 <dd>
-<div class="block">A class whose nested types, if any, are found elsewhere -- a source class, whose nested
-classes are extracted as classes of their own.</div>
+<div class="block">A Scala class that is not sealed, and whose nested types, if any, are found elsewhere -- a
+source class, whose nested classes are extracted as classes of their own.</div>
 </dd>
-<dt><a href="io/micronaut/scala/processing/visitor/ScalaClassData.html#%3Cinit%3E(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object,java.util.List)" class="member-name-link">ScalaClassData(String, List, Set, boolean, boolean, boolean, List, ScalaTypeData, List, List, List, List, List, String, Object, List)</a> - Constructor for record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a></dt>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaClassData.html#%3Cinit%3E(java.lang.String,java.util.List,java.util.Set,boolean,boolean,boolean,java.util.List,io.micronaut.scala.processing.visitor.ScalaTypeData,java.util.List,java.util.List,java.util.List,java.util.List,java.util.List,java.lang.String,java.lang.Object,java.util.List,java.util.List,java.util.List,boolean)" class="member-name-link">ScalaClassData(String, List, Set, boolean, boolean, boolean, List, ScalaTypeData, List, List, List, List, List, String, Object, List, List, List, boolean)</a> - Constructor for record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a></dt>
 <dd>
 <div class="block">Creates an instance of a <code>ScalaClassData</code> record class.</div>
 </dd>

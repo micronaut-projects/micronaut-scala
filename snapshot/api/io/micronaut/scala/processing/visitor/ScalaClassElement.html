@@ -60,6 +60,9 @@ loadScripts(document, 'script');</script>
 <li><a href="#isInterface()" tabindex="0">isInterface()</a></li>
 <li><a href="#isEnum()" tabindex="0">isEnum()</a></li>
 <li><a href="#isRecord()" tabindex="0">isRecord()</a></li>
+<li><a href="#isSealed()" tabindex="0">isSealed()</a></li>
+<li><a href="#getPermittedSubclasses()" tabindex="0">getPermittedSubclasses()</a></li>
+<li><a href="#getProxyRestriction()" tabindex="0">getProxyRestriction()</a></li>
 <li><a href="#getAnnotationMetadata()" tabindex="0">getAnnotationMetadata()</a></li>
 <li><a href="#removeAnnotation(java.lang.String)" tabindex="0">removeAnnotation(String)</a></li>
 <li><a href="#removeAnnotationIf(java.util.function.Predicate)" tabindex="0">removeAnnotationIf(Predicate)</a></li>
@@ -250,9 +253,19 @@ implements io.micronaut.inject.ast.ArrayableClassElement</span></div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getPackageName()" class="member-name-link">getPackageName</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;io.micronaut.inject.ast.MethodElement&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getPrimaryConstructor()" class="member-name-link">getPrimaryConstructor</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Collection.html" title="class or interface in java.util" class="external-link">Collection</a><wbr>&lt;io.micronaut.inject.ast.ClassElement&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getPermittedSubclasses()" class="member-name-link">getPermittedSubclasses</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The direct subtypes of a sealed type.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;io.micronaut.inject.ast.MethodElement&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getPrimaryConstructor()" class="member-name-link">getPrimaryConstructor</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;io.micronaut.inject.ast.ProxyRestriction&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getProxyRestriction()" class="member-name-link">getProxyRestriction</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Only a sealed Java type refuses a proxy: its class file lists the subtypes the JVM accepts.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;io.micronaut.inject.ast.ClassElement&gt;</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getSuperType()" class="member-name-link">getSuperType</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
@@ -322,31 +335,36 @@ array.</div>
 the language allows no other, and the compiler recognises a record the same way.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isStatic()" class="member-name-link">isStatic</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#rawDocumentation()" class="member-name-link">rawDocumentation</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isSealed()" class="member-name-link">isSealed</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">A sealed class, trait or Java interface.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isStatic()" class="member-name-link">isStatic</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#rawDocumentation()" class="member-name-link">rawDocumentation</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">The raw Scaladoc comment written on this element, if one exists.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>io.micronaut.inject.ast.Element</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#removeAnnotation(java.lang.String)" class="member-name-link">removeAnnotation</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;annotationType)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/annotation/Annotation.html" title="class or interface in java.lang.annotation" class="external-link">Annotation</a>&gt;<br>io.micronaut.inject.ast.Element</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#removeAnnotationIf(java.util.function.Predicate)" class="member-name-link">removeAnnotationIf</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Predicate.html" title="class or interface in java.util.function" class="external-link">Predicate</a>&lt;io.micronaut.core.annotation.AnnotationValue&lt;T&gt;&gt;&nbsp;predicate)</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>io.micronaut.inject.ast.Element</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#removeAnnotation(java.lang.String)" class="member-name-link">removeAnnotation</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;annotationType)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>io.micronaut.inject.ast.Element</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#removeStereotype(java.lang.String)" class="member-name-link">removeStereotype</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;annotationType)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/annotation/Annotation.html" title="class or interface in java.lang.annotation" class="external-link">Annotation</a>&gt;<br>io.micronaut.inject.ast.Element</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#removeAnnotationIf(java.util.function.Predicate)" class="member-name-link">removeAnnotationIf</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Predicate.html" title="class or interface in java.util.function" class="external-link">Predicate</a>&lt;io.micronaut.core.annotation.AnnotationValue&lt;T&gt;&gt;&nbsp;predicate)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>io.micronaut.inject.ast.ClassElement</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withAnnotationMetadata(io.micronaut.core.annotation.AnnotationMetadata)" class="member-name-link">withAnnotationMetadata</a><wbr>(io.micronaut.core.annotation.AnnotationMetadata&nbsp;annotationMetadata)</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>io.micronaut.inject.ast.Element</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#removeStereotype(java.lang.String)" class="member-name-link">removeStereotype</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;annotationType)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>io.micronaut.inject.ast.ClassElement</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withArrayDimensions(int)" class="member-name-link">withArrayDimensions</a><wbr>(int&nbsp;arrayDimensions)</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withAnnotationMetadata(io.micronaut.core.annotation.AnnotationMetadata)" class="member-name-link">withAnnotationMetadata</a><wbr>(io.micronaut.core.annotation.AnnotationMetadata&nbsp;annotationMetadata)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>io.micronaut.inject.ast.ClassElement</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withTypeArguments(java.util.Map)" class="member-name-link">withTypeArguments</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>, io.micronaut.inject.ast.ClassElement&gt;&nbsp;typeArguments)</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withArrayDimensions(int)" class="member-name-link">withArrayDimensions</a><wbr>(int&nbsp;arrayDimensions)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>io.micronaut.inject.ast.ClassElement</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withTypeArguments(java.util.Map)" class="member-name-link">withTypeArguments</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>, io.micronaut.inject.ast.ClassElement&gt;&nbsp;typeArguments)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 </div>
 </div>
 </div>
@@ -367,7 +385,7 @@ the language allows no other, and the compiler recognises a record the same way.
 <code>fromArray, toArray</code></div>
 <div class="inherited-list">
 <h3 id="methods-inherited-from-class-io.micronaut.inject.ast.ClassElement">Methods inherited from interface&nbsp;io.micronaut.inject.ast.ClassElement</h3>
-<code>findDefaultStaticCreator, findField, findMethod, findStaticCreator, foldBoundGenericTypes, getAccessibleConstructors, getAccessibleStaticCreators, getAllSuperTypes, getBoundGenericTypes, getEnclosedElement, getFields, getFirstTypeArgument, getMethods, getOptionalValueType, getPermittedSubclasses, getProxyRestriction, getRawClassElement, getSimpleName, getType, getTypeArguments, getTypeArguments, hasUnresolvedTypes, isAssignable, isGenericPlaceholder, isIterable, isOptional, isProxy, isRawType, isSealed, isTypeVariable, isWildcard, withBoundGenericTypes, withTypeArguments</code></div>
+<code>findDefaultStaticCreator, findField, findMethod, findStaticCreator, foldBoundGenericTypes, getAccessibleConstructors, getAccessibleStaticCreators, getAllSuperTypes, getBoundGenericTypes, getEnclosedElement, getFields, getFirstTypeArgument, getMethods, getOptionalValueType, getRawClassElement, getSimpleName, getType, getTypeArguments, getTypeArguments, hasUnresolvedTypes, isAssignable, isGenericPlaceholder, isIterable, isOptional, isProxy, isRawType, isTypeVariable, isWildcard, withBoundGenericTypes, withTypeArguments</code></div>
 <div class="inherited-list">
 <h3 id="methods-inherited-from-class-io.micronaut.inject.ast.Element">Methods inherited from interface&nbsp;io.micronaut.inject.ast.Element</h3>
 <code>annotate, annotate, annotate, annotate, annotate, getDescription, getDescription, getDocumentation, getDocumentation, getModifiers, getName, getNativeType, isAbstract, isFinal, isPackagePrivate, isPrivate, isProtected, isPublic, isStatic, isSynthetic, removeAnnotation, removeStereotype</code></div>
@@ -420,6 +438,50 @@ has no records, so this is only ever true of a class read from the classpath.</d
 <dl class="notes">
 <dt>Specified by:</dt>
 <dd><code>isRecord</code>&nbsp;in interface&nbsp;<code>io.micronaut.inject.ast.ClassElement</code></dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isSealed()">
+<h3>isSealed</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">isSealed</span>()</div>
+<div class="block">A sealed class, trait or Java interface. An enum is one only when it has a case that is a
+class: the other cases are its constants, as they are for a Java enum, which is not sealed.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code>isSealed</code>&nbsp;in interface&nbsp;<code>io.micronaut.inject.ast.ClassElement</code></dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getPermittedSubclasses()">
+<h3>getPermittedSubclasses</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Collection.html" title="class or interface in java.util" class="external-link">Collection</a>&lt;io.micronaut.inject.ast.ClassElement&gt;</span>&nbsp;<span class="element-name">getPermittedSubclasses</span>()</div>
+<div class="block">The direct subtypes of a sealed type. A <code>case object</code> is among them, as the class it
+compiles to; a constant of an enum is not, since it has no class of its own. Each is built
+through the factory this type was built through; see <code>isolateMembers(ElementAnnotationMetadataFactory)</code>.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code>getPermittedSubclasses</code>&nbsp;in interface&nbsp;<code>io.micronaut.inject.ast.ClassElement</code></dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getProxyRestriction()">
+<h3>getProxyRestriction</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html" title="class or interface in java.util" class="external-link">Optional</a>&lt;io.micronaut.inject.ast.ProxyRestriction&gt;</span>&nbsp;<span class="element-name">getProxyRestriction</span>()</div>
+<div class="block">Only a sealed Java type refuses a proxy: its class file lists the subtypes the JVM accepts.
+Scala's compiler enforces <code>sealed</code> itself and writes no such list, so a proxy of a
+sealed Scala type loads and works.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code>getProxyRestriction</code>&nbsp;in interface&nbsp;<code>io.micronaut.inject.ast.ClassElement</code></dd>
 </dl>
 </div>
 </section>
