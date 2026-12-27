@@ -62,6 +62,17 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       declaration <- symbolOf(method)
     yield siteClass.asClass.baseClasses.indexOf(declaration.maybeOwner)).getOrElse(-1)
 
+  override def isMemberInsteadOf(site: Object, name: String, method: Object, other: Object): Boolean =
+    given Context = compilerContext()
+    (for
+      siteClass <- symbolOf(site) if siteClass.isClass
+      first <- methodSymbol(method, name)
+      second <- methodSymbol(other, name)
+    yield
+      val members = siteClass.thisType.member(first.name).alternatives.map(_.symbol)
+      members.contains(first) && !members.contains(second) && !isInheritedByJavaClass(site, first, second)
+    ).getOrElse(false)
+
   /**
    * In Java a method also overrides one whose erasure is its own signature, for the types the
    * class binds: `accept(Number)` the `<T extends P> accept(T)` of a `Contract<Number>`, and

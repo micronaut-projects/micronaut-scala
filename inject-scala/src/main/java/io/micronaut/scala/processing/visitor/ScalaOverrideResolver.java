@@ -43,6 +43,11 @@ public interface ScalaOverrideResolver {
         public int position(Object site, Object method) {
             return -1;
         }
+
+        @Override
+        public boolean isMemberInsteadOf(Object site, String name, Object method, Object other) {
+            return false;
+        }
     };
 
     /**
@@ -78,4 +83,17 @@ public interface ScalaOverrideResolver {
      * @return The position, or -1 if the class does not extend the type
      */
     int position(Object site, Object method);
+
+    /**
+     * Whether a call on a Scala class reaches one of two methods it inherits and not the other:
+     * that of the trait mixed in last, for example. Which one a class written in Java calls is
+     * not answered.
+     *
+     * @param site The native type of the class inheriting both
+     * @param name The name of both methods
+     * @param method The native type of a method
+     * @param other The native type of the other method
+     * @return Whether the first is the member of the class
+     */
+    boolean isMemberInsteadOf(Object site, String name, Object method, Object other);
 }

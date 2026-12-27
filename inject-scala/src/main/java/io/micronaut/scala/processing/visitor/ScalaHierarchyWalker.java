@@ -200,7 +200,8 @@ final class ScalaHierarchyWalker {
             inheritedData.properties().stream()
                 .map(property -> owner.inheritedPropertyElement(inherited, ScalaTypeSubstitutor.substitute(property, inheritedSubstitutions)))
                 .filter(filter)
-                .forEach(propertyElement -> properties.putIfAbsent(propertyElement.getName(), propertyElement));
+                .forEach(propertyElement -> properties.merge(propertyElement.getName(), propertyElement,
+                    (known, other) -> owner.isMemberInsteadOf(other, known) ? other : known));
             collectInheritedProperties(owner, filter, properties, visited, inherited, inheritedSubstitutions, visitorContext);
         }
     }
@@ -231,7 +232,7 @@ final class ScalaHierarchyWalker {
     static void collectInheritedMethods(
         ScalaClassElement owner,
         List<ScalaTypeData> roots,
-        @Nullable Set<MethodSignature> signatures,
+        @Nullable Map<MethodSignature, Integer> signatures,
         List<Element> elements,
         ScalaVisitorContext visitorContext) {
         // Level order, not depth first. A signature is recorded the first time the walk meets
@@ -241,7 +242,8 @@ final class ScalaHierarchyWalker {
         // declaration through P1 before ever reaching P2's override, and reported the widened
         // return type. Distance alone is not enough either: in `C extends Base with P`, where P
         // extends Base, both are direct parents, so a type also waits for every other type of
-        // the hierarchy which extends it.
+        // the hierarchy which extends it. Between types that do not extend each other the
+        // compiler decides, see addMethodElement.
         Map<String, InheritedType> types = inheritedTypes(owner, roots, UNIVERSAL_SUPERTYPES, visitorContext);
         ArrayDeque<InheritedType> queue = new ArrayDeque<>();
         release(roots, types, queue);
@@ -250,7 +252,7 @@ final class ScalaHierarchyWalker {
             Map<String, ScalaTypeData> substitutions = inherited.type.typeArguments();
             ScalaClassElement declaringElement = inherited.element.parameterizedAs(inherited.type);
             // Without signatures to hide, a type reports its declarations whatever the others declare
-            Set<MethodSignature> hidden = signatures == null ? new HashSet<>() : signatures;
+            Map<MethodSignature, Integer> hidden = signatures == null ? new HashMap<>() : signatures;
             inherited.data.methods().forEach(method ->
                 owner.addMethodElement(ScalaTypeSubstitutor.substitute(method, substitutions), declaringElement, hidden, elements));
             release(inherited.parents, types, queue);

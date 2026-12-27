@@ -347,6 +347,22 @@ class Child extends Left with Right
         runs == ['test.Base': [], 'test.Left': ['test.Base'], 'test.Right': ['test.Base', 'test.Left']]
     }
 
+    void 'a Java class inherits the method of its superclass rather than a default method'() {
+        given:
+        def element = buildClassElementAgainst([compileJava([
+            'test/Contract.java': 'package test; public interface Contract { default String run() { return "contract"; } }',
+            'test/Parent.java': 'package test; public class Parent { public String run() { return "parent"; } }',
+            'test/Child.java': 'package test; public class Child extends Parent implements Contract { }'
+        ])], 'app.Bean', """
+package app
+
+class Bean extends test.Child
+""")
+
+        expect:
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('run'))*.declaringType*.simpleName == ['Parent']
+    }
+
     void 'an overload with another name in the class file overrides nothing'() {
         given:
         def element = buildClassElement('test.Child', '''

@@ -1087,11 +1087,11 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         // `includeOverriddenMethods` asks for every declaration rather than the one that wins,
         // so the signature set that normally hides a supertype's declaration is not given to
         // the walk. The visited-type set still stops a type being read twice.
-        Set<ScalaHierarchyWalker.MethodSignature> signatures = new HashSet<>();
+        Map<ScalaHierarchyWalker.MethodSignature, Integer> signatures = new HashMap<>();
         int first = elements.size();
         data.methods().forEach(method -> addMethodElement(method, this, signatures, elements));
         if (!result.isOnlyDeclared()) {
-            Set<ScalaHierarchyWalker.MethodSignature> inheritedSignatures =
+            Map<ScalaHierarchyWalker.MethodSignature, Integer> inheritedSignatures =
                 result.isIncludeOverriddenMethods() ? null : signatures;
             List<ScalaTypeData> roots = new ArrayList<>();
             if (data.superType() != null) {
@@ -1110,7 +1110,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * supertypes before those overriding them: the creator of introduction advice reads the list
      * backwards and implements the first declaration it meets.
      */
-    private static void supertypesFirst(List<Element> methods) {
+    private void supertypesFirst(List<Element> methods) {
         Map<String, List<Element>> byDeclaringType = new LinkedHashMap<>();
         for (Element method : methods) {
             byDeclaringType.computeIfAbsent(((MethodElement) method).getDeclaringType().getName(), ignored -> new ArrayList<>()).add(method);
@@ -1124,15 +1124,54 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 methods.set(index++, method);
             }
         }
+        // Of types that do not extend each other, the one whose method Scala calls comes last
+        Map<ScalaHierarchyWalker.MethodSignature, Integer> last = new HashMap<>();
+        for (int i = 0; i < methods.size(); i++) {
+            if (methods.get(i) instanceof ScalaMethodElement method) {
+                Integer previous = last.put(ScalaHierarchyWalker.signature(method.methodData), i);
+                if (previous != null && isMemberInsteadOf((MethodElement) methods.get(previous), method)) {
+                    Collections.swap(methods, previous, i);
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether a call on this class reaches one of two methods it inherits and not the other.
+     */
+    private boolean isMemberInsteadOf(MethodElement method, MethodElement other) {
+        return classData != null
+            && method instanceof ScalaMethodElement first
+            && other instanceof ScalaMethodElement second
+            && visitorContext.overrideResolver().isMemberInsteadOf(
+                classData.nativeType(), method.getName(), first.methodData.nativeType(), second.methodData.nativeType());
+    }
+
+    /**
+     * Whether reading a property of this class reads one of two it inherits and not the other.
+     *
+     * @param property A property
+     * @param other Another of the same name
+     * @return Whether the first is the property of this class
+     */
+    final boolean isMemberInsteadOf(PropertyElement property, PropertyElement other) {
+        return property.getReadMethod().isPresent() && other.getReadMethod().isPresent()
+            && isMemberInsteadOf(property.getReadMethod().get(), other.getReadMethod().get());
     }
 
     final void addMethodElement(
         ScalaMethodData method,
         ScalaClassElement declaringElement,
-        Set<ScalaHierarchyWalker.MethodSignature> signatures,
+        Map<ScalaHierarchyWalker.MethodSignature, Integer> signatures,
         List<Element> elements) {
-        if (signatures.add(ScalaHierarchyWalker.signature(method))) {
+        Integer known = signatures.putIfAbsent(ScalaHierarchyWalker.signature(method), elements.size());
+        if (known == null) {
             elements.add(declares(declaringElement) ? methodElement(method) : inheritedMethodElement(declaringElement, method));
+        } else if (!declares(declaringElement)) {
+            MethodElement other = inheritedMethodElement(declaringElement, method);
+            if (isMemberInsteadOf(other, (MethodElement) elements.get(known))) {
+                elements.set(known, other);
+            }
         }
     }
 

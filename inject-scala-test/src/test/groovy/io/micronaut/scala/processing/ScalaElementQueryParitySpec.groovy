@@ -19,7 +19,9 @@ import io.micronaut.inject.ast.ConstructorElement
 import io.micronaut.inject.ast.ElementModifier
 import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.MethodElement
+import io.micronaut.inject.ast.PropertyElement
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import io.micronaut.scala.processing.test.ScalaCompiler
 
 /**
  * {@code ElementQuery} parity, ported from the Java module's
@@ -123,6 +125,59 @@ class Child extends Parent {
 
         and: 'with it, both declarations are returned, the overridden one first as in Java'
         all*.declaringType*.simpleName == ['Parent', 'Child']
+    }
+
+    void 'of two traits, the method and property Scala uses are reported'() {
+        given:
+        def sources = '''
+package test
+
+trait Base:
+  def run(): CharSequence = "base"
+  def size(value: String): Int
+  def label: String = "base"
+
+trait Left extends Base:
+  override def run(): CharSequence = "left"
+  def size(value: String): Int = 1
+  override val label: String = "left"
+
+trait Right extends Base:
+  override def run(): CharSequence = "right"
+  override def size(value: String): Int
+  override val label: String = "right"
+
+class Parent extends Base:
+  override def run(): CharSequence = "parent"
+  def size(value: String): Int = 2
+'''
+        def element = precompiled
+            ? buildClassElementAgainst([precompile(ScalaCompiler.SourceFile.scala('test.Base', sources))], 'app.Child', "package app\n\nimport test.*\n\n$declaration\n")
+            : buildClassElement('test.Child', "$sources\n$declaration\n")
+
+        when:
+        def methods = element.getEnclosedElements(ElementQuery.ALL_METHODS).collectEntries { [it.name, it.declaringType.simpleName] }
+        def labels = element.getEnclosedElements(ElementQuery.of(PropertyElement).named('label'))
+        def beanLabels = element.beanProperties.findAll { it.name == 'label' }
+
+        then:
+        methods.run == run
+        methods.size == size
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('run')).size() == 1
+        labels*.readMethod*.get()*.declaringType*.simpleName == [label]
+        beanLabels*.readMethod*.get()*.declaringType*.simpleName == [label]
+
+        and: 'with every declaration, it is the last, which advice reading the list backwards meets first'
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named('run')).last().declaringType.simpleName == run
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named('size')).last().declaringType.simpleName == size
+
+        where:
+        [declaration, run, size, label, precompiled] << [
+            ['class Child extends Left with Right', 'Right', 'Left', 'Right'],
+            ['class Child extends Right with Left', 'Left', 'Left', 'Left'],
+            ['class Child extends Parent with Right', 'Right', 'Parent', 'Right'],
+            ['trait Child extends Left with Right', 'Right', 'Left', 'Right']
+        ].collectMany { [it + [true], it + [false]] }
     }
 
     void 'includeOverriddenMethods reports a direct parent before the other parent which extends it'() {
