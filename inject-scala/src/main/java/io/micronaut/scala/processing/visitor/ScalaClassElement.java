@@ -327,9 +327,16 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             return;
         }
         ScalaAnnotationMetadataBuilder builder = visitorContext.getScalaAnnotationMetadataBuilder();
-        if (declared.typeUseMetadata != null) {
-            if (declared.typeUseMetadata.getAnnotationMetadata() instanceof MutableAnnotationMetadata shared) {
-                typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, declared.typeUseMetadata.removals(), builder).ownerView();
+        OwnerScopedAnnotationMetadata declaredTypeUse = declared.typeUseMetadata;
+        if (declaredTypeUse != null) {
+            if (declared.isTypeVariable() && !declared.typeData.annotatedTypeUse() && typeData.annotatedTypeUse()) {
+                // A type variable without annotations, bound here to a type with some. It has those,
+                // and what visitors add to the variable
+                typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
+                    () -> visitorContext.withAnnotations(declaredTypeUse.getAnnotationMetadata(), typeData.annotations()), builder
+                ).ownerView();
+            } else if (declaredTypeUse.getAnnotationMetadata() instanceof MutableAnnotationMetadata shared) {
+                typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(shared, declaredTypeUse.removals(), builder).ownerView();
             }
         } else if (declared.typeData.annotatedTypeUse()) {
             // A type variable, bound here. It has what the variable has at the time, which visitors

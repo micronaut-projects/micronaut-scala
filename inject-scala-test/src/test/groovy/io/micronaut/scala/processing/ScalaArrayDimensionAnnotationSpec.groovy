@@ -164,6 +164,7 @@ class Test(val books: Array[Book], val other: Array[Book], val book: Book)
         def element = buildClassElement('test.Test', '''
 package test
 
+import io.micronaut.scala.processing.fixtures.ExternalTagged as Mark
 import org.jspecify.annotations.{NonNull, Nullable}
 
 class Test(val field: TYPE):
@@ -176,6 +177,9 @@ class Test(val field: TYPE):
         [field, method, method.parameters[0], field.type, field.genericType, method.returnType,
          method.genericReturnType, method.parameters[0].type]*.isNullable() == [nullable] * 8
         nullability(field.type) == dimensions
+        this.dimensions(field.type)*.isNullable() == dimensions.collect { it == 'Nullable' }
+        !field.type.toArray().nullable || dimensions.size() == 2
+        field.type.toArray().fromArray().nullable == nullable
 
         where:
         type                                         | nullable | dimensions
@@ -185,6 +189,8 @@ class Test(val field: TYPE):
         'Array[String] | Null'                       | true     | ['Nullable', '-']
         'Array[Array[String @Nullable] @NonNull]'    | false    | ['-', 'Nonnull', 'Nullable']
         'Array[Array[Int] | Null]'                   | false    | ['-', 'Nullable', '-']
+        'Array[Array[Int]] | Null'                   | true     | ['Nullable', '-', '-']
+        'Array[Array[Int @Mark(weight = 4)] | Null]'             | false    | ['-', 'Nullable', '-']
         'Array[Int @Nullable]'                       | false    | ['-', '-']
     }
 
@@ -204,6 +210,58 @@ trait Test extends Parent[Array[String @ExternalTagged(weight = 4)] @ExternalTag
 
         expect:
         weights(element.getEnclosedElements(ElementQuery.ALL_METHODS).find { it.name == 'find' }.genericReturnType) == [MIDDLE, INNER, LEAF]
+    }
+
+    void 'the elements of an array of a type variable have the annotations of what binds it'() {
+        given:
+        def element = buildClassElement('test.Test', '''
+package test
+
+import io.micronaut.scala.processing.fixtures.ExternalTagged
+
+trait Parent[T <: CharSequence]:
+  def find(): Array[T]
+
+trait Test extends Parent[String @ExternalTagged(weight = 4)]
+''')
+        def parent = element.interfaces.first()
+        def find = { ClassElement it -> it.getEnclosedElements(ElementQuery.ALL_METHODS).find { it.name == 'find' } }
+
+        expect:
+        weights(find(element).genericReturnType) == [NONE, LEAF]
+        find(element).genericReturnType.fromArray().name == 'java.lang.String'
+        weights(find(parent).genericReturnType) == [NONE, LEAF]
+    }
+
+    void 'the generic annotations of the elements of an array have those which are added'() {
+        given:
+        def element = buildClassElement('test.Test', '''
+package test
+
+@io.micronaut.core.annotation.Introspected
+class Book
+
+class Test[T <: Book](val field: Array[T])
+''')
+        def leaf = element.getEnclosedElements(ElementQuery.ALL_FIELDS).find { it.name == 'field' }.genericType.fromArray()
+        def factory = element.visitorContext.elementAnnotationMetadataFactory
+
+        when:
+        leaf.annotate('test.Mark')
+
+        then:
+        leaf.genericTypeAnnotationMetadata.hasAnnotation('test.Mark')
+        leaf.genericTypeAnnotationMetadata.hasAnnotation('io.micronaut.core.annotation.Introspected')
+        factory.buildGenericTypeAnnotations(leaf).hasAnnotation('test.Mark')
+
+        when:
+        leaf.genericTypeAnnotationMetadata.annotate('test.Other')
+        leaf.genericTypeAnnotationMetadata.removeAnnotation('test.Mark')
+
+        then:
+        leaf.hasAnnotation('test.Other')
+        leaf.typeAnnotationMetadata.hasAnnotation('test.Other')
+        !leaf.hasAnnotation('test.Mark')
     }
 
     void 'an argument is the same through each dimension of an array'() {

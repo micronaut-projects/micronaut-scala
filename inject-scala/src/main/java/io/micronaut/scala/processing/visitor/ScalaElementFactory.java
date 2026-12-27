@@ -28,9 +28,11 @@ import io.micronaut.inject.ast.PrimitiveElement;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadataFactory;
 import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
+import org.jspecify.annotations.Nullable;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -131,27 +133,44 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
      * its nullability while the {@code String[]} kept it.</p>
      */
     private ClassElement primitiveElement(ScalaTypeData type, PrimitiveElement element) {
-        int arrayDimensions = type.arrayDimensions();
-        if (arrayDimensions == 0) {
+        if (type.arrayDimensions() == 0) {
             return element;
         }
-        PrimitiveElement array = element.withArrayDimensions(arrayDimensions);
+        // From the innermost to the array itself
+        LinkedList<ScalaTypeData> dimensions = new LinkedList<>();
+        ScalaTypeData dimension = type;
+        while (dimension != null && dimension.arrayDimensions() > 0) {
+            dimensions.addFirst(dimension);
+            dimension = dimension.componentType();
+        }
+        ScalaTypeData elementType = dimension;
+        List<MutableAnnotationMetadataDelegate<AnnotationMetadata>> annotations = dimensions.stream()
+            .map(array -> typeAnnotations(array.annotatedTypeUse()
+                ? MutableAnnotationMetadata.of(visitorContext.annotationMetadata(array)) : new MutableAnnotationMetadata()))
+            .toList();
+        if (dimensions.size() == 1 || dimensions.stream().noneMatch(ScalaTypeData::annotatedTypeUse)) {
+            return primitiveArray(element, type, elementType, annotations);
+        }
+        ScalaTypeData unannotated = ScalaTypeData.arrayOf(type, List.of(), false);
+        return new ScalaPrimitiveArrayElement(
+            dimensions.stream().map(array -> primitiveArray(element, array, elementType, annotations)).toList(),
+            primitiveArray(element, unannotated, elementType, annotations));
+    }
+
+    private PrimitiveElement primitiveArray(
+        PrimitiveElement element,
+        ScalaTypeData type,
+        @Nullable ScalaTypeData elementType,
+        List<MutableAnnotationMetadataDelegate<AnnotationMetadata>> annotations) {
+        PrimitiveElement array = element.withArrayDimensions(type.arrayDimensions());
         if (type.annotatedTypeUse()) {
             array = array.withAnnotationMetadata(visitorContext.annotationMetadata(type));
         }
-        // From the innermost to the array itself
-        LinkedList<MutableAnnotationMetadataDelegate<AnnotationMetadata>> annotations = new LinkedList<>();
-        ScalaTypeData dimension = type;
-        while (dimension != null && dimension.arrayDimensions() > 0) {
-            annotations.addFirst(typeAnnotations(dimension.annotatedTypeUse()
-                ? MutableAnnotationMetadata.of(visitorContext.annotationMetadata(dimension)) : new MutableAnnotationMetadata()));
-            dimension = dimension.componentType();
-        }
-        if (dimension != null && dimension.annotatedTypeUse()) {
+        if (elementType != null && elementType.annotatedTypeUse()) {
             // Core has one place for the annotations of the elements and those the array reports
             // besides its type annotations. It gets those of the elements, as in the Java module,
             // and whether the array can be null: that says nothing of a primitive, which cannot.
-            AnnotationMetadata elements = visitorContext.withoutNullability(visitorContext.annotationMetadata(dimension));
+            AnnotationMetadata elements = visitorContext.withoutNullability(visitorContext.annotationMetadata(elementType));
             if (type.annotatedTypeUse() && visitorContext.annotationMetadata(type).hasStereotype(AnnotationUtil.NULLABLE)) {
                 elements = visitorContext.getScalaAnnotationMetadataBuilder()
                     .annotate(elements, AnnotationValue.builder(AnnotationUtil.NULLABLE).build());
