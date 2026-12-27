@@ -168,6 +168,48 @@ class Distinct:
         context?.close()
     }
 
+    void 'an expression has one name from a source and from a class file for a parameter of type #type'() {
+        given:
+        Path library = precompile(ScalaCompiler.SourceFile.scala('test.Holder', '''
+package test
+
+import io.micronaut.context.annotation.{Executable, Value}
+import jakarta.inject.{Inject, Singleton}
+
+@Singleton
+object Marked:
+  @Singleton class Item
+
+object Box:
+  @Singleton class Item
+  object Inner:
+    @Singleton class Item
+
+class Both:
+  @Singleton class Unused
+object Both:
+  @Singleton class Item
+
+@Singleton
+class Holder:
+  @Inject def fill(item: TYPE, @Value("#{ 'a' }") value: String): Unit = ()
+'''.replace('TYPE', type)))
+
+        expect:
+        classNames(library).count { it.startsWith('test.$Holder$Expr') } == 1
+        !classNames(compileAgainst(library, 'app.Bar', '''
+package app
+
+import jakarta.inject.Singleton
+
+@Singleton
+class Bar extends test.Holder
+''')).any { it.contains('$Expr') }
+
+        where:
+        type << ['Box.Item', 'Box.Inner.Item', 'Marked.Item', 'Both.Item']
+    }
+
     void 'a subclass writes those which the compilation of the superclass did not write as named now'() {
         given: 'a library compiled by a version that numbered its expression classes'
         Path foo = precompile(ScalaCompiler.SourceFile.scala('test.Foo', FOO))

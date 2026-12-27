@@ -420,7 +420,12 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             return binaryName;
         }
         String simpleName = binaryName.substring(enclosing.length());
-        return qualifiedName(enclosing) + "." + (simpleName.startsWith("$") ? simpleName.substring(1) : simpleName);
+        if (simpleName.startsWith("$")) {
+            return qualifiedName(enclosing) + "." + simpleName.substring(1);
+        }
+        // Declared in an object: `Box$Item` is in the class `Box$`, which a source names `Box`
+        // unless the object has annotations
+        return qualifiedName(enclosing.endsWith("$") ? enclosing.substring(0, enclosing.length() - 1) : enclosing) + "." + simpleName;
     }
 
     private Optional<ParameterPosition> findParameterPosition(ScalaParameterData parameter) {
