@@ -453,20 +453,29 @@ class Literals:
   @Introspected
   class Inner:
     private val inner: Int = 5
+object Literals:
+  @Introspected
+  class InCompanion
+@Singleton
+object Modelled:
+  @Introspected
+  class InObject
 ''')
         def listing = { projectDir.resolve('build/classes/scala/main/META-INF/listing.txt').toFile().readLines() }
         rerun()
         def compiled = listing()
 
         expect:
-        compiled.size() == 2
+        compiled.size() == 5
         compiled[0].contains(' bool=true byte=-1 short=2 char=c int=-70000 long=1099511627776 float=1.5 double=-2.5 empty= text=a$b, caf\u00e9 inferred=inferred constant=constant')
         !compiled[0].contains('sum=')
         !compiled[0].contains('folded=')
         !compiled[0].contains('singleton=')
         !compiled[0].contains('changing=')
         !compiled[0].contains('computed=')
-        compiled[1].contains(' inner=5')
+        compiled[1] == 'demo.Literals$InCompanion of demo.Literals as demo.Literals.InCompanion'
+        compiled[2].contains(' inner=5 of demo.Literals as demo.Literals.Inner')
+        compiled[4].startsWith('demo.Modelled$InObject of demo.Modelled$ as ')
 
         when:
         writeSource('Unrelated1', 'class Unrelated1:\n  def value: Int = 2')

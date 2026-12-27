@@ -20,6 +20,11 @@ returns `false`, which is the default, sees only the classes that are compiled. 
 of the kind `ISOLATING` adds or removes: the classes that are not compiled again have the
 annotations of their source.
 
+An annotation class written in Scala has the default values of its members only while its own
+source is compiled. An annotation from a library written in Scala never has them, and one of
+the module does not have them in an incremental build that does not compile it. Declare the
+annotation in Java if a visitor needs its defaults.
+
 The compiler has to run for this. If you only delete a source, and no other source has to
 be compiled again, no visitor runs, and what was written for the whole module still
 describes the deleted class until the next compilation.
