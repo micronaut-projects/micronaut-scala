@@ -201,6 +201,57 @@ abstract class Child extends Parent with Operation[$bound]
         parameter        | bound
         'Long'           | 'java.lang.Long'
         'java.lang.Long' | 'Long'
+        'java.util.List[String]' | 'java.util.List[Integer]'
+        'java.util.List[Long]' | 'java.util.List[java.lang.Long]'
+        'java.util.List[java.util.List[String]]' | 'java.util.List[java.util.List[Integer]]'
+        'Array[java.util.List[String]]' | 'Array[java.util.List[Integer]]'
+    }
+
+    @Unroll
+    void 'an inherited method taking a #type implements one of a trait bound to it'() {
+        given:
+        def element = buildClassElement('test.Child', """
+package test
+
+trait Operation[T]:
+  def apply(input: T): Unit
+class Parent:
+  def apply(input: $type): Unit = ()
+class Child extends Parent with Operation[$type]
+""")
+
+        expect:
+        inherited(element, 'apply').overriddenMethods*.declaringType*.name == ['test.Operation']
+
+        where:
+        type << [
+            'java.util.List[String]', 'java.util.List[Long]', 'java.util.Map[String, java.util.List[Integer]]',
+            'java.util.List[?]', 'java.util.List[? <: Number]', 'Array[java.util.List[String]]', 'Array[Long]', 'Option[Int]'
+        ]
+    }
+
+    void 'the type parameter of a method is its own, though the class has one of the same name'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+trait Repo[T]:
+  def echo[T](value: T): T
+  def first[T](value: T): T = value
+  def item(value: T): T
+class Child extends Repo[String]:
+  override def echo[A](value: A): A = value
+  override def item(value: String): String = value
+''')
+        def echo = method(element, 'echo').overriddenMethods.first()
+        def first = inherited(element, 'first')
+
+        expect:
+        [echo, first].every {
+            it.genericReturnType.name == 'java.lang.Object' && it.genericReturnType.genericPlaceholder &&
+                it.parameters[0].genericType.name == 'java.lang.Object' && it.parameters[0].genericType.genericPlaceholder
+        }
+        method(element, 'item').overriddenMethods.first().parameters[0].genericType.name == 'java.lang.String'
     }
 
     void 'an inherited method implements one bound to a wrapper type, and a generic one'() {

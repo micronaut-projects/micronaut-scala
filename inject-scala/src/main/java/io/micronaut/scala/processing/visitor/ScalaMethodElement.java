@@ -480,11 +480,14 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         if (type.arrayDimensions() != other.arrayDimensions()) {
             return false;
         }
-        if (type.nativeType() != null && type.nativeType() == other.nativeType()) {
-            return true;
-        }
-        return type.name().equals(other.name()) && ClassUtils.getPrimitiveType(type.name()).isEmpty()
-            && !WRAPPER_TYPES.contains(type.name());
+        boolean sameClass = type.nativeType() != null && type.nativeType() == other.nativeType()
+            || type.name().equals(other.name()) && ClassUtils.getPrimitiveType(type.name()).isEmpty()
+                && !WRAPPER_TYPES.contains(type.name());
+        // A List[String] is no List[Integer], though both compile to a List; a raw type has no arguments
+        return sameClass && type.typeArguments().entrySet().stream().allMatch(argument -> {
+            ScalaTypeData otherArgument = other.typeArguments().get(argument.getKey());
+            return otherArgument == null || isSameType(argument.getValue(), otherArgument);
+        });
     }
 
     /**
