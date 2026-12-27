@@ -343,6 +343,81 @@ $body
         exists('ListedContributorA')
     }
 
+    void 'a visitor of the whole module sees the classes an incremental build does not compile'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor, ModuleListingVisitor.Isolating)])
+        writeUnrelatedSources()
+        writeSource('Book', '''
+/** A book. */
+@Introspected
+case class Book(
+  title: String,
+  pages: Int)
+''')
+        writeSource('Library', '''
+/** A library. */
+@Introspected
+class Library:
+  /** Its name. */
+  val name: String = "city"
+  /** Finds one. */
+  def find(title: String): Book = Book(title, 1)
+
+object Shelf:
+  /** On a shelf. */
+  @Introspected
+  class Item
+''')
+        def classes = projectDir.resolve('build/classes/scala/main').toFile()
+        def listing = { new File(classes, 'META-INF/listing.txt').readLines() }
+        def names = { new File(classes, 'META-INF/names.txt').readLines() }
+        def times = {
+            ['demo/Library.class', 'demo/ForLibrary.class', 'META-INF/micronaut/demo.Service/demo.ForLibrary']
+                .collect { new File(classes, it).lastModified() }
+        }
+        String library = '/A library./demo.Library /Its name./name:java.lang.String /Finds one./find()'
+        String item = '/On a shelf./demo.Shelf$Item'
+        rerun()
+
+        expect:
+        listing() == ['/A book./demo.Book title:java.lang.String pages:int', library, item]
+        names() == ['demo.Book', 'demo.Library', 'demo.Shelf$Item']
+
+        when: 'one source changes in a way that no other has to be compiled for'
+        def untouched = times()
+        writeSource('Unrelated1', '@Introspected\nclass Unrelated1')
+        rerun()
+
+        then: 'all are there, as when all are compiled'
+        listing() == ['/A book./demo.Book title:java.lang.String pages:int', library, item, 'demo.Unrelated1']
+        names() == ['demo.Book', 'demo.Library', 'demo.Shelf$Item', 'demo.Unrelated1']
+
+        and: 'what there was for the others is not written again'
+        times() == untouched
+
+        when: 'a class changes which another one uses'
+        writeSource('Book', '''
+/** A book. */
+@Introspected
+case class Book(title: String, pages: Long)
+''')
+        writeSource('Library', new File(sourceDir().toFile(), 'Library.scala').text.split('jakarta.inject.Singleton')[1].replace('title, 1', 'title, 1L'))
+        rerun()
+
+        then:
+        listing() == ['/A book./demo.Book title:java.lang.String pages:long', library, item, 'demo.Unrelated1']
+
+        when: 'a source is deleted and another one changes'
+        sourceDir().resolve('Unrelated1.scala').toFile().delete()
+        writeSource('Unrelated2', 'class Unrelated2:\n  def value: Int = 1')
+        rerun()
+
+        then:
+        listing() == ['/A book./demo.Book title:java.lang.String pages:long', library, item]
+        names() == ['demo.Book', 'demo.Library', 'demo.Shelf$Item']
+        !new File(classes, 'demo/ForUnrelated1.class').exists()
+    }
+
     void 'a bean registered for methods of several sources goes with the source of the first'() {
         given: 'two methods of the same name'
         writeProject([pluginJar()], [visitorJar(RegisteringVisitor)])

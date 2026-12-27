@@ -56,6 +56,13 @@ final class LoadedScalaVisitor implements Ordered {
         return visitor;
     }
 
+    /**
+     * Whether what the visitor writes follows from all the classes of the module.
+     */
+    boolean isAggregating() {
+        return visitor.getVisitorKind() == TypeElementVisitor.VisitorKind.AGGREGATING || visitor.aggregatesCompilation();
+    }
+
     boolean matchesClass(AnnotationMetadata annotationMetadata) {
         return matchAllClasses || annotationMetadata.hasStereotype(classAnnotation);
     }

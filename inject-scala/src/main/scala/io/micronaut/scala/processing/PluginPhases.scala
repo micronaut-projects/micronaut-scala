@@ -17,6 +17,7 @@ package io.micronaut.scala.processing
 
 import dotty.tools.dotc.CompilationUnit
 import dotty.tools.dotc.core.Contexts.Context
+import dotty.tools.dotc.core.Symbols.Symbol
 import dotty.tools.dotc.plugins.PluginPhase
 import dotty.tools.dotc.report
 import dotty.tools.dotc.transform.Pickler
@@ -236,6 +237,16 @@ private final class ProcessingState(options: JMap[String, String]):
         (message, element) => reportAt(sourcePosition(element))(report.error(message, _))
       )
       current.setOverrideResolver(OverrideResolver(() => cachingContext))
+      // Only an incremental build says what is left in the output directory is still current
+      if ctx.incCallback != null then
+        val compiled = CompiledClasses(outputDirectory.toPath)
+        current.setUnchangedClasses(
+          () => compiled.names(using cachingContext).asJava,
+          {
+            case symbol: Symbol => compiled.documentation(symbol)(using cachingContext).orNull
+            case _ => null
+          }
+        )
       engine = current
     current
 

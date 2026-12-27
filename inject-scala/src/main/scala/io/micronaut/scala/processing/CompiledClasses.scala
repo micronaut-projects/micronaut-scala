@@ -1,0 +1,100 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.scala.processing
+
+import dotty.tools.dotc.core.Contexts.Context
+import dotty.tools.dotc.core.Flags
+import dotty.tools.dotc.core.Symbols.Symbol
+import dotty.tools.dotc.core.tasty.{CommentUnpickler, DottyUnpickler, TastyUnpickler}
+import dotty.tools.tasty.TastyBuffer.Addr
+import io.micronaut.scala.processing.SymbolUtils.{className, classSymbolForName, hasFlag, isUsableClass}
+
+import java.io.File
+import java.nio.file.{Files, Path}
+import scala.collection.mutable
+import scala.jdk.CollectionConverters.*
+import scala.util.control.NonFatal
+
+/**
+ * The Scala classes an earlier compilation left in the output directory. An incremental build
+ * deletes those of the sources it compiles again, or which are gone, before it runs the compiler,
+ * so what is there is the rest of the module.
+ *
+ * @param output The class output directory
+ */
+private[processing] final class CompiledClasses(output: Path):
+
+  private val comments = mutable.HashMap.empty[String, Option[CommentUnpickler]]
+
+  /** The names of the classes, nested ones included, in the order of those of their files. */
+  def names(using Context): List[String] =
+    topLevelNames.flatMap { name =>
+      try
+        List(name, name + "$").map(classSymbolForName)
+          .filter(symbol => isUsableClass(symbol) && !hasFlag(symbol, Flags.JavaDefined))
+          .flatMap(withNestedClasses)
+          .map(className)
+      catch
+        // It can refer to what a source compiled now no longer has. Then its own source is
+        // compiled again next, and the visitors see it with that
+        case NonFatal(_) => Nil
+    }.distinct
+
+  /**
+   * The documentation comment of a declaration of one of the classes. The compiler does not read
+   * the comments of a class file unless a setting says so before the first class is read. It
+   * does keep where in the file it read a declaration, by which the file has the comments.
+   */
+  def documentation(symbol: Symbol)(using Context): Option[String] =
+    if !symbol.exists || !symbol.coord.isIndex || hasFlag(symbol, Flags.Synthetic) then None
+    else
+      val name = className(symbol.topLevelClass).stripSuffix("$")
+      comments.getOrElseUpdate(name, readComments(name))
+        .flatMap(_.commentAt(Addr(symbol.coord.toIndex)))
+        .map(_.raw)
+
+  private def topLevelNames: List[String] =
+    if !Files.isDirectory(output) then Nil
+    else
+      val files = Files.walk(output)
+      try
+        files.iterator.asScala
+          .filter(_.getFileName.toString.endsWith(CompiledClasses.TastySuffix))
+          .map(file => output.relativize(file).toString.stripSuffix(CompiledClasses.TastySuffix))
+          // The build tool may leave the file of a class it deleted. The other files are of the
+          // definitions outside of a class, which are no classes
+          .filter(name => Files.exists(output.resolve(name + ".class")) && !name.endsWith("$package"))
+          .map(_.replace(File.separatorChar, '.'))
+          .toList
+          .sorted
+      finally files.close()
+
+  private def withNestedClasses(symbol: Symbol)(using Context): List[Symbol] =
+    symbol :: symbol.info.decls.toList
+      .filter(member => member.isClass && !hasFlag(member, Flags.Synthetic))
+      .flatMap(withNestedClasses)
+
+  private def readComments(name: String): Option[CommentUnpickler] =
+    val file = output.resolve(name.replace('.', File.separatorChar) + CompiledClasses.TastySuffix)
+    if !Files.isRegularFile(file) then None
+    else
+      try TastyUnpickler(Files.readAllBytes(file)).unpickle(DottyUnpickler.CommentsSectionUnpickler())
+      catch
+        // Written by another version of the compiler, which then does not read the class either
+        case NonFatal(_) => None
+
+private[processing] object CompiledClasses:
+  private val TastySuffix = ".tasty"

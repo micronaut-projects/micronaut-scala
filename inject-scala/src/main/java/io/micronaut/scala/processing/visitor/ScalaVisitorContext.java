@@ -139,6 +139,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     // comments live in the compiler's own side table rather than on the trees, so they
     // cannot ride along inside the extracted data the way annotations do.
     private final Map<Object, String> documentation;
+    private final Function<Object, @Nullable String> unchangedDocumentation;
     private TypeElementVisitor.VisitorKind visitorKind = TypeElementVisitor.VisitorKind.ISOLATING;
     private boolean visitingTypes;
 
@@ -163,6 +164,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             classpathClassResolver,
             null,
             documentation,
+            nativeType -> null,
             infoReporter,
             warningReporter,
             errorReporter
@@ -181,6 +183,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * @param classpathClassResolver Classpath class resolver
      * @param packageClassFileResolver Package-info class file resolver
      * @param documentation Extracted Scaladoc comments
+     * @param unchangedDocumentation Finds the comment of a declaration which is not compiled now
      * @param infoReporter Info diagnostic consumer
      * @param warningReporter Warning diagnostic consumer
      * @param errorReporter Error diagnostic consumer
@@ -196,10 +199,12 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         Function<String, ScalaClassData> classpathClassResolver,
         @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver,
         Map<Object, String> documentation,
+        Function<Object, @Nullable String> unchangedDocumentation,
         BiConsumer<String, Object> infoReporter,
         BiConsumer<String, Object> warningReporter,
         BiConsumer<String, Object> errorReporter) {
         this.documentation = documentation == null ? Map.of() : documentation;
+        this.unchangedDocumentation = unchangedDocumentation;
         this.outputDirectory = outputDirectory;
         this.outputVisitor = new DirectoryClassWriterOutputVisitor(outputDirectory);
         this.options = options == null ? Collections.emptyMap() : Map.copyOf(options);
@@ -262,7 +267,10 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * @return The raw comment, delimiters included
      */
     Optional<String> documentation(@Nullable Object nativeType) {
-        return nativeType == null ? Optional.empty() : Optional.ofNullable(documentation.get(nativeType));
+        if (nativeType == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(documentation.get(nativeType)).or(() -> Optional.ofNullable(unchangedDocumentation.apply(nativeType)));
     }
 
     /**
@@ -1184,9 +1192,10 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     @Override
     public OutputStream visitClass(String classname, Element... originatingElements) throws IOException {
-        OutputStream outputStream = outputVisitor.visitClass(classname, originatingElements);
+        Path file = outputDirectory.toPath().resolve(classname.replace('.', '/') + ".class");
+        OutputStream outputStream = new ChangedClassOutputStream(file, () -> outputVisitor.visitClass(classname, originatingElements));
         ScalaGeneratedClass generatedClass = generatedClass(classname);
-        generatedClass.addFile(outputDirectory.toPath().resolve(classname.replace('.', '/') + ".class"));
+        generatedClass.addFile(file);
         if (originatingElements.length == 0) {
             generatedClass.addOrigin(null);
         }
@@ -1244,10 +1253,22 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     @Override
     public void visitServiceDescriptor(String type, String classname, Element originatingElement) {
-        outputVisitor.visitServiceDescriptor(type, classname, originatingElement);
+        Path file = outputDirectory.toPath().resolve("META-INF/micronaut/" + type + "/" + classname);
+        // As for a class: one which is there already is left as it is
+        if (!isEmptyFile(file)) {
+            outputVisitor.visitServiceDescriptor(type, classname, originatingElement);
+        }
         ScalaGeneratedClass generatedClass = generatedClass(classname);
-        generatedClass.addFile(outputDirectory.toPath().resolve("META-INF/micronaut/" + type + "/" + classname));
+        generatedClass.addFile(file);
         generatedClass.addOrigin(declaredOriginOf(originatingElement));
+    }
+
+    private static boolean isEmptyFile(Path file) {
+        try {
+            return Files.isRegularFile(file) && Files.size(file) == 0;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     @Override
