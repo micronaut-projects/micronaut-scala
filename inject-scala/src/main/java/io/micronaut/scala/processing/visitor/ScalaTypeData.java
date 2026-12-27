@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.IntStream;
 
 /**
  * A reduced Scala type model used by the Element API wrappers.
@@ -170,11 +171,20 @@ public record ScalaTypeData(
             && genericPlaceholder == other.genericPlaceholder
             && Objects.equals(variableName, other.variableName)
             && arrayDimensions == other.arrayDimensions
+            // The name of `? >: String` is that of its upper bound, as is the one of `? >: Integer`
+            && wildcard == other.wildcard
+            && areSameTypes(upperBounds, other.upperBounds)
+            && areSameTypes(lowerBounds, other.lowerBounds)
             && typeArguments.size() == other.typeArguments.size()
             && typeArguments.entrySet().stream().allMatch(argument -> {
                 ScalaTypeData otherArgument = other.typeArguments.get(argument.getKey());
                 return otherArgument != null && argument.getValue().isSameType(otherArgument);
             });
+    }
+
+    private static boolean areSameTypes(List<ScalaTypeData> types, List<ScalaTypeData> others) {
+        return types.size() == others.size()
+            && IntStream.range(0, types.size()).allMatch(index -> types.get(index).isSameType(others.get(index)));
     }
 
     /**

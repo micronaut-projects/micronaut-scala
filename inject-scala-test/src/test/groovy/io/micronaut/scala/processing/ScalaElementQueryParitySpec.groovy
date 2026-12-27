@@ -199,8 +199,15 @@ trait Named[T]:
   def counted_=(value: Int): Unit = ()
   val hidden: String = ""
   private def hidden_=(value: String): Unit = ()
+  def lower: java.util.List[? >: String] = null
+  def lower_=(value: java.util.List[? >: String]): Unit = ()
+  def written: String = ""
+  def written_=(value: String): Unit = ()
 
 class Child extends Named[String]:
+  override val lower: java.util.List[? >: CharSequence] = null
+  def written_=(value: Int): Unit = ()
+  @Deprecated override def written_=(value: String): Unit = ()
   override val number: String = "child"
   override val counted: String = "child"
   override val hidden: String = "child"
@@ -220,7 +227,21 @@ class Child extends Named[String]:
             type.name == 'java.lang.Object'
         }
 
+        and: 'a getter or setter which is overridden on its own is the one of the class'
+        properties.other.readMethod.get().declaringType.simpleName == 'Child'
+        !properties.other.readMethod.get().abstract
+        properties.written.readMethod.get().declaringType.simpleName == 'Named'
+        with(properties.written.writeMethod.get()) {
+            declaringType.simpleName == 'Child'
+            parameters[0].type.name == 'java.lang.String'
+            hasAnnotation(Deprecated)
+        }
+
+        and: 'reading them again gives the same elements'
+        element.getBeanProperties(PropertyElementQuery.of(element)).every { it.is(properties[it.name]) }
+
         and: 'one of other type arguments is not the setter of the property'
+        properties.lower.writeMethod.empty
         properties.items.writeMethod.empty
         properties.number.writeMethod.empty
         properties.counted.writeMethod.empty

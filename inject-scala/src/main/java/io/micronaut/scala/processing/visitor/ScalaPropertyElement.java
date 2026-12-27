@@ -266,6 +266,35 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
     }
 
     /**
+     * A property with a single accessor, of a method which overrides that of a property on its
+     * own: such a method is no property where it is declared.
+     *
+     * @param accessor The getter or setter
+     * @param propertyName The name of the property
+     * @param owningType The type the property is read through
+     * @return The property
+     */
+    static ScalaPropertyElement ofAccessor(ScalaMethodElement accessor, String propertyName, ScalaClassElement owningType, ScalaVisitorContext visitorContext) {
+        ScalaMethodData method = accessor.methodData;
+        boolean getter = method.parameters().isEmpty();
+        return new ScalaPropertyElement(
+            (ScalaClassElement) accessor.getDeclaringType(),
+            owningType,
+            new ScalaPropertyData(
+                propertyName,
+                getter ? method.resolvedReturnType() : method.parameters().get(0).resolvedType(),
+                getter ? method : null,
+                getter ? null : method,
+                null,
+                method.annotations(),
+                method.modifiers(),
+                method.nativeType()
+            ),
+            visitorContext
+        );
+    }
+
+    /**
      * This property, written with the setter of one it overrides.
      *
      * @param overridden The overridden property, as read through the same type

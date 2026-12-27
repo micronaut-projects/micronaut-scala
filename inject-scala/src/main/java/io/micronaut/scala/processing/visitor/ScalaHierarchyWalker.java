@@ -179,7 +179,7 @@ final class ScalaHierarchyWalker {
             }
             Map<String, ScalaTypeData> inheritedSubstitutions = supertype.typeArguments();
             inheritedData.properties().stream()
-                .map(property -> owner.inheritedPropertyElement(inherited, ScalaTypeSubstitutor.substitute(property, inheritedSubstitutions)))
+                .map(property -> owner.inheritedPropertyElement(inherited, property, inheritedSubstitutions))
                 .forEach(propertyElement -> properties.merge(propertyElement.getName(), propertyElement, owner::effectiveProperty));
             collectInheritedProperties(owner, properties, visited, inherited, inheritedSubstitutions, visitorContext);
         }
