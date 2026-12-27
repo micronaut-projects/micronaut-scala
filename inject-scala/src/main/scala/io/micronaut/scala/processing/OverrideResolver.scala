@@ -87,8 +87,13 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       case JavaArrayType(element) => isErased(element, java)
       case defn.ArrayOf(element) => isErased(element, java)
       // The compiler's reading of a raw type. The bound of a Java `?` is another
-      case AppliedType(_, arguments) => java && arguments.forall(_ == TypeBounds.empty)
-      case reference: TypeRef => reference.symbol.isClass
+      case AppliedType(constructor, arguments) =>
+        java && arguments.forall(_ == TypeBounds.empty) && isErased(constructor, java)
+      case reference: TypeRef =>
+        // An inner class has the type arguments of its outer one in the prefix: Outer<String>.Inner
+        reference.symbol.isClass && (reference.prefix match
+          case outer: (AppliedType | TypeRef) => isErased(outer, java)
+          case _ => true)
       case _ => false
 
   /**

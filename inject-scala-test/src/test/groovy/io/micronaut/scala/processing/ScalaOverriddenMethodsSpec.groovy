@@ -413,6 +413,15 @@ public class Parent {
             'a/Wild.java': 'package a; public class Wild { public void accept(java.util.List<?> value) { } }',
             'a/Raw.java': 'package a; public class Raw { public void accept(java.util.List value) { } }',
             'a/Arrays.java': 'package a; public class Arrays { public void accept(java.util.List[] value) { } }',
+            'a/Outer.java': 'package a; public class Outer<T> { public class Inner { } public static class Nested { } }',
+            'a/Inners.java': 'package a; public class Inners { public void accept(Outer<String>.Inner value) { } }',
+            'a/RawInner.java': 'package a; public class RawInner { public void accept(Outer.Inner value) { } }',
+            'a/OtherInners.java': 'package a; public abstract class OtherInners extends Inners implements Single<Outer<Integer>.Inner> { }',
+            'a/SameInners.java': 'package a; public class SameInners extends Inners implements Single<Outer<String>.Inner> { }',
+            'a/RawInners.java': 'package a; public class RawInners extends RawInner implements Single<Outer<Integer>.Inner> { }',
+            'a/Bounded.java': 'package a; public interface Bounded<P> { <T extends P> void accept(T value); }',
+            'a/Nests.java': 'package a; public class Nests { public void accept(Outer.Nested value) { } }',
+            'a/NestedClass.java': 'package a; public class NestedClass extends Nests implements Bounded<Outer.Nested> { }',
             'a/OtherLists.java': 'package a; public abstract class OtherLists extends Lists implements Single<java.util.List<Integer>> { }',
             'a/SameLists.java': 'package a; public class SameLists extends Lists implements Single<java.util.List<String>> { }',
             'a/WildLists.java': 'package a; public abstract class WildLists extends Wild implements Single<java.util.List<Integer>> { }',
@@ -443,14 +452,16 @@ public class Parent {
         method(own.superType.get(), 'accept').overriddenMethods*.declaringType*.name == ['a.Typed']
 
         when: 'the parameters are of generic types'
-        def lists = ['OtherLists', 'SameLists', 'WildLists', 'RawLists', 'RawArrays'].collectEntries { String name ->
+        def lists = ['OtherLists', 'SameLists', 'WildLists', 'RawLists', 'RawArrays',
+                     'OtherInners', 'SameInners', 'RawInners', 'NestedClass'].collectEntries { String name ->
             def child = buildClassElementAgainst([classes], 'test.Child', "package test\nabstract class Child extends a.$name")
-            def accept = child.getEnclosedElements(ElementQuery.ALL_METHODS.named('accept')).find { it.declaringType.name != 'a.Single' }
+            def accept = child.getEnclosedElements(ElementQuery.ALL_METHODS.named('accept')).find { !it.declaringType.interface }
             [name, accept.overriddenMethods*.declaringType*.name]
         }
 
         then: 'a raw one stands for each of them'
-        lists == [OtherLists: [], SameLists: ['a.Single'], WildLists: [], RawLists: ['a.Single'], RawArrays: ['a.Single']]
+        lists == [OtherLists: [], SameLists: ['a.Single'], WildLists: [], RawLists: ['a.Single'], RawArrays: ['a.Single'],
+                  OtherInners: [], SameInners: ['a.Single'], RawInners: ['a.Single'], NestedClass: ['a.Bounded']]
 
         when: 'a Scala class joins the two, one in Scala and one in Java'
         def joined = buildClassElementAgainst([classes], 'test.Child', '''
