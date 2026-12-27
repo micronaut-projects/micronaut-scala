@@ -444,6 +444,8 @@ class Literals:
   private val empty: String = ""
   private val text: String = "a$b, caf\u00e9"
   private val inferred = "inferred"
+  private val first, second: String = "shared"
+  private val left, middle, right = 7
   final val constant = "constant"
   final val folded = 1 + 2
   private val singleton: 1 = one
@@ -467,7 +469,7 @@ object Modelled:
 
         expect:
         compiled.size() == 5
-        compiled[0].contains(' bool=true byte=-1 short=2 char=c int=-70000 long=1099511627776 float=1.5 double=-2.5 empty= text=a$b, caf\u00e9 inferred=inferred constant=constant')
+        compiled[0].contains(' bool=true byte=-1 short=2 char=c int=-70000 long=1099511627776 float=1.5 double=-2.5 empty= text=a$b, caf\u00e9 inferred=inferred first=shared second=shared left=7 middle=7 right=7 constant=constant')
         !compiled[0].contains('sum=')
         !compiled[0].contains('folded=')
         !compiled[0].contains('singleton=')

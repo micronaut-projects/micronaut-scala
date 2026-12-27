@@ -86,6 +86,10 @@ private[processing] final class TastyLiterals(bytes: Array[Byte]):
       case TastyFormat.FLOATconst => Some(Float.box(java.lang.Float.intBitsToFloat(reader.readInt())))
       case TastyFormat.DOUBLEconst => Some(Double.box(java.lang.Double.longBitsToDouble(reader.readLongInt())))
       case TastyFormat.STRINGconst => strings(reader.readNat())
+      case TastyFormat.SHAREDterm =>
+        // The same tree as an earlier one: `val first, second = "both"`
+        reader.goto(Addr(reader.readNat()))
+        literal(reader)
       case _ => None
 
   private def skipTree(reader: TastyReader): Unit =
