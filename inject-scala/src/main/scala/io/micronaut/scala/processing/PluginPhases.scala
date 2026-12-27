@@ -254,10 +254,10 @@ private final class ProcessingState(options: JMap[String, String]):
               case ClassExtractor.ModuleFactory(module) => compiled.documentation(module)(using cachingContext).orNull
               case _ => null
 
-          def constantValue(nativeType: Object): Object | Null =
+          def constantValue(nativeType: Object, typeValue: Object | Null): Object | Null =
             nativeType match
-              case symbol: Symbol => compiled.literal(symbol)(using cachingContext).orNull
-              case _ => null
+              case symbol: Symbol => compiled.literal(symbol, typeValue)(using cachingContext)
+              case _ => typeValue
 
           def isInvalidated(failure: Throwable): Boolean = CompiledClasses.isInvalidated(failure)
         )

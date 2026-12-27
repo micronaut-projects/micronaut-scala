@@ -445,6 +445,9 @@ class Literals:
   private val text: String = "a$b, caf\u00e9"
   private val inferred = "inferred"
   final val constant = "constant"
+  final val folded = 1 + 2
+  private val singleton: 1 = one
+  private def one: 1 = 1
   private var changing: String = "changing"
   private val computed: String = text.trim
   @Introspected
@@ -459,6 +462,8 @@ class Literals:
         compiled.size() == 2
         compiled[0].contains(' bool=true byte=-1 short=2 char=c int=-70000 long=1099511627776 float=1.5 double=-2.5 empty= text=a$b, caf\u00e9 inferred=inferred constant=constant')
         !compiled[0].contains('sum=')
+        !compiled[0].contains('folded=')
+        !compiled[0].contains('singleton=')
         !compiled[0].contains('changing=')
         !compiled[0].contains('computed=')
         compiled[1].contains(' inner=5')
@@ -520,6 +525,38 @@ object Source:
 
         then:
         listing() == ['demo.Extending name:java.lang.String name=extending', 'demo.Mixing', 'demo.User first:demo.New findFirst()']
+    }
+
+    void 'an incremental build imports the same classes of a package'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor)])
+        writeUnrelatedSources()
+        writeSource('Imports', '''
+@io.micronaut.context.annotation.ClassImport(packages = Array("demo"), annotate = Array(classOf[Introspected]))
+class Imports
+''')
+        writeSource('Imported', '''
+class Imported:
+  class Inner
+
+@Singleton
+object Only
+''')
+        def listing = { projectDir.resolve('build/classes/scala/main/META-INF/listing.txt').toFile().readLines() }
+        rerun()
+        def compiled = listing()
+
+        expect:
+        compiled.any { it.startsWith('demo.Imported') }
+        compiled.any { it.startsWith('demo.Imported$Inner') }
+        compiled.any { it.startsWith('demo.Only$') }
+
+        when:
+        writeSource('Unrelated1', 'class Unrelated1:\n  def value: Int = 2')
+        rerun()
+
+        then:
+        listing() == compiled
     }
 
     void 'an incremental build has the imports and package objects which it does not compile'() {

@@ -48,8 +48,8 @@ public interface ScalaUnchangedClasses {
         }
 
         @Override
-        public @Nullable Object constantValue(Object nativeType) {
-            return null;
+        public @Nullable Object constantValue(Object nativeType, @Nullable Object typeValue) {
+            return typeValue;
         }
 
         @Override
@@ -82,13 +82,15 @@ public interface ScalaUnchangedClasses {
     @Nullable String documentation(Object nativeType);
 
     /**
-     * Finds the literal a field is initialized with, which the type of the field does not have
-     * unless it is a {@code final val}.
+     * Finds the literal a field is initialized with. The type of a field can have a value as well,
+     * which is not always that: {@code val one: 1 = compute()} has one, and the constant of an
+     * expression is that of a {@code final val}.
      *
      * @param nativeType The native type of the field
-     * @return The literal, unless it has none or is compiled now
+     * @param typeValue The value the type of the field has, if any
+     * @return The literal, if any, or the value of the type if the field is not of these classes
      */
-    @Nullable Object constantValue(Object nativeType);
+    @Nullable Object constantValue(Object nativeType, @Nullable Object typeValue);
 
     /**
      * Whether a class could not be read because it refers to what a source compiled now no longer

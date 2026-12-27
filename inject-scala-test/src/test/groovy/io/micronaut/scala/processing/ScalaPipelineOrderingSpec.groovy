@@ -53,7 +53,7 @@ class ScalaPipelineOrderingSpec extends AbstractScalaTypeElementSpec {
             names        : { ['demo.Broken'] },
             packageObject: { null },
             documentation: { null },
-            constantValue: { null },
+            constantValue: { nativeType, value -> value },
             isInvalidated: { invalidated }
         ] as ScalaUnchangedClasses
 
@@ -70,8 +70,8 @@ class ScalaPipelineOrderingSpec extends AbstractScalaTypeElementSpec {
         where:
         invalidated | failure                            | expected
         true        | new IllegalStateException('odd')   | []
-        false       | new IllegalStateException('odd')   | ['Error reading [demo.Broken], which is not compiled again: odd']
-        false       | new AssertionError((Object) 'odd') | ['Error reading [demo.Broken], which is not compiled again: odd']
+        false       | new IllegalStateException('odd')   | ['Error reading [demo.Broken], which is not compiled again: java.lang.IllegalStateException: odd']
+        false       | new AssertionError((Object) 'odd') | ['Error reading [demo.Broken], which is not compiled again: java.lang.AssertionError: odd']
     }
 
     void 'generating bean definitions runs the type visitors first'() {

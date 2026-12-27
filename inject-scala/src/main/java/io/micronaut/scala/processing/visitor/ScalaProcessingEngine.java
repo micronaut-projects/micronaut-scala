@@ -311,7 +311,7 @@ public final class ScalaProcessingEngine {
         // Java produces `high:A, low:A, high:B, low:B`, which changes what an aggregating
         // visitor accumulating per-class state sees.
         List<LoadedScalaVisitor> aggregatingVisitors = loadedVisitors.stream().filter(LoadedScalaVisitor::isAggregating).toList();
-        List<ClassElement> unchanged = aggregatingVisitors.isEmpty() ? List.of() : unchangedClasses(context);
+        List<ClassElement> unchanged = aggregatingVisitors.isEmpty() ? List.of() : context.unchangedClassElements(null);
         applyMixins(context, unchanged);
         List<ClassElement> classElements = classElementsToVisit(context);
         // Imported first: what an import adds to a class is there for the visitors, wherever it is
@@ -332,28 +332,6 @@ public final class ScalaProcessingEngine {
         endVisitors(loadedVisitors, context, "finalizing", TypeElementVisitor::finish);
         context.setVisitorKind(TypeElementVisitor.VisitorKind.ISOLATING);
         context.setVisitingTypes(false);
-    }
-
-    /**
-     * The classes of the module which are not compiled now.
-     */
-    private List<ClassElement> unchangedClasses(ScalaVisitorContext context) {
-        List<ClassElement> classElements = new ArrayList<>();
-        for (String name : unchangedClasses.names()) {
-            if (sourceClasses.containsKey(name)) {
-                continue;
-            }
-            try {
-                context.getClassElement(name).ifPresent(classElements::add);
-            } catch (Exception | AssertionError e) {
-                // If invalidated, the build compiles its source again after this one, and the
-                // visitors see it then. What they write without any other class is incomplete
-                if (!unchangedClasses.isInvalidated(e)) {
-                    context.reportError("Error reading [" + name + "], which is not compiled again: " + exceptionMessage(e), null);
-                }
-            }
-        }
-        return classElements;
     }
 
     private void visitClasses(List<ClassElement> classElements, List<LoadedScalaVisitor> loadedVisitors, ScalaVisitorContext context) {

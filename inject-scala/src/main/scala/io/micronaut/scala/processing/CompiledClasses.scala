@@ -39,11 +39,19 @@ import scala.util.control.NonFatal
  */
 private[processing] final class CompiledClasses(output: Path):
 
+  private var classNames: List[String] | Null = null
   private val comments = mutable.HashMap.empty[String, Option[CommentUnpickler]]
   private val literals = mutable.HashMap.empty[String, Option[TastyLiterals]]
 
   /** The names of the classes, nested ones included, in the order of those of their files. */
   def names(using Context): List[String] =
+    var found = classNames
+    if found == null then
+      found = readNames
+      classNames = found
+    found
+
+  private def readNames(using Context): List[String] =
     topLevelNames.flatMap { name =>
       reading(name) {
         List(name, name + "$").map(classSymbolForName)
@@ -80,15 +88,16 @@ private[processing] final class CompiledClasses(output: Path):
       yield comment.raw
 
   /**
-   * The literal a field of one of the classes is initialized with, as the tree of a field that is
-   * compiled now has it.
+   * The literal a field is initialized with, as the tree of a field that is compiled now has it, or
+   * the given value if the field is not of one of the classes.
    */
-  def literal(field: Symbol)(using Context): Option[Object] =
-    if !field.exists || !field.coord.isIndex || field.isClass || hasFlag(field, Flags.Mutable) then None
+  def literal(field: Symbol, otherwise: Object | Null)(using Context): Object | Null =
+    if !field.exists || !field.coord.isIndex || field.isClass || hasFlag(field, Flags.JavaDefined) then otherwise
     else
       val name = fileName(field)
-      literals.getOrElseUpdate(name, tasty(name).map(TastyLiterals(_)))
-        .flatMap(_.at(Addr(field.coord.toIndex)))
+      literals.getOrElseUpdate(name, tasty(name).map(TastyLiterals(_))) match
+        case Some(file) => if hasFlag(field, Flags.Mutable) then null else file.at(Addr(field.coord.toIndex)).orNull
+        case None => otherwise
 
   /** Reads a class, or fails the compilation: without it the visitors would write what is incomplete. */
   private def reading[A](name: String)(read: => List[A])(using Context): List[A] =

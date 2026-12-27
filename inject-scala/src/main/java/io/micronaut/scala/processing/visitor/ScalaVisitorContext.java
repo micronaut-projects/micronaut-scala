@@ -127,6 +127,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private volatile boolean classLoaderClosed;
     private ScalaOverrideResolver overrideResolver = ScalaOverrideResolver.NONE;
     private ScalaUnchangedClasses unchangedClasses = ScalaUnchangedClasses.NONE;
+    private final Map<String, Optional<ClassElement>> unchangedClassElements = new HashMap<>();
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -239,14 +240,35 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         this.unchangedClasses = unchangedClasses;
     }
 
+    @Nullable Object constantValue(ScalaFieldData field) {
+        return unchangedClasses.constantValue(field.nativeType(), field.constantValue());
+    }
+
     /**
-     * Finds the literal a field is initialized with, if the class of the field is not compiled now.
+     * The classes of the module which are not compiled now.
      *
-     * @param nativeType The native type of the field
-     * @return The literal, if any
+     * @param packageName The package to find them in, or {@code null} for all
+     * @return The classes that can be read
      */
-    @Nullable Object unchangedConstantValue(Object nativeType) {
-        return unchangedClasses.constantValue(nativeType);
+    List<ClassElement> unchangedClassElements(@Nullable String packageName) {
+        return unchangedClasses.names().stream()
+            .filter(name -> !sourceClasses.containsKey(name))
+            .filter(name -> packageName == null || NameUtils.getPackageName(name).equals(packageName))
+            .flatMap(name -> unchangedClassElements.computeIfAbsent(name, this::readUnchangedClass).stream())
+            .toList();
+    }
+
+    private Optional<ClassElement> readUnchangedClass(String name) {
+        try {
+            return getClassElement(name);
+        } catch (Exception | AssertionError e) {
+            // If invalidated, the build compiles its source again after this one, and the
+            // visitors see it then. What they write without any other class is incomplete
+            if (!unchangedClasses.isInvalidated(e)) {
+                reportError("Error reading [" + name + "], which is not compiled again: " + e, null);
+            }
+            return Optional.empty();
+        }
     }
 
     private ClassLoader createClassLoader(Collection<File> classpath) {
@@ -998,6 +1020,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
                 sourceClassElement(classData.name()).ifPresent(element -> classElements.put(element.getName(), element));
             }
         }
+        // Of these, the listing of the classpath below has no objects
+        unchangedClassElements(aPackage).forEach(element -> classElements.put(element.getName(), element));
         for (String className : classpathClassNames(aPackage)) {
             if (classElements.containsKey(className)) {
                 continue;
