@@ -63,6 +63,7 @@ loadScripts(document, 'script');</script>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
+<li><a href="#setOverrideResolver(io.micronaut.scala.processing.visitor.ScalaOverrideResolver)" tabindex="0">setOverrideResolver(ScalaOverrideResolver)</a></li>
 <li><a href="#addClasses(java.util.Collection)" tabindex="0">addClasses(Collection)</a></li>
 <li><a href="#addPackages(java.util.Collection)" tabindex="0">addPackages(Collection)</a></li>
 <li><a href="#addDocumentation(java.util.Map)" tabindex="0">addDocumentation(Map)</a></li>
@@ -173,6 +174,11 @@ tell the build tool which source they belong to.</div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Processes type element visitors once all source classes have been collected.</div>
 </div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setOverrideResolver(io.micronaut.scala.processing.visitor.ScalaOverrideResolver)" class="member-name-link">setOverrideResolver</a><wbr>(<a href="ScalaOverrideResolver.html" title="interface in io.micronaut.scala.processing.visitor">ScalaOverrideResolver</a>&nbsp;overrideResolver)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets what relates the methods a class inherits.</div>
+</div>
 </div>
 </div>
 </div>
@@ -259,6 +265,19 @@ tell the build tool which source they belong to.</div>
 <section class="method-details" id="method-detail">
 <h2>Method Details</h2>
 <ul class="member-list">
+<li>
+<section class="detail" id="setOverrideResolver(io.micronaut.scala.processing.visitor.ScalaOverrideResolver)">
+<h3>setOverrideResolver</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">setOverrideResolver</span><wbr><span class="parameters">(<a href="ScalaOverrideResolver.html" title="interface in io.micronaut.scala.processing.visitor">ScalaOverrideResolver</a>&nbsp;overrideResolver)</span></div>
+<div class="block">Sets what relates the methods a class inherits. Has to be called before anything is processed.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>overrideResolver</code> - The resolver</dd>
+</dl>
+</div>
+</section>
+</li>
 <li>
 <section class="detail" id="addClasses(java.util.Collection)">
 <h3>addClasses</h3>

@@ -1018,6 +1018,11 @@ reached: <code>Book</code> for the <code>E</code> of a method inherited through
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaAnnotationMetadataBuilder.html#getOriginatingClassName(java.lang.Object)" class="member-name-link">getOriginatingClassName(Object)</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaAnnotationMetadataBuilder.html" title="class in io.micronaut.scala.processing.visitor">ScalaAnnotationMetadataBuilder</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html#getOverriddenMethods()" class="member-name-link">getOverriddenMethods()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodElement</a></dt>
+<dd>
+<div class="block">The declarations this method overrides as a member of its owning type, least specific
+first, each with the type arguments that type binds.</div>
+</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaFieldElement.html#getOwningType()" class="member-name-link">getOwningType()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaFieldElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaFieldElement</a></dt>
 <dd>
 <div class="block">The class this field was reached through.</div>
@@ -1364,6 +1369,11 @@ array.</div>
 <dt><a href="io/micronaut/scala/processing/visitor/ClassFileParameterAnnotations.PrivateField.html#isFinal()" class="member-name-link">isFinal()</a> - Method in record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ClassFileParameterAnnotations.PrivateField.html" title="class in io.micronaut.scala.processing.visitor">ClassFileParameterAnnotations.PrivateField</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./io/micronaut/scala/processing/visitor/ClassFileParameterAnnotations.PrivateField.html#param-isFinal"><code>isFinal</code></a> record component.</div>
+</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaOverrideResolver.html#isInheritedByJavaClass(java.lang.Object,java.lang.Object,java.lang.Object)" class="member-name-link">isInheritedByJavaClass(Object, Object, Object)</a> - Method in interface io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaOverrideResolver.html" title="interface in io.micronaut.scala.processing.visitor">ScalaOverrideResolver</a></dt>
+<dd>
+<div class="block">Whether the types declaring two methods first meet in a class written in Java, so that
+Java's rules decide whether one overrides the other.</div>
 </dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html#isInner()" class="member-name-link">isInner()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassElement</a></dt>
 <dd>&nbsp;</dd>
@@ -1723,6 +1733,10 @@ the language allows no other, and the compiler recognises a record the same way.
 <dd>
 <div class="block">A method that was not found, or annotates nothing this reads.</div>
 </dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaOverrideResolver.html#NONE" class="member-name-link">NONE</a> - Static variable in interface io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaOverrideResolver.html" title="interface in io.micronaut.scala.processing.visitor">ScalaOverrideResolver</a></dt>
+<dd>
+<div class="block">The resolver of a context without a compiler, to which no two methods are related.</div>
+</dd>
 </dl>
 <h2 class="title" id="I:O">O</h2>
 <dl class="index">
@@ -1742,6 +1756,11 @@ the language allows no other, and the compiler recognises a record the same way.
 </dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html#overrides(io.micronaut.inject.ast.MethodElement)" class="member-name-link">overrides(MethodElement)</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodElement</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaOverrideResolver.html#overrides(java.lang.Object,java.lang.String,java.lang.Object,java.lang.Object)" class="member-name-link">overrides(Object, String, Object, Object)</a> - Method in interface io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaOverrideResolver.html" title="interface in io.micronaut.scala.processing.visitor">ScalaOverrideResolver</a></dt>
+<dd>
+<div class="block">Whether a method overrides another as a member of a class, going by their type and value
+parameters: by the rules of Java if a Java class inherits both, and of Scala otherwise.</div>
+</dd>
 </dl>
 <h2 class="title" id="I:P">P</h2>
 <dl class="index">
@@ -1784,6 +1803,11 @@ the language allows no other, and the compiler recognises a record the same way.
 <dt><a href="io/micronaut/scala/processing/test/ScalaBeanElementBuilderVisitor.AopTarget.html#plain(java.lang.String)" class="member-name-link">plain(String)</a> - Method in class io.micronaut.scala.processing.test.<a href="io/micronaut/scala/processing/test/ScalaBeanElementBuilderVisitor.AopTarget.html" title="class in io.micronaut.scala.processing.test">ScalaBeanElementBuilderVisitor.AopTarget</a></dt>
 <dd>
 <div class="block">Returns a greeting.</div>
+</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaOverrideResolver.html#position(java.lang.Object,java.lang.Object)" class="member-name-link">position(Object, Object)</a> - Method in interface io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaOverrideResolver.html" title="interface in io.micronaut.scala.processing.visitor">ScalaOverrideResolver</a></dt>
+<dd>
+<div class="block">The position of the type declaring a method in the linearization of a class, which starts
+with the class itself.</div>
 </dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaTypeData.html#primitive()" class="member-name-link">primitive()</a> - Method in record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a></dt>
 <dd>
@@ -2382,6 +2406,10 @@ produced from.</div>
 </dd>
 <dt><a href="io/micronaut/scala/serde/ScalaOptionSerde.html#%3Cinit%3E()" class="member-name-link">ScalaOptionSerde()</a> - Constructor for class io.micronaut.scala.serde.<a href="io/micronaut/scala/serde/ScalaOptionSerde.html" title="class in io.micronaut.scala.serde">ScalaOptionSerde</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaOverrideResolver.html" class="type-name-link" title="interface in io.micronaut.scala.processing.visitor">ScalaOverrideResolver</a> - Interface in <a href="io/micronaut/scala/processing/visitor/package-summary.html">io.micronaut.scala.processing.visitor</a></dt>
+<dd>
+<div class="block">Answers from the compiler's own types how two methods a class inherits relate.</div>
+</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaPackageData.html" class="type-name-link" title="class in io.micronaut.scala.processing.visitor">ScalaPackageData</a> - Record Class in <a href="io/micronaut/scala/processing/visitor/package-summary.html">io.micronaut.scala.processing.visitor</a></dt>
 <dd>
 <div class="block">Reduced Scala/classpath package model used by <code>ScalaPackageElement</code>.</div>
@@ -2554,6 +2582,10 @@ to be synthesised from a mapper's output rather than read from source.</div>
 <dt><a href="io/micronaut/scala/processing/test/ScalaBeanElementBuilderVisitor.ScheduledBean.html#scheduleOne(java.lang.String)" class="member-name-link">scheduleOne(String)</a> - Method in class io.micronaut.scala.processing.test.<a href="io/micronaut/scala/processing/test/ScalaBeanElementBuilderVisitor.ScheduledBean.html" title="class in io.micronaut.scala.processing.test">ScalaBeanElementBuilderVisitor.ScheduledBean</a></dt>
 <dd>
 <div class="block">Returns a marker value.</div>
+</dd>
+<dt><a href="io/micronaut/scala/processing/visitor/ScalaProcessingEngine.html#setOverrideResolver(io.micronaut.scala.processing.visitor.ScalaOverrideResolver)" class="member-name-link">setOverrideResolver(ScalaOverrideResolver)</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaProcessingEngine.html" title="class in io.micronaut.scala.processing.visitor">ScalaProcessingEngine</a></dt>
+<dd>
+<div class="block">Sets what relates the methods a class inherits.</div>
 </dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ClassFileParameterAnnotations.PrivateField.html#signature()" class="member-name-link">signature()</a> - Method in record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ClassFileParameterAnnotations.PrivateField.html" title="class in io.micronaut.scala.processing.visitor">ClassFileParameterAnnotations.PrivateField</a></dt>
 <dd>
