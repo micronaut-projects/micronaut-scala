@@ -18,6 +18,7 @@ package io.micronaut.scala.processing
 import spock.lang.Specification
 import spock.lang.TempDir
 
+import java.nio.file.Files
 import java.nio.file.Path
 
 /**
@@ -341,6 +342,268 @@ $body
         and: 'a class which a shared service file still lists is kept'
         new File(classes, 'META-INF/services/demo.Service').text.contains('demo.ListedContributorA')
         exists('ListedContributorA')
+    }
+
+    void 'a visitor of the whole module sees the classes an incremental build does not compile'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor, ModuleListingVisitor.Isolating)])
+        writeUnrelatedSources()
+        writeSource('Book', '''
+/** A book. */
+@Introspected
+case class Book(
+  title: String,
+  pages: Int)
+''')
+        writeSource('Library', '''
+/** A library. */
+@Introspected
+class Library:
+  /** Its name. */
+  val name: String = "city"
+  /** Finds one. */
+  def find(title: String): Book = Book(title, 1)
+
+object Shelf:
+  /** On a shelf. */
+  @Introspected
+  class Item
+
+/** One of all. */
+@Introspected
+object Only
+''')
+        def classes = projectDir.resolve('build/classes/scala/main').toFile()
+        def listing = { new File(classes, 'META-INF/listing.txt').readLines() }
+        def names = { new File(classes, 'META-INF/names.txt').readLines() }
+        def times = {
+            ['demo/Library.class', 'demo/ForLibrary.class', 'META-INF/micronaut/demo.Service/demo.ForLibrary']
+                .collect { Files.getLastModifiedTime(classes.toPath().resolve(it)) }
+        }
+        String library = '/A library./demo.Library /Its name./name:java.lang.String name=city /Finds one./find()'
+        String only = '/One of all./demo.Only$'
+        String item = '/On a shelf./demo.Shelf$Item'
+        rerun()
+
+        expect:
+        listing() == ['/A book./demo.Book title:java.lang.String pages:int', library, only, item]
+        names() == ['demo.Book', 'demo.Library', 'demo.Only$', 'demo.Shelf$Item']
+
+        when: 'one source changes in a way that no other has to be compiled for'
+        def untouched = times()
+        writeSource('Unrelated1', '@Introspected\nclass Unrelated1')
+        rerun()
+
+        then: 'all are there, as when all are compiled'
+        listing() == ['/A book./demo.Book title:java.lang.String pages:int', library, only, item, 'demo.Unrelated1']
+        names() == ['demo.Book', 'demo.Library', 'demo.Only$', 'demo.Shelf$Item', 'demo.Unrelated1']
+
+        and: 'what there was for the others is not written again'
+        times() == untouched
+
+        when: 'a class changes which another one uses'
+        writeSource('Book', '''
+/** A book. */
+@Introspected
+case class Book(title: String, pages: Long)
+''')
+        writeSource('Library', new File(sourceDir().toFile(), 'Library.scala').text.split('jakarta.inject.Singleton')[1].replace('title, 1', 'title, 1L'))
+        rerun()
+
+        then:
+        listing() == ['/A book./demo.Book title:java.lang.String pages:long', library, only, item, 'demo.Unrelated1']
+
+        when: 'a source is deleted and another one changes'
+        sourceDir().resolve('Unrelated1.scala').toFile().delete()
+        writeSource('Unrelated2', 'class Unrelated2:\n  def value: Int = 1')
+        rerun()
+
+        then:
+        listing() == ['/A book./demo.Book title:java.lang.String pages:long', library, only, item]
+        names() == ['demo.Book', 'demo.Library', 'demo.Only$', 'demo.Shelf$Item']
+        !new File(classes, 'demo/ForUnrelated1.class').exists()
+    }
+
+    void 'an incremental build has the literals of the fields it does not compile'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor)])
+        writeUnrelatedSources()
+        writeSource('Literals', '''
+@Introspected
+class Literals:
+  private val bool: Boolean = true
+  private val byte: Byte = -1
+  private val short: Short = 2
+  private val char: Char = 'c'
+  private val int: Int = -70000
+  private val sum: Int = 1 + 2
+  private val long: Long = 1099511627776L
+  private val float: Float = 1.5f
+  private val double: Double = -2.5
+  private val nested: Map[String, List[Array[Int]]] = Map.empty
+  private val empty: String = ""
+  private val text: String = "a$b, caf\u00e9"
+  private val inferred = "inferred"
+  private val first, second: String = "shared"
+  private val left, middle, right = 7
+  final val constant = "constant"
+  final val folded = 1 + 2
+  private val singleton: 1 = one
+  private def one: 1 = 1
+  private var changing: String = "changing"
+  private val computed: String = text.trim
+  @Introspected
+  class Inner:
+    private val inner: Int = 5
+object Literals:
+  @Introspected
+  class InCompanion
+@Singleton
+object Modelled:
+  @Introspected
+  class InObject
+''')
+        def listing = { projectDir.resolve('build/classes/scala/main/META-INF/listing.txt').toFile().readLines() }
+        rerun()
+        def compiled = listing()
+
+        expect:
+        compiled.size() == 5
+        compiled[0].contains(' bool=true byte=-1 short=2 char=c int=-70000 long=1099511627776 float=1.5 double=-2.5 empty= text=a$b, caf\u00e9 inferred=inferred first=shared second=shared left=7 middle=7 right=7 constant=constant')
+        !compiled[0].contains('sum=')
+        !compiled[0].contains('folded=')
+        !compiled[0].contains('singleton=')
+        !compiled[0].contains('changing=')
+        !compiled[0].contains('computed=')
+        compiled[1] == 'demo.Literals$InCompanion of demo.Literals as demo.Literals.InCompanion'
+        compiled[2].contains(' inner=5 of demo.Literals as demo.Literals.Inner')
+        compiled[4].startsWith('demo.Modelled$InObject of demo.Modelled$ as ')
+
+        when:
+        writeSource('Unrelated1', 'class Unrelated1:\n  def value: Int = 2')
+        rerun()
+
+        then:
+        listing() == compiled
+    }
+
+    void 'a class which refers to what is gone is visited when it is compiled again'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor)])
+        writeUnrelatedSources()
+        writeSource('Source', '''
+class Old
+trait OldTrait[T]
+class OldMarker(val value: String) extends scala.annotation.StaticAnnotation
+object Source:
+  type Base = Old
+  type Trait = OldTrait[String]
+  type Marker = OldMarker
+  def first = Old()
+''')
+        writeSource('User', '''
+@Introspected
+class User:
+  val first = Source.first
+  def findFirst = Source.first
+
+@Introspected
+class Extending extends Source.Base:
+  val name: String = "extending"
+
+@Introspected
+@Source.Marker("mixing")
+class Mixing extends Source.Trait
+''')
+        def listing = { projectDir.resolve('build/classes/scala/main/META-INF/listing.txt').toFile().readLines() }
+        rerun()
+
+        expect:
+        listing() == ['demo.Extending name:java.lang.String name=extending', 'demo.Mixing', 'demo.User first:demo.Old findFirst()']
+
+        when: 'the build does not know yet that User has to be compiled again'
+        writeSource('Source', '''
+class New
+trait NewTrait[T]
+class NewMarker(val value: String) extends scala.annotation.StaticAnnotation
+object Source:
+  type Base = New
+  type Trait = NewTrait[String]
+  type Marker = NewMarker
+  def first = New()
+''')
+        rerun()
+
+        then:
+        listing() == ['demo.Extending name:java.lang.String name=extending', 'demo.Mixing', 'demo.User first:demo.New findFirst()']
+    }
+
+    void 'an incremental build imports the same classes of a package'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor)])
+        writeUnrelatedSources()
+        writeSource('Imports', '''
+@io.micronaut.context.annotation.ClassImport(packages = Array("demo"), annotate = Array(classOf[Introspected]))
+class Imports
+''')
+        writeSource('Imported', '''
+class Imported:
+  class Inner
+
+@Singleton
+object Only
+''')
+        def listing = { projectDir.resolve('build/classes/scala/main/META-INF/listing.txt').toFile().readLines() }
+        rerun()
+        def compiled = listing()
+
+        expect:
+        compiled.any { it.startsWith('demo.Imported') }
+        compiled.any { it.startsWith('demo.Imported$Inner') }
+        compiled.any { it.startsWith('demo.Only$') }
+
+        when:
+        writeSource('Unrelated1', 'class Unrelated1:\n  def value: Int = 2')
+        rerun()
+
+        then:
+        listing() == compiled
+    }
+
+    void 'an incremental build has the imports and package objects which it does not compile'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor)])
+        writeUnrelatedSources()
+        sourceDir().resolve('package.scala').toFile().text = '''
+/** The demo. */
+package object demo:
+  val marker = 1
+'''
+        writeSource('Imports', '''
+@io.micronaut.context.annotation.ClassImport(classes = Array(classOf[Imported]), annotate = Array(classOf[Introspected]))
+class Imports
+''')
+        writeSource('Imported', 'class Imported:\n  def value: Int = 1')
+        writeSource('Book', '@Introspected\nclass Book')
+        def listing = { projectDir.resolve('build/classes/scala/main/META-INF/listing.txt').toFile().readLines() }
+        rerun()
+
+        expect:
+        listing() == ['demo.Book in /The demo./', 'demo.Imported in /The demo./']
+
+        when: 'the imported class changes, which the import and the package object are not compiled for'
+        writeSource('Imported', 'class Imported:\n  def value: Int = 2')
+        rerun()
+
+        then:
+        listing() == ['demo.Book in /The demo./', 'demo.Imported in /The demo./']
+
+        when: 'another class changes'
+        writeSource('Unrelated1', 'class Unrelated1:\n  def value: Int = 2')
+        rerun()
+
+        then:
+        listing() == ['demo.Book in /The demo./', 'demo.Imported in /The demo./']
     }
 
     void 'a bean registered for methods of several sources goes with the source of the first'() {

@@ -160,7 +160,7 @@ public final class ScalaFieldElement extends AbstractScalaMemberElement implemen
 
     @Override
     public @Nullable Object getConstantValue() {
-        return fieldData.constantValue();
+        return visitorContext.constantValue(fieldData);
     }
 
     @Override

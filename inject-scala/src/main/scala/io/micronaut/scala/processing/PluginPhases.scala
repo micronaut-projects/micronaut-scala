@@ -17,6 +17,7 @@ package io.micronaut.scala.processing
 
 import dotty.tools.dotc.CompilationUnit
 import dotty.tools.dotc.core.Contexts.Context
+import dotty.tools.dotc.core.Symbols.Symbol
 import dotty.tools.dotc.plugins.PluginPhase
 import dotty.tools.dotc.report
 import dotty.tools.dotc.transform.Pickler
@@ -28,6 +29,7 @@ import io.micronaut.inject.processing.ProcessingException
 import io.micronaut.scala.processing.visitor.ScalaClassData
 import io.micronaut.scala.processing.visitor.ScalaPackageData
 import io.micronaut.scala.processing.visitor.ScalaProcessingEngine
+import io.micronaut.scala.processing.visitor.ScalaUnchangedClasses
 
 import java.io.File
 import java.util.IdentityHashMap as JIdentityHashMap
@@ -236,6 +238,29 @@ private final class ProcessingState(options: JMap[String, String]):
         (message, element) => reportAt(sourcePosition(element))(report.error(message, _))
       )
       current.setOverrideResolver(OverrideResolver(() => cachingContext))
+      // Only an incremental build says what is left in the output directory is still current
+      if ctx.incCallback != null then
+        val compiled = CompiledClasses(outputDirectory.toPath)
+        current.setUnchangedClasses(new ScalaUnchangedClasses:
+          def names(): java.util.Collection[String] = compiled.names(using cachingContext).asJava
+
+          def packageObject(name: String): ScalaPackageData | Null =
+            compiled.packageObject(name)(using cachingContext)
+              .map(ScalaModelExtractor.packageObjectData(name, _)(using cachingContext)).orNull
+
+          def documentation(nativeType: Object): String | Null =
+            nativeType match
+              case symbol: Symbol => compiled.documentation(symbol)(using cachingContext).orNull
+              case ClassExtractor.ModuleFactory(module) => compiled.documentation(module)(using cachingContext).orNull
+              case _ => null
+
+          def constantValue(nativeType: Object, typeValue: Object | Null): Object | Null =
+            nativeType match
+              case symbol: Symbol => compiled.literal(symbol, typeValue)(using cachingContext)
+              case _ => typeValue
+
+          def isInvalidated(failure: Throwable): Boolean = CompiledClasses.isInvalidated(failure)
+        )
       engine = current
     current
 

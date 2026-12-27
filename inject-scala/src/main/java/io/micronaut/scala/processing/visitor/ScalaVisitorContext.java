@@ -133,6 +133,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     // Set once close() has released the processing classloader, which then finds nothing.
     private volatile boolean classLoaderClosed;
     private ScalaOverrideResolver overrideResolver = ScalaOverrideResolver.NONE;
+    private ScalaUnchangedClasses unchangedClasses = ScalaUnchangedClasses.NONE;
+    private final Map<String, Optional<ClassElement>> unchangedClassElements = new HashMap<>();
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -241,6 +243,41 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         this.overrideResolver = overrideResolver;
     }
 
+    void setUnchangedClasses(ScalaUnchangedClasses unchangedClasses) {
+        this.unchangedClasses = unchangedClasses;
+    }
+
+    @Nullable Object constantValue(ScalaFieldData field) {
+        return unchangedClasses.constantValue(field.nativeType(), field.constantValue());
+    }
+
+    /**
+     * The classes of the module which are not compiled now.
+     *
+     * @param packageName The package to find them in, or {@code null} for all
+     * @return The classes that can be read
+     */
+    List<ClassElement> unchangedClassElements(@Nullable String packageName) {
+        return unchangedClasses.names().stream()
+            .filter(name -> !sourceClasses.containsKey(name))
+            .filter(name -> packageName == null || NameUtils.getPackageName(name).equals(packageName))
+            .flatMap(name -> unchangedClassElements.computeIfAbsent(name, this::readUnchangedClass).stream())
+            .toList();
+    }
+
+    private Optional<ClassElement> readUnchangedClass(String name) {
+        try {
+            return getClassElement(name);
+        } catch (Exception | AssertionError e) {
+            // If invalidated, the build compiles its source again after this one, and the
+            // visitors see it then. What they write without any other class is incomplete
+            if (!unchangedClasses.isInvalidated(e)) {
+                reportError("Error reading [" + name + "], which is not compiled again: " + e, null);
+            }
+            return Optional.empty();
+        }
+    }
+
     private ClassLoader createClassLoader(Collection<File> classpath) {
         try {
             List<File> files = new ArrayList<>(classpath.size() + 1);
@@ -269,7 +306,10 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * @return The raw comment, delimiters included
      */
     Optional<String> documentation(@Nullable Object nativeType) {
-        return nativeType == null ? Optional.empty() : Optional.ofNullable(documentation.get(nativeType));
+        if (nativeType == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(documentation.get(nativeType)).or(() -> Optional.ofNullable(unchangedClasses.documentation(nativeType)));
     }
 
     /**
@@ -552,6 +592,9 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     private @Nullable ScalaPackageData resolvePackageData(String packageName) {
         ScalaPackageData sourcePackage = sourcePackages.get(packageName);
+        if (sourcePackage == null) {
+            sourcePackage = unchangedClasses.packageObject(packageName);
+        }
         ScalaPackageData classpathPackage = resolvePackageFromClassFile(packageName);
         if (sourcePackage == null) {
             return classpathPackage;
@@ -1081,6 +1124,8 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
                 sourceClassElement(classData.name()).ifPresent(element -> classElements.put(element.getName(), element));
             }
         }
+        // Of these, the listing of the classpath below has no objects
+        unchangedClassElements(aPackage).forEach(element -> classElements.put(element.getName(), element));
         for (String className : classpathClassNames(aPackage)) {
             if (classElements.containsKey(className)) {
                 continue;
@@ -1288,9 +1333,10 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     @Override
     public OutputStream visitClass(String classname, Element... originatingElements) throws IOException {
-        OutputStream outputStream = outputVisitor.visitClass(classname, originatingElements);
+        Path file = outputDirectory.toPath().resolve(classname.replace('.', '/') + ".class");
+        OutputStream outputStream = new ChangedClassOutputStream(file, () -> outputVisitor.visitClass(classname, originatingElements));
         ScalaGeneratedClass generatedClass = generatedClass(classname);
-        generatedClass.addFile(outputDirectory.toPath().resolve(classname.replace('.', '/') + ".class"));
+        generatedClass.addFile(file);
         if (originatingElements.length == 0) {
             generatedClass.addOrigin(null);
         }
@@ -1348,10 +1394,22 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
 
     @Override
     public void visitServiceDescriptor(String type, String classname, Element originatingElement) {
-        outputVisitor.visitServiceDescriptor(type, classname, originatingElement);
+        Path file = outputDirectory.toPath().resolve("META-INF/micronaut/" + type + "/" + classname);
+        // As for a class: one which is there already is left as it is
+        if (!isEmptyFile(file)) {
+            outputVisitor.visitServiceDescriptor(type, classname, originatingElement);
+        }
         ScalaGeneratedClass generatedClass = generatedClass(classname);
-        generatedClass.addFile(outputDirectory.toPath().resolve("META-INF/micronaut/" + type + "/" + classname));
+        generatedClass.addFile(file);
         generatedClass.addOrigin(declaredOriginOf(originatingElement));
+    }
+
+    private static boolean isEmptyFile(Path file) {
+        try {
+            return Files.isRegularFile(file) && Files.size(file) == 0;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     @Override

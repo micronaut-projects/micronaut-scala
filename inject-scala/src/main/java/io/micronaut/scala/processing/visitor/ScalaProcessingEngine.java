@@ -77,6 +77,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Executes Micronaut's visitor and bean-definition pipeline for Scala compiler data.
@@ -108,6 +109,7 @@ public final class ScalaProcessingEngine {
     private final Function<String, ScalaClassData> classpathClassResolver;
     private final @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver;
     private ScalaOverrideResolver overrideResolver = ScalaOverrideResolver.NONE;
+    private ScalaUnchangedClasses unchangedClasses = ScalaUnchangedClasses.NONE;
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -205,6 +207,16 @@ public final class ScalaProcessingEngine {
     }
 
     /**
+     * Sets the classes of the module which an incremental build does not compile again. Has to be
+     * called before anything is processed.
+     *
+     * @param unchangedClasses The classes
+     */
+    public void setUnchangedClasses(ScalaUnchangedClasses unchangedClasses) {
+        this.unchangedClasses = unchangedClasses;
+    }
+
+    /**
      * Adds classes observed by a Scala compiler phase.
      *
      * @param classData The classes
@@ -298,8 +310,32 @@ public final class ScalaProcessingEngine {
         // classes A, B and visitors high, low the order `high:A, high:B, low:A, low:B` where
         // Java produces `high:A, low:A, high:B, low:B`, which changes what an aggregating
         // visitor accumulating per-class state sees.
-        applyMixins(context);
-        for (ClassElement classElement : classElementsToVisit(context)) {
+        List<LoadedScalaVisitor> aggregatingVisitors = loadedVisitors.stream().filter(LoadedScalaVisitor::isAggregating).toList();
+        List<ClassElement> unchanged = aggregatingVisitors.isEmpty() ? List.of() : context.unchangedClassElements(null);
+        applyMixins(context, unchanged);
+        List<ClassElement> classElements = classElementsToVisit(context);
+        // Imported first: what an import adds to a class is there for the visitors, wherever it is
+        Set<String> visited = classElements.stream().map(ClassElement::getName).collect(Collectors.toSet());
+        List<ClassElement> others = withImportedElements(unchanged, context).stream()
+            .filter(element -> !visited.contains(element.getName())).toList();
+        visitClasses(classElements, loadedVisitors, context);
+        // What these write describes the whole module, so they see all of it, as they do in an
+        // incremental compilation of Java: the build processes its other classes again from their
+        // class files. The visitors which write for one class at a time have no need of them
+        visitClasses(others, aggregatingVisitors, context);
+        // A Scala compilation is a single round: nothing a visitor generates as source is compiled
+        // by this compiler. Every visitor ends the round before any of them ends the compilation,
+        // and does that before any of them finishes, as the other compilers do. The beans registered
+        // on the way are written with the bean definitions, in the next phase.
+        endVisitors(loadedVisitors, context, "finishing the round of", TypeElementVisitor::finishRound);
+        endVisitors(loadedVisitors, context, "finishing the compilation of", TypeElementVisitor::finishCompilation);
+        endVisitors(loadedVisitors, context, "finalizing", TypeElementVisitor::finish);
+        context.setVisitorKind(TypeElementVisitor.VisitorKind.ISOLATING);
+        context.setVisitingTypes(false);
+    }
+
+    private void visitClasses(List<ClassElement> classElements, List<LoadedScalaVisitor> loadedVisitors, ScalaVisitorContext context) {
+        for (ClassElement classElement : classElements) {
             AnnotationMetadata classMetadata = classElement.getAnnotationMetadata();
             for (LoadedScalaVisitor loadedVisitor : loadedVisitors) {
                 if (!loadedVisitor.matchesClass(classMetadata)) {
@@ -318,15 +354,6 @@ public final class ScalaProcessingEngine {
                 }
             }
         }
-        // A Scala compilation is a single round: nothing a visitor generates as source is compiled
-        // by this compiler. Every visitor ends the round before any of them ends the compilation,
-        // and does that before any of them finishes, as the other compilers do. The beans registered
-        // on the way are written with the bean definitions, in the next phase.
-        endVisitors(loadedVisitors, context, "finishing the round of", TypeElementVisitor::finishRound);
-        endVisitors(loadedVisitors, context, "finishing the compilation of", TypeElementVisitor::finishCompilation);
-        endVisitors(loadedVisitors, context, "finalizing", TypeElementVisitor::finish);
-        context.setVisitorKind(TypeElementVisitor.VisitorKind.ISOLATING);
-        context.setVisitingTypes(false);
     }
 
     private void endVisitors(
@@ -382,7 +409,14 @@ public final class ScalaProcessingEngine {
             }
             classElements.add(resolved.get());
         }
-        for (ClassElement classElement : List.copyOf(classElements)) {
+        return withImportedElements(classElements, context);
+    }
+
+    private List<ClassElement> withImportedElements(List<ClassElement> importers, ScalaVisitorContext context) {
+        var classElements = new ArrayList<>(importers);
+        var names = new HashSet<String>();
+        importers.forEach(importer -> names.add(importer.getName()));
+        for (ClassElement classElement : importers) {
             for (ClassElement imported : VisitorUtils.collectImportedElements(classElement, context)) {
                 if (names.add(imported.getName())) {
                     classElements.add(imported);
@@ -403,13 +437,15 @@ public final class ScalaProcessingEngine {
      * there is one pass, so the step is explicit.</p>
      *
      * @param context The visitor context
+     * @param unchanged The classes of the module which are not compiled now
      */
-    private void applyMixins(ScalaVisitorContext context) {
+    private void applyMixins(ScalaVisitorContext context, List<ClassElement> unchanged) {
+        List<ClassElement> mixins = new ArrayList<>();
         for (ScalaClassData classData : classSnapshot()) {
-            ScalaClassElement mixin = context.sourceClassElement(classData.name()).orElse(null);
-            if (mixin == null) {
-                continue;
-            }
+            context.sourceClassElement(classData.name()).ifPresent(mixins::add);
+        }
+        mixins.addAll(unchanged);
+        for (ClassElement mixin : mixins) {
             AnnotationValue<Mixin> mixinAnnotation = mixin.getAnnotation(Mixin.class);
             if (mixinAnnotation == null) {
                 continue;
@@ -714,6 +750,7 @@ public final class ScalaProcessingEngine {
                 errorReporter
             );
             context.setOverrideResolver(overrideResolver);
+            context.setUnchangedClasses(unchangedClasses);
             visitorContext = context;
         }
         return context;

@@ -151,6 +151,11 @@ private[processing] object ClassExtractor:
         packages += ScalaPackageData(packageName, annotations(typeDef.symbol).asJava, typeDef)
       case _ =>
 
+  /** The model of a package object read from its class file. */
+  def packageObjectData(packageName: String, packageObject: Symbol)(using Context): ScalaPackageData =
+    given AnnotationDefaults = AnnotationDefaults(harvestedDefaults)
+    ScalaPackageData(packageName, annotations(packageObject).asJava, packageObject)
+
   def resolvePackageFromClassFile(packageName: String, bytes: Array[Byte])(using Context): ScalaPackageData | Null =
     given AnnotationDefaults = AnnotationDefaults(harvestedDefaults)
     val packageAnnotations = classFilePackageAnnotations(bytes)
@@ -448,7 +453,7 @@ private[processing] object ClassExtractor:
     // The same rule as for a source class: an annotated `object` is a bean factory, and an
     // unannotated one -- the ordinary companion of a class -- is not modelled at all. Modelling
     // it made every library's companion object a `@Factory` `@Singleton`.
-    else if hasFlag(symbol, Flags.ModuleClass) && (annotations(symbol).isEmpty || !isStaticObject(symbol)) then
+    else if hasFlag(symbol, Flags.ModuleClass) && !isModelledObject(symbol) then
       null
     else
       val classData = classpathClassData(symbol.asClass)
@@ -462,9 +467,17 @@ private[processing] object ClassExtractor:
   def permittedObjects(permitted: List[Symbol])(using Context, AnnotationDefaults): List[ScalaClassData] =
     permitted.filter(hasFlag(_, Flags.ModuleClass)).map(child => classpathClassData(child.asClass))
 
+  private def isModelledObject(symbol: Symbol)(using Context, AnnotationDefaults): Boolean =
+    hasFlag(symbol, Flags.ModuleClass) && isStaticObject(symbol) && annotations(symbol).nonEmpty
+
   def classpathClassData(symbol: ClassSymbol)(using Context, AnnotationDefaults): ScalaClassData =
     val java = hasFlag(symbol, Flags.JavaDefined)
-    val enclosingTypeName = enclosingClassName(symbol)
+    // As from a source: what an object encloses is nested in the class it is the companion of,
+    // unless the object is modelled itself
+    val enclosingTypeName =
+      if symbol.owner.isClass && !isModelledObject(symbol.owner) then
+        companionClassName(symbol.owner).filterNot(_ => hasFlag(symbol.owner, Flags.PackageClass | Flags.JavaDefined)).getOrElse(enclosingClassName(symbol))
+      else enclosingClassName(symbol)
     // The compiler keeps a Java class's static members on its companion module class, which
     // is where a Scala object's members live too; for a Java class they are simply the rest
     // of the class.
@@ -577,6 +590,9 @@ private[processing] object ScalaModelExtractor:
 
   def resolvePackageFromClassFile(packageName: String, bytes: Array[Byte])(using Context): ScalaPackageData | Null =
     ClassExtractor.resolvePackageFromClassFile(packageName, bytes)
+
+  def packageObjectData(packageName: String, packageObject: Symbol)(using Context): ScalaPackageData =
+    ClassExtractor.packageObjectData(packageName, packageObject)
 
   def resolveClasspathClass(name: String)(using Context): ScalaClassData | Null =
     ClassExtractor.resolveClasspathClass(name)
