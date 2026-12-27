@@ -32,6 +32,7 @@ import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Factory for Scala Element API wrappers.
@@ -52,9 +53,14 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
         }
         ScalaClassElement base = newClassElementForData(type);
         ElementAnnotationMetadata metadata = annotationMetadataFactory.build(base);
-        ScalaClassElement element = type.enumType()
-            ? new ScalaEnumElement(type, visitorContext, metadata)
-            : new ScalaClassElement(type, visitorContext, metadata);
+        ScalaClassElement element;
+        if (type.enumType()) {
+            element = new ScalaEnumElement(type, visitorContext, metadata);
+        } else if (ScalaAnnotationElement.isAnnotationInterface(type)) {
+            element = new ScalaAnnotationElement(type, visitorContext, metadata);
+        } else {
+            element = new ScalaClassElement(type, visitorContext, metadata);
+        }
         element.isolateMembers(annotationMetadataFactory);
         return element;
     }
@@ -72,6 +78,9 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
     ScalaClassElement newClassElementForData(ScalaClassData type) {
         if (type.enumType()) {
             return new ScalaEnumElement(type, visitorContext);
+        }
+        if (ScalaAnnotationElement.isAnnotationInterface(type)) {
+            return new ScalaAnnotationElement(type, visitorContext);
         }
         return new ScalaClassElement(type, visitorContext);
     }
@@ -117,6 +126,13 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
                 .orElseGet(() -> new ScalaClassElement(type, visitorContext, visitorContext.annotationMetadata(type)));
         }
         OwnerScopedAnnotationMetadata.Scope typeUse = visitorContext.typeUseMetadata(type);
+        if (typeUse != null && type.typeArguments().isEmpty()) {
+            Optional<ScalaClassElement> declaration = visitorContext.sourceClassElement(type.name())
+                .or(() -> visitorContext.classpathClassElement(type.name()));
+            if (declaration.isPresent() && declaration.get() instanceof ScalaAnnotationElement annotationElement) {
+                return annotationElement.usedAs(type, typeUse);
+            }
+        }
         return typeUse == null
             ? new ScalaClassElement(type, visitorContext, visitorContext.annotationMetadata(type))
             : new ScalaClassElement(type, visitorContext, visitorContext.annotationMetadata(type), typeUse);

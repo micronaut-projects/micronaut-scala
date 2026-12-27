@@ -62,6 +62,13 @@ When writing a visitor, keep these differences from Java source in mind:
   a Java `package-info.java` on the classpath (or joint compilation classpath)
   when package-level annotations such as JSpecify `@NullMarked` are needed;
   Scaladoc on a `package object` is still exposed on `PackageElement`.
+* An annotation interface written in Java is an `AnnotationElement`. A Scala
+  annotation is a class, so it stays a plain class element, and
+  `@RegisterAnnotations` does not accept it.
+* When a Java annotation interface is compiled together with the Scala sources,
+  the Scala compiler does not read the default values of its members, so
+  `getDefaultValue()` is empty and a generated annotation builder has no
+  defaults. Compile such an annotation first, for example in `src/main/java`.
 
 The model continues to include trait parameters and extension methods declared in
 a class body.

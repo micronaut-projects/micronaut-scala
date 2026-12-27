@@ -111,6 +111,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private @Nullable ElementAnnotationMetadataFactory memberMetadataFactory;
     // The annotations of this use of the type, or null for one without an annotated type use
     private @Nullable OwnerScopedAnnotationMetadata typeUseMetadata;
+    // The class this is an annotated use of, if this has its members; see usedAs
+    private @Nullable ScalaClassElement usedDeclaration;
     private @Nullable AnnotationMetadata classAnnotations;
     private int classAnnotationsVersion = -1;
     // Whether the annotations were given to withAnnotationMetadata, and so are all this has
@@ -360,6 +362,20 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     /**
+     * An annotated use of this class.
+     *
+     * @param type The type as it is used
+     * @param typeUse The annotations of the use
+     * @return The element
+     */
+    final ScalaClassElement usedAs(ScalaTypeData type, OwnerScopedAnnotationMetadata.Scope typeUse) {
+        ScalaClassElement use = newCopy(type, getAnnotationMetadata());
+        use.typeUseMetadata = typeUse.sharedView();
+        use.usedDeclaration = this;
+        return use;
+    }
+
+    /**
      * The annotations of the class with those of this use of it.
      */
     @Override
@@ -395,7 +411,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (classAnnotations == null || classAnnotationsVersion != currentVersion) {
             // Whatever its type arguments are, which would all be resolved for the declaration with them
             AnnotationMetadata declared = AnnotationMetadata.EMPTY_METADATA;
-            if (classData != null) {
+            if (usedDeclaration != null) {
+                declared = usedDeclaration.getAnnotationMetadata();
+            } else if (classData != null) {
                 declared = super.getAnnotationMetadata();
             } else {
                 ClassElement declaration = typeDeclaration();
@@ -1612,6 +1630,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         }
         if (typeUseMetadata != null) {
             // What visitors have added to this use of the type, and to its arguments
+            copied.usedDeclaration = usedDeclaration;
             copied.typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
                 MutableAnnotationMetadata.of(typeUseMetadata.getAnnotationMetadata()),
                 new ArrayList<>(typeUseMetadata.removals()),
