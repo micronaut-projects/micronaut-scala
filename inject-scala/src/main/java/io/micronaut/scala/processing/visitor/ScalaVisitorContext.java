@@ -89,6 +89,9 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final BeanDefinitionInjectionPointResolver beanDefinitionInjectionPointResolver = new ScalaBeanDefinitionInjectionPointResolver();
     private final ExpressionCompilationContextFactory expressionCompilationContextFactory = new DefaultExpressionCompilationContextFactory(this);
     private final Map<String, ScalaClassData> sourceClasses = new LinkedHashMap<>();
+    /** The classes found to declare a member or parameter, which are looked for more than once. */
+    private final Map<ScalaAnnotatedElementData, ScalaClassData> declaringClasses = new IdentityHashMap<>();
+    private final Map<ScalaParameterData, ParameterPosition> parameterPositions = new IdentityHashMap<>();
     private final Map<String, ScalaPackageData> sourcePackages = new LinkedHashMap<>();
     private final Map<String, List<ScalaClassData>> enclosedSourceClasses = new HashMap<>();
     private final Map<String, ScalaClassElement> sourceElements = new LinkedHashMap<>();
@@ -345,6 +348,17 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         if (element instanceof ScalaClassData classData) {
             return Optional.of(classData);
         }
+        ScalaClassData known = declaringClasses.get(element);
+        if (known != null) {
+            return Optional.of(known);
+        }
+        // One not found yet may be of a classpath class that is read later
+        Optional<ScalaClassData> found = findEnclosingClassData(element);
+        found.ifPresent(classData -> declaringClasses.put(element, classData));
+        return found;
+    }
+
+    private Optional<ScalaClassData> findEnclosingClassData(ScalaAnnotatedElementData element) {
         for (ScalaClassData classData : sourceClasses.values()) {
             if (ownsElement(classData, element)) {
                 return Optional.of(classData);
@@ -378,6 +392,38 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * @return The position, or empty if no class of the run or its classpath declares it
      */
     Optional<ParameterPosition> parameterPosition(ScalaParameterData parameter) {
+        ParameterPosition known = parameterPositions.get(parameter);
+        if (known != null) {
+            return Optional.of(known);
+        }
+        Optional<ParameterPosition> found = findParameterPosition(parameter);
+        found.ifPresent(position -> parameterPositions.put(parameter, position));
+        return found;
+    }
+
+    /**
+     * The name of a class as the Java language has it: a nested one is named after the class it
+     * is declared in, as in {@code Outer.Inner}, and any other can have a {@code $} in its name.
+     *
+     * @param binaryName The name of the class file
+     * @return The qualified name
+     */
+    String qualifiedName(String binaryName) {
+        if (binaryName.indexOf('$') < 0) {
+            return binaryName;
+        }
+        ScalaClassData classData = sourceClassData(binaryName)
+            .or(() -> classpathClassElement(binaryName).map(ScalaClassElement::classData))
+            .orElse(null);
+        String enclosing = classData == null ? null : classData.enclosingTypeName();
+        if (enclosing == null || !binaryName.startsWith(enclosing)) {
+            return binaryName;
+        }
+        String simpleName = binaryName.substring(enclosing.length());
+        return qualifiedName(enclosing) + "." + (simpleName.startsWith("$") ? simpleName.substring(1) : simpleName);
+    }
+
+    private Optional<ParameterPosition> findParameterPosition(ScalaParameterData parameter) {
         return enclosingClassData(parameter).flatMap(classData -> Stream.of(
                 classData.constructors().stream(),
                 classData.methods().stream(),

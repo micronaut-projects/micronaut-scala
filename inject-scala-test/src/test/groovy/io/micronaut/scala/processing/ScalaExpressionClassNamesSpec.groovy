@@ -215,6 +215,46 @@ class Bean extends lib.Library
         written.findAll { it.contains('$Expr') } == [name]
     }
 
+    void 'overloads of a Java class taking a nested class and one with a dollar in its name are told apart'() {
+        given:
+        Path sources = Files.createDirectories(dir.resolve('src/lib'))
+        Files.writeString(sources.resolve('Outer.java'), 'package lib; public class Outer { public static class Tag { } }')
+        Files.writeString(sources.resolve('Price$Tag.java'), 'package lib; public class Price$Tag { }')
+        Files.writeString(sources.resolve('Library.java'), '''
+package lib;
+
+import io.micronaut.context.annotation.Value;
+import jakarta.inject.Inject;
+
+public class Library {
+    @Inject
+    public void set(@Value("#{ null }") Price$Tag tag) {
+    }
+    @Inject
+    public void set(@Value("#{ null }") Outer.Tag tag) {
+    }
+}
+''')
+        Path classes = Files.createDirectories(dir.resolve('classes'))
+        String[] files = Files.walk(dir.resolve('src')).withCloseable { it.filter { it.toString().endsWith('.java') }*.toString() }
+        assert ToolProvider.systemJavaCompiler.run(null, null, null, (['-proc:none', '-d', classes.toString()] + files.toList()) as String[]) == 0
+
+        when:
+        def written = classNames(compileAgainst(classes, 'app.Bean', '''
+package app
+
+import jakarta.inject.Singleton
+
+@Singleton
+class Bean extends lib.Library
+''')).findAll { it.contains('$Expr') }
+
+        then:
+        written.toSorted() == ['lib.Price$Tag', 'lib.Outer.Tag'].collect {
+            EvaluatedExpressionClassNames.name('lib.Library', 'method$set(' + it + ')$param0', Value.name, 'value', '#{ null }')
+        }.toSorted()
+    }
+
     private static Path compileAgainst(Path library, String className, String source) {
         ScalaCompiler.compile([ScalaCompiler.SourceFile.scala(className, source)], [], [library], { }).outputDirectory()
     }

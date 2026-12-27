@@ -505,10 +505,15 @@ public final class ScalaAnnotationMetadataBuilder extends AbstractAnnotationMeta
      * nested type as {@code Outer.Inner}: the names of the expression classes of a Java library,
      * which are found by it, come from there.
      */
-    private static String expressionMethodName(ScalaMethodData method) {
+    private String expressionMethodName(ScalaMethodData method) {
         return method.parameters().stream()
-            .map(parameter -> parameter.type().name().replace('$', '.') + "[]".repeat(parameter.type().arrayDimensions()))
+            .map(parameter -> expressionTypeName(parameter.type()) + "[]".repeat(parameter.type().arrayDimensions()))
             .collect(Collectors.joining(",", method.constructor() ? "constructor(" : "method$" + method.name() + "(", ")"));
+    }
+
+    private String expressionTypeName(ScalaTypeData type) {
+        return visitorContext instanceof ScalaVisitorContext scalaVisitorContext && !type.primitive()
+            ? scalaVisitorContext.qualifiedName(type.name()) : type.name();
     }
 
     @Override
