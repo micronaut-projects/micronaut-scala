@@ -235,6 +235,7 @@ private final class ProcessingState(options: JMap[String, String]):
         (message, element) => reportAt(sourcePosition(element))(report.warning(message, _)),
         (message, element) => reportAt(sourcePosition(element))(report.error(message, _))
       )
+      current.setOverrideResolver(OverrideResolver(() => cachingContext))
       engine = current
     current
 

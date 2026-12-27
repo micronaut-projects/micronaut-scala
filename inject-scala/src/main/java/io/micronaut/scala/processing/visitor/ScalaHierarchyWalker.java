@@ -26,6 +26,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -52,6 +53,13 @@ final class ScalaHierarchyWalker {
         "scala.Product",
         "scala.Serializable"
     );
+
+    /**
+     * Those of {@link #UNIVERSAL_SUPERTYPES} whose methods are not reported as overridden, as
+     * those of {@code Object} are not for Java. The others declare methods such as
+     * {@code Equals.canEqual} which a class can implement.
+     */
+    private static final Set<String> ROOT_TYPES = Set.of(Object.class.getName(), "scala.Any", "scala.AnyRef");
 
     private ScalaHierarchyWalker() {
     }
@@ -234,7 +242,7 @@ final class ScalaHierarchyWalker {
         // return type. Distance alone is not enough either: in `C extends Base with P`, where P
         // extends Base, both are direct parents, so a type also waits for every other type of
         // the hierarchy which extends it.
-        Map<String, InheritedType> types = inheritedTypes(owner, roots, visitorContext);
+        Map<String, InheritedType> types = inheritedTypes(owner, roots, UNIVERSAL_SUPERTYPES, visitorContext);
         ArrayDeque<InheritedType> queue = new ArrayDeque<>();
         release(roots, types, queue);
         while (!queue.isEmpty()) {
@@ -250,11 +258,52 @@ final class ScalaHierarchyWalker {
     }
 
     /**
+     * The methods the supertypes of a class declare, by name. They include the accessors of a
+     * {@code val} or {@code var}, which a class lists as a property only.
+     *
+     * @param owner The class the methods are read through, which is not searched itself
+     * @param visitorContext The visitor context
+     * @return The declarations as their types have them, without the type arguments of the class
+     */
+    static Map<String, List<InheritedMethod>> inheritedDeclarations(ScalaClassElement owner, ScalaVisitorContext visitorContext) {
+        ScalaClassData data = owner.data();
+        if (data == null) {
+            return Map.of();
+        }
+        List<ScalaTypeData> roots = new ArrayList<>();
+        if (data.superType() != null) {
+            roots.add(data.superType());
+        }
+        roots.addAll(data.interfaces());
+        Map<String, List<InheritedMethod>> declarations = new HashMap<>();
+        for (InheritedType inherited : inheritedTypes(owner, roots, ROOT_TYPES, visitorContext).values()) {
+            // By declaration: a pair of methods written as an accessor and its setter is among both
+            Map<Object, ScalaMethodData> methods = new LinkedHashMap<>();
+            inherited.data.methods().forEach(method -> methods.put(method.nativeType(), method));
+            inherited.data.properties().forEach(property -> {
+                if (property.readMethod() != null) {
+                    methods.putIfAbsent(property.readMethod().nativeType(), property.readMethod());
+                }
+                if (property.writeMethod() != null) {
+                    methods.putIfAbsent(property.writeMethod().nativeType(), property.writeMethod());
+                }
+            });
+            ScalaClassElement declaringElement = inherited.element.parameterizedAs(inherited.type);
+            for (ScalaMethodData method : methods.values()) {
+                declarations.computeIfAbsent(method.name(), ignored -> new ArrayList<>())
+                    .add(new InheritedMethod(declaringElement, method, inherited.type.typeArguments()));
+            }
+        }
+        return declarations;
+    }
+
+    /**
      * The types of a hierarchy by name, each with the number of times others name it as a parent.
      */
     private static Map<String, InheritedType> inheritedTypes(
         ScalaClassElement owner,
         List<ScalaTypeData> roots,
+        Set<String> excluded,
         ScalaVisitorContext visitorContext) {
         Map<String, InheritedType> types = new HashMap<>();
         ArrayDeque<ScalaTypeData> queue = new ArrayDeque<>(roots);
@@ -262,7 +311,7 @@ final class ScalaHierarchyWalker {
         skipped.add(owner.getName());
         while (!queue.isEmpty()) {
             ScalaTypeData type = queue.poll();
-            if (type == null || universalSupertype(type.name()) || skipped.contains(type.name())) {
+            if (type == null || excluded.contains(type.name()) || skipped.contains(type.name())) {
                 continue;
             }
             InheritedType known = types.get(type.name());
@@ -355,6 +404,16 @@ final class ScalaHierarchyWalker {
 
     private static boolean universalSupertype(String name) {
         return UNIVERSAL_SUPERTYPES.contains(name);
+    }
+
+    /**
+     * A method a supertype declares.
+     *
+     * @param declaringElement The type declaring it, with its type arguments
+     * @param method The method as declared
+     * @param typeArguments The type arguments the inheriting class binds for the declaring type
+     */
+    record InheritedMethod(ScalaClassElement declaringElement, ScalaMethodData method, Map<String, ScalaTypeData> typeArguments) {
     }
 
     record MethodSignature(String name, List<TypeSignature> parameterTypes) {

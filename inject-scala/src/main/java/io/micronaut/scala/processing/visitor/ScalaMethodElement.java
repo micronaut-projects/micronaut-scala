@@ -32,6 +32,9 @@ import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
 import io.micronaut.inject.ast.beans.BeanElementBuilder;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -403,7 +406,90 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
      * would have no implementation of the other.</p>
      */
     private boolean overridesGenericSignatureOf(MethodElement other) {
-        return !isDefault() && methodData.overriddenMethods().stream().anyMatch(overridden -> declaredAs(overridden, other));
+        return !isDefault() && overridesDeclaration(other);
+    }
+
+    private boolean overridesDeclaration(MethodElement other) {
+        return methodData.overriddenMethods().stream().anyMatch(overridden -> declaredAs(overridden, other));
+    }
+
+    /**
+     * The declarations this method overrides as a member of its owning type, least specific
+     * first, each with the type arguments that type binds. For an inherited method these include
+     * the methods it implements of the traits its declaring type knows nothing of.
+     */
+    @Override
+    public Collection<MethodElement> getOverriddenMethods() {
+        if (methodData.constructor() || isStatic() || isPrivate() || !(owningType instanceof ScalaClassElement owner)) {
+            return List.of();
+        }
+        boolean inherited = !declaringType.getName().equals(owningType.getName());
+        List<ScalaMethodElement> overriddenMethods = new ArrayList<>();
+        List<ScalaMethodElement> candidates = owner.inheritedDeclarations(getName());
+        for (ScalaMethodElement candidate : candidates) {
+            if (candidate.isPrivate() || candidate.isStatic() || !isVisibleToOverride(candidate, candidates)) {
+                continue;
+            }
+            // Unlike overrides(), this does not go by the compiled signature, which Scala lets an
+            // overload share under another name, and includes what a method of a trait overrides
+            if (declaringTypeIsBelow(candidate)
+                ? overridesInClass(owner, candidate)
+                : inherited && implementsUnrelated(candidate)) {
+                overriddenMethods.add(candidate);
+            }
+        }
+        ScalaClassData site = owner.data();
+        if (site != null && overriddenMethods.size() > 1) {
+            ScalaOverrideResolver resolver = visitorContext.overrideResolver();
+            overriddenMethods.sort(Comparator.comparingInt(
+                (ScalaMethodElement overridden) -> resolver.position(site.nativeType(), overridden.methodData.nativeType())).reversed());
+        }
+        return List.copyOf(overriddenMethods);
+    }
+
+    /**
+     * Whether a method can be overridden from the package of this one. A package-private method,
+     * which only Java has since a {@code private[pkg]} member of Scala is public, can only be
+     * overridden from another package through an override of its own package that widens it.
+     */
+    private boolean isVisibleToOverride(ScalaMethodElement candidate, List<ScalaMethodElement> candidates) {
+        String packageName = candidate.getDeclaringType().getPackageName();
+        return !candidate.isPackagePrivate()
+            || packageName.equals(declaringType.getPackageName())
+            || candidates.stream().anyMatch(widened -> !widened.isPackagePrivate()
+                && widened.getDeclaringType().getPackageName().equals(packageName)
+                && widened.overrides(candidate)
+                && overrides(widened));
+    }
+
+    /**
+     * Whether this method, as the owning type inherits it, implements a method of a type that is
+     * neither above nor below the declaring type: {@code run} of {@code Parent} implements that
+     * of {@code Contract} in {@code class Child extends Parent with Contract}.
+     */
+    private boolean implementsUnrelated(ScalaMethodElement candidate) {
+        if (isAbstract() || !(owningType instanceof ScalaClassElement owner) || owner.data() == null
+            || candidate.getDeclaringType().isAssignable(declaringType)) {
+            return false;
+        }
+        ScalaOverrideResolver resolver = visitorContext.overrideResolver();
+        Object site = owner.data().nativeType();
+        Object method = methodData.nativeType();
+        Object other = candidate.methodData.nativeType();
+        // In Java the method of a superclass also overrides a default method of an interface
+        boolean inheritedByJavaClass = resolver.isInheritedByJavaClass(site, method, other);
+        if (!candidate.isAbstract() && !(inheritedByJavaClass
+            ? candidate.getDeclaringType().isInterface() && !declaringType.isInterface()
+            : resolver.position(site, method) < resolver.position(site, other))) {
+            return false;
+        }
+        return overridesInClass(owner, candidate);
+    }
+
+    private boolean overridesInClass(ScalaClassElement owner, ScalaMethodElement candidate) {
+        ScalaClassData site = owner.data();
+        return site != null && visitorContext.overrideResolver()
+            .overrides(site.nativeType(), getName(), methodData.nativeType(), candidate.methodData.nativeType());
     }
 
     /**

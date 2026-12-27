@@ -90,7 +90,11 @@ final class ScalaTypeSubstitutor {
         return substitute(method, substitutions, new Memo());
     }
 
-    private static ScalaMethodData substitute(ScalaMethodData method, Map<String, ScalaTypeData> substitutions, Memo memo) {
+    private static ScalaMethodData substitute(ScalaMethodData method, Map<String, ScalaTypeData> classSubstitutions, Memo memo) {
+        if (classSubstitutions.isEmpty()) {
+            return method;
+        }
+        Map<String, ScalaTypeData> substitutions = withoutTypeParametersOf(method, classSubstitutions);
         if (substitutions.isEmpty()) {
             return method;
         }
@@ -113,6 +117,19 @@ final class ScalaTypeSubstitutor {
             method.overriddenMethods(),
             substitute(method.resolvedReturnType(), substitutions, memo)
         );
+    }
+
+    /**
+     * The bindings a method sees: the {@code T} of {@code def echo[T](value: T): T} is its own,
+     * whatever the {@code T} of the type declaring it is bound to.
+     */
+    private static Map<String, ScalaTypeData> withoutTypeParametersOf(ScalaMethodData method, Map<String, ScalaTypeData> substitutions) {
+        if (method.typeParameters().stream().noneMatch(typeParameter -> substitutions.containsKey(typeParameter.variableName()))) {
+            return substitutions;
+        }
+        Map<String, ScalaTypeData> visible = new LinkedHashMap<>(substitutions);
+        method.typeParameters().forEach(typeParameter -> visible.remove(typeParameter.variableName()));
+        return visible;
     }
 
     /**
