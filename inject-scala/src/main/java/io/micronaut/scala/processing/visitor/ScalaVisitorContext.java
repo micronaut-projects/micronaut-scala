@@ -60,6 +60,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -69,6 +70,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Visitor context for Scala compiler plugin processing.
@@ -356,6 +359,35 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether an element is read from a class file, and not declared by a source of the run.
+     *
+     * @param element The element
+     * @return Whether its class was compiled before
+     */
+    boolean isReadFromClassFile(ScalaAnnotatedElementData element) {
+        return originatingClassName(element).map(name -> !sourceClasses.containsKey(name)).orElse(false);
+    }
+
+    /**
+     * The method or constructor a parameter is of, with its index among the parameters.
+     *
+     * @param parameter The parameter
+     * @return The position, or empty if no class of the run or its classpath declares it
+     */
+    Optional<ParameterPosition> parameterPosition(ScalaParameterData parameter) {
+        return enclosingClassData(parameter).flatMap(classData -> Stream.of(
+                classData.constructors().stream(),
+                classData.methods().stream(),
+                classData.properties().stream().flatMap(property -> Stream.of(property.readMethod(), property.writeMethod())))
+            .flatMap(methods -> methods)
+            .filter(Objects::nonNull)
+            .flatMap(method -> IntStream.range(0, method.parameters().size())
+                .filter(index -> sameDeclaration(method.parameters().get(index), parameter))
+                .mapToObj(index -> new ParameterPosition(method, index)))
+            .findFirst());
     }
 
     private boolean ownsElement(ScalaClassData classData, ScalaAnnotatedElementData element) {
@@ -1318,5 +1350,12 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             dir = dir.getParent();
         }
         return Optional.empty();
+    }
+
+    /**
+     * @param method The method or constructor declaring a parameter
+     * @param index The index of the parameter
+     */
+    record ParameterPosition(ScalaMethodData method, int index) {
     }
 }
