@@ -242,6 +242,9 @@ private final class ProcessingState(options: JMap[String, String]):
         val compiled = CompiledClasses(outputDirectory.toPath)
         current.setUnchangedClasses(
           () => compiled.names(using cachingContext).asJava,
+          name =>
+            compiled.packageObject(name)(using cachingContext)
+              .map(ScalaModelExtractor.packageObjectData(name, _)(using cachingContext)).orNull,
           {
             case symbol: Symbol => compiled.documentation(symbol)(using cachingContext).orNull
             case _ => null

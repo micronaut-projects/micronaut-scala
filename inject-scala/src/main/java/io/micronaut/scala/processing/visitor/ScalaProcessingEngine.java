@@ -112,6 +112,7 @@ public final class ScalaProcessingEngine {
     private ScalaOverrideResolver overrideResolver = ScalaOverrideResolver.NONE;
     private Supplier<? extends Collection<String>> unchangedClasses = List::of;
     private Function<Object, @Nullable String> unchangedDocumentation = nativeType -> null;
+    private Function<String, @Nullable ScalaPackageData> unchangedPackages = name -> null;
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -213,9 +214,14 @@ public final class ScalaProcessingEngine {
      * called before anything is processed.
      *
      * @param names The names of the classes
-     * @param documentation Finds the comment of a declaration of these classes by its native type
+     * @param packages Finds the package object of a package, unless it is compiled now
+     * @param documentation Finds the comment of a declaration of these by its native type
      */
-    public void setUnchangedClasses(Supplier<? extends Collection<String>> names, Function<Object, @Nullable String> documentation) {
+    public void setUnchangedClasses(
+        Supplier<? extends Collection<String>> names,
+        Function<String, @Nullable ScalaPackageData> packages,
+        Function<Object, @Nullable String> documentation) {
+        this.unchangedPackages = packages;
         this.unchangedClasses = names;
         this.unchangedDocumentation = documentation;
     }
@@ -318,13 +324,14 @@ public final class ScalaProcessingEngine {
         List<ClassElement> unchanged = aggregatingVisitors.isEmpty() ? List.of() : unchangedClasses(context);
         applyMixins(context, unchanged);
         List<ClassElement> classElements = classElementsToVisit(context);
+        // Imported first: what an import adds to a class is there for the visitors, wherever it is
+        Set<String> visited = classElements.stream().map(ClassElement::getName).collect(Collectors.toSet());
+        List<ClassElement> others = withImportedElements(unchanged, context).stream()
+            .filter(element -> !visited.contains(element.getName())).toList();
         visitClasses(classElements, loadedVisitors, context);
         // What these write describes the whole module, so they see all of it, as they do in an
         // incremental compilation of Java: the build processes its other classes again from their
         // class files. The visitors which write for one class at a time have no need of them
-        Set<String> visited = classElements.stream().map(ClassElement::getName).collect(Collectors.toSet());
-        List<ClassElement> others = withImportedElements(unchanged, context).stream()
-            .filter(element -> !visited.contains(element.getName())).toList();
         visitClasses(others, aggregatingVisitors, context);
         // A Scala compilation is a single round: nothing a visitor generates as source is compiled
         // by this compiler. Every visitor ends the round before any of them ends the compilation,
@@ -768,6 +775,7 @@ public final class ScalaProcessingEngine {
                 packageClassFileResolver,
                 documentation,
                 unchangedDocumentation,
+                unchangedPackages,
                 infoReporter,
                 warningReporter,
                 errorReporter

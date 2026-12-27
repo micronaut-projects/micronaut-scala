@@ -151,6 +151,11 @@ private[processing] object ClassExtractor:
         packages += ScalaPackageData(packageName, annotations(typeDef.symbol).asJava, typeDef)
       case _ =>
 
+  /** The model of a package object read from its class file. */
+  def packageObjectData(packageName: String, packageObject: Symbol)(using Context): ScalaPackageData =
+    given AnnotationDefaults = AnnotationDefaults(harvestedDefaults)
+    ScalaPackageData(packageName, annotations(packageObject).asJava, packageObject)
+
   def resolvePackageFromClassFile(packageName: String, bytes: Array[Byte])(using Context): ScalaPackageData | Null =
     given AnnotationDefaults = AnnotationDefaults(harvestedDefaults)
     val packageAnnotations = classFilePackageAnnotations(bytes)
@@ -570,6 +575,9 @@ private[processing] object ScalaModelExtractor:
 
   def resolvePackageFromClassFile(packageName: String, bytes: Array[Byte])(using Context): ScalaPackageData | Null =
     ClassExtractor.resolvePackageFromClassFile(packageName, bytes)
+
+  def packageObjectData(packageName: String, packageObject: Symbol)(using Context): ScalaPackageData =
+    ClassExtractor.packageObjectData(packageName, packageObject)
 
   def resolveClasspathClass(name: String)(using Context): ScalaClassData | Null =
     ClassExtractor.resolveClasspathClass(name)

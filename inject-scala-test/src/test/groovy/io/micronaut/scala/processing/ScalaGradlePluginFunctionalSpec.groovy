@@ -418,6 +418,42 @@ case class Book(title: String, pages: Long)
         !new File(classes, 'demo/ForUnrelated1.class').exists()
     }
 
+    void 'an incremental build has the imports and package objects which it does not compile'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor)])
+        writeUnrelatedSources()
+        sourceDir().resolve('package.scala').toFile().text = '''
+/** The demo. */
+package object demo:
+  val marker = 1
+'''
+        writeSource('Imports', '''
+@io.micronaut.context.annotation.ClassImport(classes = Array(classOf[Imported]), annotate = Array(classOf[Introspected]))
+class Imports
+''')
+        writeSource('Imported', 'class Imported:\n  def value: Int = 1')
+        writeSource('Book', '@Introspected\nclass Book')
+        def listing = { projectDir.resolve('build/classes/scala/main/META-INF/listing.txt').toFile().readLines() }
+        rerun()
+
+        expect:
+        listing() == ['demo.Book in /The demo./', 'demo.Imported in /The demo./']
+
+        when: 'the imported class changes, which the import and the package object are not compiled for'
+        writeSource('Imported', 'class Imported:\n  def value: Int = 2')
+        rerun()
+
+        then:
+        listing() == ['demo.Book in /The demo./', 'demo.Imported in /The demo./']
+
+        when: 'another class changes'
+        writeSource('Unrelated1', 'class Unrelated1:\n  def value: Int = 2')
+        rerun()
+
+        then:
+        listing() == ['demo.Book in /The demo./', 'demo.Imported in /The demo./']
+    }
+
     void 'a bean registered for methods of several sources goes with the source of the first'() {
         given: 'two methods of the same name'
         writeProject([pluginJar()], [visitorJar(RegisteringVisitor)])

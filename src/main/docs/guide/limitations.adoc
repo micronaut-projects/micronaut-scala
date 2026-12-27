@@ -16,7 +16,9 @@ Those that are not compiled again are read from their class files, with their
 documentation comments. A file which such a visitor writes for the whole module, for
 example an OpenAPI document or a GraphQL schema, is therefore complete after an
 incremental build. A visitor of the kind `ISOLATING` sees only the classes that are
-compiled.
+compiled. An aggregating visitor should therefore not rely on annotations that a visitor
+of the kind `ISOLATING` adds or removes: the classes that are not compiled again have the
+annotations of their source.
 
 The compiler has to run for this. If you only delete a source, and no other source has to
 be compiled again, no visitor runs, and what was written for the whole module still

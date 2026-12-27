@@ -53,6 +53,7 @@ public class ModuleListingVisitor implements TypeElementVisitor<Introspected, Ob
         element.getMethods().stream().map(MethodElement.class::cast)
             .filter(method -> method.getName().startsWith("find"))
             .forEach(method -> text.append(" ").append(describe(method)).append("()"));
+        element.getPackage().getDocumentation(true).ifPresent(comment -> text.append(" in /").append(comment).append('/'));
         classes.put(element.getName(), text.toString());
     }
 

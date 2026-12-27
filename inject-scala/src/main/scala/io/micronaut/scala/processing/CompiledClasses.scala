@@ -53,6 +53,14 @@ private[processing] final class CompiledClasses(output: Path):
         case NonFatal(_) => Nil
     }.distinct
 
+  /** The object of a package, unless it has none or that is compiled now. */
+  def packageObject(packageName: String)(using Context): Option[Symbol] =
+    val name = if packageName.isEmpty then "package" else packageName + ".package"
+    if !Files.exists(classFile(name)) then None
+    else
+      try Some(classSymbolForName(name + "$")).filter(symbol => isUsableClass(symbol) && symbol.denot.isPackageObject)
+      catch case NonFatal(_) => None
+
   /**
    * The documentation comment of a declaration of one of the classes. The compiler does not read
    * the comments of a class file unless a setting says so before the first class is read. It
@@ -62,9 +70,15 @@ private[processing] final class CompiledClasses(output: Path):
     if !symbol.exists || !symbol.coord.isIndex || hasFlag(symbol, Flags.Synthetic) then None
     else
       val name = className(symbol.topLevelClass).stripSuffix("$")
-      comments.getOrElseUpdate(name, readComments(name))
-        .flatMap(_.commentAt(Addr(symbol.coord.toIndex)))
-        .map(_.raw)
+      // That of an object can be with the value or the class it consists of
+      val declarations = if hasFlag(symbol, Flags.ModuleClass) then List(symbol, symbol.sourceModule) else List(symbol)
+      for
+        unpickler <- comments.getOrElseUpdate(name, readComments(name))
+        comment <- declarations.filter(_.coord.isIndex)
+          .flatMap(declaration => unpickler.commentAt(Addr(declaration.coord.toIndex))).headOption
+      yield comment.raw
+
+  private def classFile(name: String): Path = output.resolve(name.replace('.', File.separatorChar) + ".class")
 
   private def topLevelNames: List[String] =
     if !Files.isDirectory(output) then Nil
