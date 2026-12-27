@@ -19,6 +19,7 @@ import io.micronaut.inject.ast.ClassElement
 import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.FieldElement
 import io.micronaut.inject.ast.MethodElement
+import io.micronaut.inject.ast.PrimitiveElement
 import io.micronaut.scala.processing.fixtures.ExternalTagged
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import io.micronaut.scala.processing.test.ScalaCompiler
@@ -177,8 +178,9 @@ class Test(val field: TYPE):
         [field, method, method.parameters[0], field.type, field.genericType, method.returnType,
          method.genericReturnType, method.parameters[0].type]*.isNullable() == [nullable] * 8
         nullability(field.type) == dimensions
-        this.dimensions(field.type)*.isNullable() == dimensions.collect { it == 'Nullable' }
-        !field.type.toArray().nullable || dimensions.size() == 2
+        // Core's element of a primitive array has one answer for all of its dimensions
+        field.type.primitive || this.dimensions(field.type)*.isNullable() == dimensions.collect { it == 'Nullable' }
+        field.type.primitive || !field.type.toArray().nullable
         field.type.toArray().fromArray().nullable == nullable
 
         where:
@@ -192,6 +194,22 @@ class Test(val field: TYPE):
         'Array[Array[Int]] | Null'                   | true     | ['Nullable', '-', '-']
         'Array[Array[Int @Mark(weight = 4)] | Null]'             | false    | ['-', 'Nullable', '-']
         'Array[Int @Nullable]'                       | false    | ['-', '-']
+    }
+
+    void 'an annotated array of primitives equals any other of its type'() {
+        given:
+        def element = buildClassElement('test.Test', '''
+package test
+
+class Test(val annotated: Array[Array[Int] | Null], val plain: Array[Array[Int]])
+''')
+        def types = element.getEnclosedElements(ElementQuery.ALL_FIELDS).collectEntries { [it.name, it.type] }
+        ClassElement core = PrimitiveElement.INT.withArrayDimensions(2)
+
+        expect:
+        [[types.annotated, types.plain, core], [types.annotated, types.plain, core]].combinations().every { a, b ->
+            a == b && [(a): 'found'][b] == 'found'
+        }
     }
 
     void 'array dimensions supplied by a type argument keep their annotations'() {
