@@ -63,8 +63,9 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#overrides(java.lang.Object,java.lang.String,java.lang.Object,java.lang.Object)" tabindex="0">overrides(Object, String, Object, Object)</a></li>
-<li><a href="#isInheritedByJavaClass(java.lang.Object,java.lang.Object,java.lang.Object)" tabindex="0">isInheritedByJavaClass(Object, Object, Object)</a></li>
+<li><a href="#isResolvedByJava(java.lang.Object,java.lang.Object,java.lang.Object)" tabindex="0">isResolvedByJava(Object, Object, Object)</a></li>
 <li><a href="#position(java.lang.Object,java.lang.Object)" tabindex="0">position(Object, Object)</a></li>
+<li><a href="#isMemberInsteadOf(java.lang.Object,java.lang.String,java.lang.Object,java.lang.Object)" tabindex="0">isMemberInsteadOf(Object, String, Object, Object)</a></li>
 <li><a href="#qualifiedName(java.lang.Object)" tabindex="0">qualifiedName(Object)</a></li>
 </ol>
 </li>
@@ -116,32 +117,41 @@ to be the same.</div>
 <div class="table-header col-second">Method</div>
 <div class="table-header col-last">Description</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#isInheritedByJavaClass(java.lang.Object,java.lang.Object,java.lang.Object)" class="member-name-link">isInheritedByJavaClass</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;method,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;other)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
-<div class="block">Whether the types declaring two methods first meet in a class written in Java, so that
-Java's rules decide whether one overrides the other.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#overrides(java.lang.Object,java.lang.String,java.lang.Object,java.lang.Object)" class="member-name-link">overrides</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#isMemberInsteadOf(java.lang.Object,java.lang.String,java.lang.Object,java.lang.Object)" class="member-name-link">isMemberInsteadOf</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;method,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;other)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
+<div class="block">Whether a call on a Scala class reaches one of two methods it inherits and not the other:
+that of the trait mixed in last, for example.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#isResolvedByJava(java.lang.Object,java.lang.Object,java.lang.Object)" class="member-name-link">isResolvedByJava</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;method,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;other)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
+<div class="block">Whether the first class to inherit two methods is written in Java, so that Java's rules
+decide which one the class has.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#overrides(java.lang.Object,java.lang.String,java.lang.Object,java.lang.Object)" class="member-name-link">overrides</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;method,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;other)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">Whether a method overrides another as a member of a class, going by their type and value
 parameters: by the rules of Java if a Java class inherits both, and of Scala otherwise.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>int</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#position(java.lang.Object,java.lang.Object)" class="member-name-link">position</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>int</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#position(java.lang.Object,java.lang.Object)" class="member-name-link">position</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;method)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">The position of the type declaring a method in the linearization of a class, which starts
 with the class itself.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#qualifiedName(java.lang.Object)" class="member-name-link">qualifiedName</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;type)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#qualifiedName(java.lang.Object)" class="member-name-link">qualifiedName</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;type)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">The name of a class after the declarations it is nested in, as in <code>Outer.Inner</code>.</div>
 </div>
 </div>
@@ -198,21 +208,21 @@ parameters: by the rules of Java if a Java class inherits both, and of Scala oth
 </section>
 </li>
 <li>
-<section class="detail" id="isInheritedByJavaClass(java.lang.Object,java.lang.Object,java.lang.Object)">
-<h3>isInheritedByJavaClass</h3>
+<section class="detail" id="isResolvedByJava(java.lang.Object,java.lang.Object,java.lang.Object)">
+<h3>isResolvedByJava</h3>
 <div class="horizontal-scroll">
-<div class="member-signature"><span class="return-type">boolean</span>&nbsp;<span class="element-name">isInheritedByJavaClass</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
+<div class="member-signature"><span class="return-type">boolean</span>&nbsp;<span class="element-name">isResolvedByJava</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;method,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;other)</span></div>
-<div class="block">Whether the types declaring two methods first meet in a class written in Java, so that
-Java's rules decide whether one overrides the other.</div>
+<div class="block">Whether the first class to inherit two methods is written in Java, so that Java's rules
+decide which one the class has. Those that extend it inherit that one.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>site</code> - The native type of the class inheriting both</dd>
 <dd><code>method</code> - The native type of a method</dd>
 <dd><code>other</code> - The native type of the other method</dd>
 <dt>Returns:</dt>
-<dd>Whether the class or one above it is a Java class inheriting both</dd>
+<dd>Whether Java's rules decide</dd>
 </dl>
 </div>
 </section>
@@ -232,6 +242,29 @@ overrides the other, even if neither of the types knows of the other.</div>
 <dd><code>method</code> - The native type of a method it inherits</dd>
 <dt>Returns:</dt>
 <dd>The position, or -1 if the class does not extend the type</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isMemberInsteadOf(java.lang.Object,java.lang.String,java.lang.Object,java.lang.Object)">
+<h3>isMemberInsteadOf</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="return-type">boolean</span>&nbsp;<span class="element-name">isMemberInsteadOf</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;site,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;method,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;other)</span></div>
+<div class="block">Whether a call on a Scala class reaches one of two methods it inherits and not the other:
+that of the trait mixed in last, for example. Which one a class written in Java calls is
+not answered.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>site</code> - The native type of the class inheriting both</dd>
+<dd><code>name</code> - The name of both methods</dd>
+<dd><code>method</code> - The native type of a method</dd>
+<dd><code>other</code> - The native type of the other method</dd>
+<dt>Returns:</dt>
+<dd>Whether the first is the member of the class</dd>
 </dl>
 </div>
 </section>

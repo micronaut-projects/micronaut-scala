@@ -64,6 +64,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#setOverrideResolver(io.micronaut.scala.processing.visitor.ScalaOverrideResolver)" tabindex="0">setOverrideResolver(ScalaOverrideResolver)</a></li>
+<li><a href="#setUnchangedClasses(io.micronaut.scala.processing.visitor.ScalaUnchangedClasses)" tabindex="0">setUnchangedClasses(ScalaUnchangedClasses)</a></li>
 <li><a href="#addClasses(java.util.Collection)" tabindex="0">addClasses(Collection)</a></li>
 <li><a href="#addPackages(java.util.Collection)" tabindex="0">addPackages(Collection)</a></li>
 <li><a href="#addDocumentation(java.util.Map)" tabindex="0">addDocumentation(Map)</a></li>
@@ -179,6 +180,11 @@ tell the build tool which source they belong to.</div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets what relates the methods a class inherits.</div>
 </div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setUnchangedClasses(io.micronaut.scala.processing.visitor.ScalaUnchangedClasses)" class="member-name-link">setUnchangedClasses</a><wbr>(<a href="ScalaUnchangedClasses.html" title="interface in io.micronaut.scala.processing.visitor">ScalaUnchangedClasses</a>&nbsp;unchangedClasses)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets the classes of the module which an incremental build does not compile again.</div>
+</div>
 </div>
 </div>
 </div>
@@ -274,6 +280,20 @@ tell the build tool which source they belong to.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>overrideResolver</code> - The resolver</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="setUnchangedClasses(io.micronaut.scala.processing.visitor.ScalaUnchangedClasses)">
+<h3>setUnchangedClasses</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">setUnchangedClasses</span><wbr><span class="parameters">(<a href="ScalaUnchangedClasses.html" title="interface in io.micronaut.scala.processing.visitor">ScalaUnchangedClasses</a>&nbsp;unchangedClasses)</span></div>
+<div class="block">Sets the classes of the module which an incremental build does not compile again. Has to be
+called before anything is processed.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>unchangedClasses</code> - The classes</dd>
 </dl>
 </div>
 </section>
