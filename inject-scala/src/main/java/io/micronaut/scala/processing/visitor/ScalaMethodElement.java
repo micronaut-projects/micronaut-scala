@@ -434,7 +434,9 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         }
         List<MethodElement> overriddenMethods = new ArrayList<>();
         for (ScalaMethodElement candidate : ScalaHierarchyWalker.inheritedDeclarations(owner, getName(), visitorContext)) {
-            if (candidate.isPrivate() || candidate.isStatic()) {
+            if (candidate.isPrivate() || candidate.isStatic()
+                // Of Java only: a private[pkg] member of Scala is public
+                || candidate.isPackagePrivate() && !candidate.getDeclaringType().getPackageName().equals(declaringType.getPackageName())) {
                 continue;
             }
             // Unlike overrides(), this includes what a method of a trait overrides with other
@@ -463,7 +465,7 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             return false;
         }
         for (int i = 0; i < parameterData.size(); i++) {
-            if (!isSameType(parameterData.get(i).resolvedType(), otherParameters.get(i).resolvedType())) {
+            if (!isSameType(parameterData.get(i).resolvedType(), otherParameters.get(i).resolvedType(), candidate)) {
                 return false;
             }
         }
@@ -476,9 +478,20 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
      * {@code java.lang.Long} written as such: only the compiler's symbols tell these apart.
      */
     @SuppressWarnings("ReferenceEquality")
-    private static boolean isSameType(ScalaTypeData type, ScalaTypeData other) {
-        if (type.arrayDimensions() != other.arrayDimensions()) {
+    private boolean isSameType(ScalaTypeData type, ScalaTypeData other, ScalaMethodElement otherMethod) {
+        if (type.arrayDimensions() != other.arrayDimensions()
+            || type.genericPlaceholder() != other.genericPlaceholder()
+            || type.wildcard() != other.wildcard()) {
             return false;
+        }
+        // Both of these are named for their bound
+        if (type.genericPlaceholder()) {
+            int index = typeParameterIndex(type);
+            return index == otherMethod.typeParameterIndex(other) && (index >= 0 || type.nativeType() == other.nativeType());
+        }
+        if (type.wildcard()) {
+            return areSameTypes(type.upperBounds(), other.upperBounds(), otherMethod)
+                && areSameTypes(type.lowerBounds(), other.lowerBounds(), otherMethod);
         }
         boolean sameClass = type.nativeType() != null && type.nativeType() == other.nativeType()
             || type.name().equals(other.name()) && ClassUtils.getPrimitiveType(type.name()).isEmpty()
@@ -486,8 +499,34 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         // A List[String] is no List[Integer], though both compile to a List; a raw type has no arguments
         return sameClass && type.typeArguments().entrySet().stream().allMatch(argument -> {
             ScalaTypeData otherArgument = other.typeArguments().get(argument.getKey());
-            return otherArgument == null || isSameType(argument.getValue(), otherArgument);
+            return otherArgument == null || isSameType(argument.getValue(), otherArgument, otherMethod);
         });
+    }
+
+    private boolean areSameTypes(List<ScalaTypeData> types, List<ScalaTypeData> others, ScalaMethodElement otherMethod) {
+        if (types.size() != others.size()) {
+            return false;
+        }
+        for (int i = 0; i < types.size(); i++) {
+            if (!isSameType(types.get(i), others.get(i), otherMethod)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The position of a type variable among those this method declares, or -1 for one of a class.
+     */
+    @SuppressWarnings("ReferenceEquality")
+    private int typeParameterIndex(ScalaTypeData variable) {
+        List<ScalaTypeData> typeParameters = methodData.typeParameters();
+        for (int i = 0; i < typeParameters.size(); i++) {
+            if (typeParameters.get(i).nativeType() == variable.nativeType()) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**

@@ -21,7 +21,12 @@ import io.micronaut.inject.ast.ConstructorElement
 import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.MethodElement
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import spock.lang.TempDir
 import spock.lang.Unroll
+
+import javax.tools.ToolProvider
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * The methods a method overrides, as {@code MethodElement.getOverriddenMethods()} reports them.
@@ -29,6 +34,9 @@ import spock.lang.Unroll
  * <p>Answers {@code test overridden methods} of {@code ClassElementSpec} in {@code inject-java}.</p>
  */
 class ScalaOverriddenMethodsSpec extends AbstractScalaTypeElementSpec {
+
+    @TempDir
+    Path temporaryDirectory
 
     void 'a method reports the trait method it implements, with its annotations'() {
         given:
@@ -205,6 +213,9 @@ abstract class Child extends Parent with Operation[$bound]
         'java.util.List[Long]' | 'java.util.List[java.lang.Long]'
         'java.util.List[java.util.List[String]]' | 'java.util.List[java.util.List[Integer]]'
         'Array[java.util.List[String]]' | 'Array[java.util.List[Integer]]'
+        'java.util.List[Number]' | 'java.util.List[? <: Number]'
+        'java.util.List[? >: Number]' | 'java.util.List[? <: Number]'
+        'java.util.List[? <: Integer]' | 'java.util.List[? <: Number]'
     }
 
     @Unroll
@@ -226,8 +237,54 @@ class Child extends Parent with Operation[$type]
         where:
         type << [
             'java.util.List[String]', 'java.util.List[Long]', 'java.util.Map[String, java.util.List[Integer]]',
-            'java.util.List[?]', 'java.util.List[? <: Number]', 'Array[java.util.List[String]]', 'Array[Long]', 'Option[Int]'
+            'java.util.List[?]', 'java.util.List[? <: Number]', 'java.util.List[? >: Integer]', 'Array[java.util.List[String]]', 'Array[Long]', 'Option[Int]'
         ]
+    }
+
+    @Unroll
+    void 'type variables are told apart, though their bounds are the same, for one bound to #bound'() {
+        given:
+        def element = buildClassElement('test.Child', """
+package test
+
+trait Operation[T]:
+  def apply(input: T): Unit
+  def save[A, B](first: A, second: java.util.List[B]): Unit
+class Parent[A <: Number, B <: Number]:
+  def apply(input: A): Unit = ()
+  def save[X, Y](first: X, second: java.util.List[Y]): Unit = ()
+abstract class Child[C <: Number, D <: Number] extends Parent[C, D] with Operation[$bound]
+""")
+        def apply = element.getEnclosedElements(ElementQuery.ALL_METHODS.named('apply')).find { it.declaringType.name == 'test.Parent' }
+
+        expect:
+        apply.overriddenMethods*.declaringType*.name == overridden
+
+        and: 'those of a method are the same by position'
+        inherited(element, 'save').overriddenMethods*.declaringType*.name == ['test.Operation']
+
+        where:
+        bound    | overridden
+        'C'      | ['test.Operation']
+        'D'      | []
+        'Number' | []
+    }
+
+    void 'a package-private method of another package is not overridden'() {
+        given:
+        def classes = compileJava([
+            'a/Base.java': 'package a; public class Base { void run() { } void same() { } public void open() { } }',
+            'b/Parent.java': 'package b; public class Parent extends a.Base { public void run() { } public void open() { } }',
+            'a/Near.java': 'package a; public class Near extends Base { public void same() { } }'
+        ])
+        def element = buildClassElementAgainst([classes], 'test.Child', 'package test\nclass Child extends b.Parent')
+        def near = buildClassElementAgainst([classes], 'test.Child', 'package test\nclass Child extends a.Near')
+
+        expect:
+        inherited(element, 'run').declaringType.name == 'b.Parent'
+        inherited(element, 'run').overriddenMethods.empty
+        inherited(element, 'open').overriddenMethods*.declaringType*.name == ['a.Base']
+        inherited(near, 'same').overriddenMethods*.declaringType*.name == ['a.Base']
     }
 
     void 'the type parameter of a method is its own, though the class has one of the same name'() {
@@ -334,6 +391,17 @@ class Child(name: String) extends Parent(name):
         expect:
         (element.primaryConstructor.get() as ConstructorElement).overriddenMethods.empty
         element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared().named('hidden')).every { it.overriddenMethods.empty }
+    }
+
+    private Path compileJava(Map<String, String> sources) {
+        List<String> files = sources.collect { name, source ->
+            Path file = temporaryDirectory.resolve('src').resolve(name)
+            Files.createDirectories(file.parent)
+            Files.writeString(file, source).toString()
+        }
+        Path classes = Files.createDirectories(temporaryDirectory.resolve('classes'))
+        assert ToolProvider.systemJavaCompiler.run(null, null, null, (['-d', classes.toString()] + files) as String[]) == 0
+        return classes
     }
 
     private static MethodElement method(ClassElement element, String name) {
