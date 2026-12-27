@@ -1,0 +1,253 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.scala.processing
+
+import io.micronaut.context.annotation.Executable
+import io.micronaut.inject.ast.ClassElement
+import io.micronaut.inject.ast.ConstructorElement
+import io.micronaut.inject.ast.ElementQuery
+import io.micronaut.inject.ast.MethodElement
+import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import spock.lang.Unroll
+
+/**
+ * The methods a method overrides, as {@code MethodElement.getOverriddenMethods()} reports them.
+ *
+ * <p>Answers {@code test overridden methods} of {@code ClassElementSpec} in {@code inject-java}.</p>
+ */
+class ScalaOverriddenMethodsSpec extends AbstractScalaTypeElementSpec {
+
+    void 'a method reports the trait method it implements, with its annotations'() {
+        given:
+        def element = buildClassElement('test.Shelf', '''
+package test
+
+import io.micronaut.context.annotation.Executable
+import jakarta.inject.Singleton
+import jakarta.validation.constraints.{NotBlank, NotNull}
+
+trait Contract:
+  @Executable
+  def shelf(@NotBlank limit: String, names: java.util.List[String @NotBlank]): String
+
+@Singleton
+class Shelf extends Contract:
+  override def shelf(@NotNull first: String, all: java.util.List[String]): String = ""
+''')
+        def overridden = method(element, 'shelf').overriddenMethods
+
+        expect:
+        overridden*.declaringType*.name == ['test.Contract']
+        overridden[0].declaringType.isInterface()
+        overridden[0].owningType.name == 'test.Shelf'
+        overridden[0].abstract
+        overridden[0].declaredMetadata.hasDeclaredAnnotation(Executable)
+        overridden[0].parameters*.name == ['limit', 'names']
+        overridden[0].parameters[0].declaredMetadata.annotationNames.any { it.startsWith('jakarta.validation.constraints.NotBlank') }
+        !overridden[0].parameters[0].declaredMetadata.annotationNames.any { it.startsWith('jakarta.validation.constraints.NotNull') }
+
+        and: 'a method that overrides nothing more ends the chain'
+        overridden[0].overriddenMethods.empty
+    }
+
+    void 'every declaration is reported once, least specific first'() {
+        given:
+        def element = buildClassElement('test.Bottom', '''
+package test
+
+trait Top:
+  def run(): String
+trait Left extends Top:
+  override def run(): String = "left"
+trait Right extends Top:
+  override def run(): String = "right"
+abstract class Middle extends Left with Right:
+  override def run(): String = "middle"
+class Bottom extends Middle with Top:
+  override def run(): String = "bottom"
+  def run(times: Int): String = ""
+  def other(): String = ""
+''')
+        def overridden = method(element, 'run').overriddenMethods*.declaringType*.name
+
+        expect:
+        overridden.first() == 'test.Top'
+        overridden.last() == 'test.Middle'
+        overridden.toSorted() == ['test.Left', 'test.Middle', 'test.Right', 'test.Top']
+
+        and: 'an overload and a new method override nothing'
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared().named('run')).find { it.parameters.length == 1 }.overriddenMethods.empty
+        method(element, 'other').overriddenMethods.empty
+    }
+
+    @Unroll
+    void 'a generic method is reported with the types the class binds, for a #kind'() {
+        given:
+        def element = buildClassElement('test.Books', """
+package test
+
+class Book
+
+trait Repo[E, ID]:
+  def findById(id: ID): E
+  def find(id: ID): E
+  def saveAll(entities: java.util.List[E]): Unit
+
+$kind Books extends Repo[Book, Long]:
+  override def findById(id: Long): Book = null
+  override def saveAll(entities: java.util.List[Book]): Unit = ()
+  def find(id: String): Book = null
+""")
+        def findById = method(element, 'findById').overriddenMethods
+
+        expect:
+        findById*.declaringType*.name == ['test.Repo']
+        findById[0].genericReturnType.name == 'test.Book'
+        findById[0].returnType.name == 'java.lang.Object'
+        method(element, 'saveAll').overriddenMethods[0].parameters[0].genericType.firstTypeArgument.get().name == 'test.Book'
+
+        and: 'an overload is not an override'
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared().named('find')).every { it.overriddenMethods.empty }
+
+        where:
+        kind << ['abstract class', 'trait']
+    }
+
+    void 'an inherited method reports the methods it implements for the class it is inherited by'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+trait Deep:
+  def run(): String
+trait Contract:
+  def run(): String
+trait Operation[T]:
+  def apply(input: T): T
+  def count(input: T): Int
+class Parent extends Deep:
+  override def run(): String = "parent"
+  def apply(input: String): String = input
+  def count(input: Int): Int = input
+  def alone(): String = ""
+class Child extends Parent with Contract with Operation[String]:
+  def count(input: String): Int = 0
+class Counting
+''')
+        def run = inherited(element, 'run')
+
+        expect:
+        run.declaringType.name == 'test.Parent'
+        run.overriddenMethods*.declaringType*.name.toSorted() == ['test.Contract', 'test.Deep']
+        inherited(element, 'apply').overriddenMethods*.declaringType*.name == ['test.Operation']
+        inherited(element, 'alone').overriddenMethods.empty
+
+        and: 'the overload of the parent does not implement the one the child does'
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('count')).collectEntries {
+            [it.parameters[0].type.name, it.overriddenMethods*.declaringType*.name]
+        } == [int: [], 'java.lang.String': ['test.Operation']]
+
+        and: 'the parent itself knows nothing of the other trait'
+        method(element.superType.get(), 'run').overriddenMethods*.declaringType*.name == ['test.Deep']
+    }
+
+    void 'an inherited method implements one whose type variable is bound to a primitive type'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+trait Operation[T]:
+  def apply(input: T): Unit
+class Parent:
+  def apply(input: Long): Unit = ()
+class Child extends Parent with Operation[Long]
+''')
+
+        expect:
+        inherited(element, 'apply').overriddenMethods*.declaringType*.name == ['test.Operation']
+    }
+
+    void 'accessors report the ones they override'() {
+        given:
+        def element = buildClassElement('test.Item', '''
+package test
+
+trait Titled:
+  def title: String
+  var pages: Int
+  val year: Int = 2026
+  def size: Int = 0
+  def size_=(value: Int): Unit = ()
+class Item(val title: String) extends Titled:
+  var pages: Int = 0
+  override val year: Int = 2027
+  override def size: Int = 1
+  override def size_=(value: Int): Unit = ()
+''')
+        def property = { String name -> element.beanProperties.find { it.name == name } }
+
+        expect:
+        property('title').readMethod.get().overriddenMethods*.declaringType*.name == ['test.Titled']
+        property('pages').readMethod.get().overriddenMethods*.declaringType*.name == ['test.Titled']
+        property('pages').writeMethod.get().overriddenMethods*.declaringType*.name == ['test.Titled']
+        property('year').readMethod.get().overriddenMethods*.declaringType*.name == ['test.Titled']
+
+        and: 'a pair of methods, which is among both the methods and the properties, once'
+        method(element, 'size').overriddenMethods*.declaringType*.name == ['test.Titled']
+        property('size').writeMethod.get().overriddenMethods*.declaringType*.name == ['test.Titled']
+    }
+
+    void 'the methods of classes read from the classpath report them too'() {
+        given:
+        def element = buildClassElement('test.Tasks', '''
+package test
+
+abstract class Tasks extends java.util.ArrayList[String] with Runnable:
+  override def run(): Unit = ()
+''')
+        def add = element.getEnclosedElements(ElementQuery.ALL_METHODS.named('add')).find { it.parameters.length == 1 }
+
+        expect:
+        method(element, 'run').overriddenMethods*.declaringType*.name == ['java.lang.Runnable']
+        add.declaringType.name == 'java.util.ArrayList'
+        add.overriddenMethods*.declaringType*.name.containsAll(['java.util.AbstractList', 'java.util.List', 'java.util.Collection'])
+        add.overriddenMethods.find { it.declaringType.name == 'java.util.List' }.parameters[0].genericType.name == 'java.lang.String'
+    }
+
+    void 'constructors, private and static methods override nothing'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+class Parent(name: String):
+  private def hidden(): Unit = ()
+class Child(name: String) extends Parent(name):
+  private def hidden(): Unit = ()
+''')
+
+        expect:
+        (element.primaryConstructor.get() as ConstructorElement).overriddenMethods.empty
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared().named('hidden')).every { it.overriddenMethods.empty }
+    }
+
+    private static MethodElement method(ClassElement element, String name) {
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared().named(name)).find { it.parameters.length != 1 || name != 'run' }
+    }
+
+    private static MethodElement inherited(ClassElement element, String name) {
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named(name)).first()
+    }
+}

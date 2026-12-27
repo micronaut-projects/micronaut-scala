@@ -19,6 +19,8 @@ import io.micronaut.context.annotation.ConfigurationReader;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.bind.annotation.Bindable;
+import io.micronaut.core.reflect.ClassUtils;
+import io.micronaut.core.reflect.ReflectionUtils;
 import io.micronaut.inject.annotation.AnnotationMetadataHierarchy;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.ConstructorElement;
@@ -32,6 +34,8 @@ import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
 import io.micronaut.inject.ast.beans.BeanElementBuilder;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -403,7 +407,76 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
      * would have no implementation of the other.</p>
      */
     private boolean overridesGenericSignatureOf(MethodElement other) {
-        return !isDefault() && methodData.overriddenMethods().stream().anyMatch(overridden -> declaredAs(overridden, other));
+        return !isDefault() && overridesDeclaration(other);
+    }
+
+    private boolean overridesDeclaration(MethodElement other) {
+        return methodData.overriddenMethods().stream().anyMatch(overridden -> declaredAs(overridden, other));
+    }
+
+    /**
+     * The declarations this method overrides as a member of its owning type, least specific
+     * first, each with the type arguments that type binds. For an inherited method these include
+     * the methods it implements of the traits its declaring type knows nothing of.
+     */
+    @Override
+    public Collection<MethodElement> getOverriddenMethods() {
+        if (methodData.constructor() || isStatic() || isPrivate() || !(owningType instanceof ScalaClassElement owner)) {
+            return List.of();
+        }
+        boolean inherited = !declaringType.getName().equals(owningType.getName());
+        if (!inherited && methodData.overriddenMethods().isEmpty()) {
+            return List.of();
+        }
+        List<MethodElement> overriddenMethods = new ArrayList<>();
+        for (ScalaMethodElement candidate : ScalaHierarchyWalker.inheritedDeclarations(owner, getName(), visitorContext)) {
+            if (candidate.isPrivate() || candidate.isStatic()) {
+                continue;
+            }
+            // Unlike overrides(), this includes what a method of a trait overrides with other
+            // types: nothing is generated from it
+            if (declaringTypeIsBelow(candidate)
+                ? overridesSignatureOf(candidate) || overridesDeclaration(candidate)
+                : inherited && implementsUnrelated(candidate)) {
+                overriddenMethods.add(candidate);
+            }
+        }
+        return overriddenMethods;
+    }
+
+    /**
+     * Whether this method, as the owning type inherits it, implements a method of a type that is
+     * neither above nor below the declaring type: {@code run} of {@code Parent} implements that
+     * of {@code Contract} in {@code class Child extends Parent with Contract}.
+     */
+    private boolean implementsUnrelated(MethodElement candidate) {
+        if (isAbstract() || !candidate.isAbstract() || candidate.getDeclaringType().isAssignable(declaringType)) {
+            return false;
+        }
+        ParameterElement[] otherParameters = candidate.getParameters();
+        if (parameters.length != otherParameters.length) {
+            return false;
+        }
+        for (int i = 0; i < parameters.length; i++) {
+            ClassElement type = parameters[i].getGenericType();
+            ClassElement otherType = otherParameters[i].getGenericType();
+            if (type.getArrayDimensions() != otherType.getArrayDimensions()) {
+                return false;
+            }
+            // A type variable bound to a primitive type is its wrapper
+            boolean bound = !otherType.getName().equals(otherParameters[i].getType().getName());
+            if (!type.getName().equals(otherType.getName())
+                && !(bound && !type.isArray() && wrapperName(type).equals(wrapperName(otherType)))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String wrapperName(ClassElement type) {
+        return ClassUtils.getPrimitiveType(type.getName())
+            .map(primitive -> ReflectionUtils.getWrapperType(primitive).getName())
+            .orElse(type.getName());
     }
 
     /**
