@@ -17,10 +17,9 @@ package io.micronaut.scala.processing
 
 import dotty.tools.dotc.core.Contexts.Context
 import dotty.tools.dotc.core.Flags
-import dotty.tools.dotc.core.Names.Name
-import dotty.tools.dotc.core.Symbols.Symbol
+import dotty.tools.dotc.core.Symbols.{Symbol, defn}
 import dotty.tools.dotc.core.{SourceLanguage, TypeErasure}
-import dotty.tools.dotc.core.Types.{MethodType, PolyType, Type}
+import dotty.tools.dotc.core.Types.{AppliedType, JavaArrayType, MethodType, PolyType, Type, TypeBounds, TypeRef}
 import io.micronaut.scala.processing.SymbolUtils.{hasFlag, symbolOf}
 import io.micronaut.scala.processing.visitor.ScalaOverrideResolver
 
@@ -31,7 +30,7 @@ import io.micronaut.scala.processing.visitor.ScalaOverrideResolver
  */
 private[processing] final class OverrideResolver(compilerContext: () => Context) extends ScalaOverrideResolver:
 
-  override def isSameSignature(site: Object, name: String, method: Object, other: Object): Boolean =
+  override def overrides(site: Object, name: String, method: Object, other: Object): Boolean =
     given Context = compilerContext()
     (for
       siteClass <- symbolOf(site) if siteClass.isClass
@@ -41,10 +40,9 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       val prefix = siteClass.thisType
       val firstInfo = prefix.memberInfo(first)
       val secondInfo = prefix.memberInfo(second)
-      first.targetName == second.targetName && withinBounds(firstInfo, secondInfo) && firstInfo.matches(secondInfo)
-        // In Java a method also overrides one it is the same as once that is erased, for the
-        // types the class binds: accept(Number) a <T extends P> accept(T) of a Contract<Number>
-        || isInheritedByJavaClass(site, method, other) && erasedParameters(firstInfo) == erasedParameters(secondInfo)
+      first.allOverriddenSymbols.contains(second)
+        || first.targetName == second.targetName && withinBounds(firstInfo, secondInfo) && firstInfo.matches(secondInfo)
+        || isInheritedByJavaClass(site, method, other) && isErasureOf(first, firstInfo, secondInfo)
     ).getOrElse(false)
 
   override def isInheritedByJavaClass(site: Object, method: Object, other: Object): Boolean =
@@ -70,11 +68,34 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       firstIndex >= 0 && firstIndex < order.indexOf(second.maybeOwner)
     ).getOrElse(false)
 
-  private def erasedParameters(info: Type)(using Context): List[Name] =
+  /**
+   * In Java a method also overrides one whose erasure is its own signature, for the types the
+   * class binds: `accept(Number)` the `<T extends P> accept(T)` of a `Contract<Number>`, and
+   * `accept(List)` the `accept(T)` of a `Contract<List<String>>`, which `accept(List<Integer>)`
+   * does not.
+   */
+  private def isErasureOf(method: Symbol, info: Type, other: Type)(using Context): Boolean =
+    val otherParameters = parameters(other match
+      case polyType: PolyType => polyType.resType
+      case _ => other)
+    !info.isInstanceOf[PolyType] &&
+      parameters(info).forall(isErased(_, hasFlag(method, Flags.JavaDefined))) &&
+      parameters(info).map(TypeErasure.sigName(_, SourceLanguage.Java)) ==
+        otherParameters.map(TypeErasure.sigName(_, SourceLanguage.Java))
+
+  private def parameters(info: Type)(using Context): List[Type] =
     info match
-      case polyType: PolyType => erasedParameters(polyType.resType)
-      case methodType: MethodType => methodType.paramInfos.map(TypeErasure.sigName(_, SourceLanguage.Java))
+      case methodType: MethodType => methodType.paramInfos.map(_.translateFromRepeated(toArray = true))
       case _ => Nil
+
+  private def isErased(tpe: Type, java: Boolean)(using Context): Boolean =
+    tpe.stripAnnots.dealias match
+      case JavaArrayType(element) => isErased(element, java)
+      case defn.ArrayOf(element) => isErased(element, java)
+      // The compiler's reading of a raw type. The bound of a Java `?` is another
+      case AppliedType(_, arguments) => java && arguments.forall(_ == TypeBounds.empty)
+      case reference: TypeRef => reference.symbol.isClass
+      case _ => false
 
   /**
    * Whether the type parameters of a method accept every type those of the one it overrides do.

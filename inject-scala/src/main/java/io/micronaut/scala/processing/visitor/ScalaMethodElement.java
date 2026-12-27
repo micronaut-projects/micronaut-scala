@@ -429,10 +429,10 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             if (candidate.isPrivate() || candidate.isStatic() || !isVisibleToOverride(candidate, candidates)) {
                 continue;
             }
-            // Unlike overrides(), this includes what a method of a trait overrides with other
-            // types: nothing is generated from it
+            // Unlike overrides(), this does not go by the compiled signature, which Scala lets an
+            // overload share under another name, and includes what a method of a trait overrides
             if (declaringTypeIsBelow(candidate)
-                ? overridesSignatureOf(candidate) || overridesDeclaration(candidate) || isSameSignature(owner, candidate)
+                ? overridesInClass(owner, candidate)
                 : inherited && implementsUnrelated(candidate)) {
                 overriddenMethods.add(candidate);
             }
@@ -476,13 +476,13 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             : resolver.isMixedInAfter(site, method, other))) {
             return false;
         }
-        return isSameSignature(owner, candidate);
+        return overridesInClass(owner, candidate);
     }
 
-    private boolean isSameSignature(ScalaClassElement owner, ScalaMethodElement candidate) {
+    private boolean overridesInClass(ScalaClassElement owner, ScalaMethodElement candidate) {
         ScalaClassData site = owner.data();
         return site != null && visitorContext.overrideResolver()
-            .isSameSignature(site.nativeType(), getName(), methodData.nativeType(), candidate.methodData.nativeType());
+            .overrides(site.nativeType(), getName(), methodData.nativeType(), candidate.methodData.nativeType());
     }
 
     /**

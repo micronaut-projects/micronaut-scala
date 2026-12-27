@@ -349,6 +349,23 @@ class Child extends Left with Right
         runs == ['test.Base': [], 'test.Left': ['test.Base'], 'test.Right': ['test.Base', 'test.Left']]
     }
 
+    void 'an overload with another name in the class file overrides nothing'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+import scala.annotation.targetName
+
+class Parent:
+  def consume(values: List[String]): Unit = ()
+abstract class Child extends Parent:
+  @targetName("consumeInts") def consume(values: List[Int]): Unit = ()
+''')
+
+        expect:
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared()).find { it.name.startsWith('consume') }.overriddenMethods.empty
+    }
+
     void 'a class overrides the methods of Equals and Product, and none of Object'() {
         given:
         def element = buildClassElement('test.Item', '''
@@ -393,6 +410,16 @@ public class Parent {
             'a/Numbers.java': 'package a; public class Numbers { public void accept(Number value) { } public <T> void take(T value) { } }',
             'a/JoinedNumbers.java': 'package a; public class JoinedNumbers extends Numbers implements Typed<Number> { }',
             'a/OwnNumbers.java': 'package a; public class OwnNumbers implements Typed<Number> { public void accept(Number value) { } public <T> void take(T value) { } }',
+            'a/Single.java': 'package a; public interface Single<P> { void accept(P value); }',
+            'a/Lists.java': 'package a; public class Lists { public void accept(java.util.List<String> value) { } }',
+            'a/Wild.java': 'package a; public class Wild { public void accept(java.util.List<?> value) { } }',
+            'a/Raw.java': 'package a; public class Raw { public void accept(java.util.List value) { } }',
+            'a/Arrays.java': 'package a; public class Arrays { public void accept(java.util.List[] value) { } }',
+            'a/OtherLists.java': 'package a; public abstract class OtherLists extends Lists implements Single<java.util.List<Integer>> { }',
+            'a/SameLists.java': 'package a; public class SameLists extends Lists implements Single<java.util.List<String>> { }',
+            'a/WildLists.java': 'package a; public abstract class WildLists extends Wild implements Single<java.util.List<Integer>> { }',
+            'a/RawLists.java': 'package a; public class RawLists extends Raw implements Single<java.util.List<Integer>> { }',
+            'a/RawArrays.java': 'package a; public class RawArrays extends Arrays implements Single<java.util.List<Integer>[]> { }',
             'a/Consumer.java': 'package a; public interface Consumer { void accept(Object value); <T> void take(T value); }'
         ])
         def element = buildClassElementAgainst([classes], 'test.Child', 'package test\nclass Child extends a.Joined')
@@ -416,6 +443,16 @@ public class Parent {
         overridden(numbers, 'a.Numbers', 'take') == ['a.Typed']
         overridden(own, 'a.OwnNumbers', 'accept') == ['a.Typed']
         method(own.superType.get(), 'accept').overriddenMethods*.declaringType*.name == ['a.Typed']
+
+        when: 'the parameters are of generic types'
+        def lists = ['OtherLists', 'SameLists', 'WildLists', 'RawLists', 'RawArrays'].collectEntries { String name ->
+            def child = buildClassElementAgainst([classes], 'test.Child', "package test\nabstract class Child extends a.$name")
+            def accept = child.getEnclosedElements(ElementQuery.ALL_METHODS.named('accept')).find { it.declaringType.name != 'a.Single' }
+            [name, accept.overriddenMethods*.declaringType*.name]
+        }
+
+        then: 'a raw one stands for each of them'
+        lists == [OtherLists: [], SameLists: ['a.Single'], WildLists: [], RawLists: ['a.Single'], RawArrays: ['a.Single']]
 
         when: 'a Scala class joins the two, one in Scala and one in Java'
         def joined = buildClassElementAgainst([classes], 'test.Child', '''

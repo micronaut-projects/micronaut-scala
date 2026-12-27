@@ -30,7 +30,7 @@ public interface ScalaOverrideResolver {
      */
     ScalaOverrideResolver NONE = new ScalaOverrideResolver() {
         @Override
-        public boolean isSameSignature(Object site, String name, Object method, Object other) {
+        public boolean overrides(Object site, String name, Object method, Object other) {
             return false;
         }
 
@@ -46,16 +46,16 @@ public interface ScalaOverrideResolver {
     };
 
     /**
-     * Whether the type and value parameters of a method let it override another as members of a
-     * class: by the rules of Java if a Java class inherits both, and by those of Scala otherwise.
+     * Whether a method overrides another as a member of a class, going by their type and value
+     * parameters: by the rules of Java if a Java class inherits both, and of Scala otherwise.
      *
      * @param site The native type of the class inheriting both
      * @param name The name of both methods, which tells a setter from the property it is of
      * @param method The native type of a method
      * @param other The native type of the other method
-     * @return Whether one implements the other
+     * @return Whether the first overrides the other
      */
-    boolean isSameSignature(Object site, String name, Object method, Object other);
+    boolean overrides(Object site, String name, Object method, Object other);
 
     /**
      * Whether the types declaring two methods first meet in a class written in Java, so that
