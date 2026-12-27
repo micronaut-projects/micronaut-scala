@@ -19,7 +19,6 @@ import io.micronaut.context.annotation.ConfigurationReader;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.bind.annotation.Bindable;
-import io.micronaut.core.reflect.ClassUtils;
 import io.micronaut.inject.annotation.AnnotationMetadataHierarchy;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.ConstructorElement;
@@ -37,7 +36,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -47,10 +45,6 @@ import java.util.stream.Collectors;
 public class ScalaMethodElement extends AbstractScalaMemberElement implements MethodElement {
 
     private static final String SCALA_OPTION = "scala.Option";
-    private static final Set<String> WRAPPER_TYPES = Set.of(
-        "java.lang.Boolean", "java.lang.Byte", "java.lang.Character", "java.lang.Short",
-        "java.lang.Integer", "java.lang.Long", "java.lang.Float", "java.lang.Double"
-    );
 
     protected final ScalaClassElement declaringType;
     protected final ScalaVisitorContext visitorContext;
@@ -470,92 +464,22 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
      * of {@code Contract} in {@code class Child extends Parent with Contract}.
      */
     private boolean implementsUnrelated(ScalaMethodElement candidate) {
-        if (isAbstract() || !candidate.isAbstract() || candidate.getDeclaringType().isAssignable(declaringType)) {
+        if (isAbstract() || !(owningType instanceof ScalaClassElement owner) || owner.data() == null
+            || candidate.getDeclaringType().isAssignable(declaringType)) {
             return false;
         }
-        List<ScalaParameterData> parameterData = methodData.parameters();
-        List<ScalaParameterData> otherParameters = candidate.methodData.parameters();
-        List<ScalaTypeData> typeParameters = methodData.typeParameters();
-        List<ScalaTypeData> otherTypeParameters = candidate.methodData.typeParameters();
-        if (parameterData.size() != otherParameters.size() || typeParameters.size() != otherTypeParameters.size()) {
+        ScalaOverrideResolver resolver = visitorContext.overrideResolver();
+        Object site = owner.data().nativeType();
+        Object method = methodData.nativeType();
+        Object other = candidate.methodData.nativeType();
+        // In Java the method of a superclass also overrides a default method of an interface, and
+        // a method implements a generic one it is only the same as once compiled
+        boolean inheritedByJavaClass = resolver.isInheritedByJavaClass(site, method, other);
+        if (!candidate.isAbstract()
+            && !(inheritedByJavaClass && candidate.getDeclaringType().isInterface() && !declaringType.isInterface())) {
             return false;
         }
-        for (int i = 0; i < typeParameters.size(); i++) {
-            if (!areSameTypes(typeParameters.get(i).bounds(), otherTypeParameters.get(i).bounds(), candidate)) {
-                return false;
-            }
-        }
-        for (int i = 0; i < parameterData.size(); i++) {
-            // As declared first: resolving the B of def bound[B <: T] leaves what the T is bound to
-            if (!isSameTypeParameter(parameterData.get(i).type(), otherParameters.get(i).type(), candidate)
-                && !isSameType(parameterData.get(i).resolvedType(), otherParameters.get(i).resolvedType(), candidate)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Whether two parameter types are the same to Scala. Its {@code Long} is a {@code long}, or a
-     * {@code java.lang.Long} where a type variable is bound to it, but it is never the
-     * {@code java.lang.Long} written as such: only the compiler's symbols tell these apart.
-     */
-    @SuppressWarnings("ReferenceEquality")
-    private boolean isSameType(ScalaTypeData type, ScalaTypeData other, ScalaMethodElement otherMethod) {
-        if (type.arrayDimensions() != other.arrayDimensions()
-            || type.genericPlaceholder() != other.genericPlaceholder()
-            || type.wildcard() != other.wildcard()) {
-            return false;
-        }
-        // Both of these are named for their bound
-        if (type.genericPlaceholder()) {
-            int index = typeParameterIndex(type);
-            return index == otherMethod.typeParameterIndex(other) && (index >= 0 || type.nativeType() == other.nativeType());
-        }
-        if (type.wildcard()) {
-            return areSameTypes(type.upperBounds(), other.upperBounds(), otherMethod)
-                && areSameTypes(type.lowerBounds(), other.lowerBounds(), otherMethod);
-        }
-        boolean sameClass = type.nativeType() != null && type.nativeType() == other.nativeType()
-            || type.name().equals(other.name()) && ClassUtils.getPrimitiveType(type.name()).isEmpty()
-                && !WRAPPER_TYPES.contains(type.name());
-        // A List[String] is no List[Integer], though both compile to a List; a raw type has no arguments
-        return sameClass && type.typeArguments().entrySet().stream().allMatch(argument -> {
-            ScalaTypeData otherArgument = other.typeArguments().get(argument.getKey());
-            return otherArgument == null || isSameType(argument.getValue(), otherArgument, otherMethod);
-        });
-    }
-
-    private boolean areSameTypes(List<ScalaTypeData> types, List<ScalaTypeData> others, ScalaMethodElement otherMethod) {
-        if (types.size() != others.size()) {
-            return false;
-        }
-        for (int i = 0; i < types.size(); i++) {
-            if (!isSameType(types.get(i), others.get(i), otherMethod)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private boolean isSameTypeParameter(ScalaTypeData type, ScalaTypeData other, ScalaMethodElement otherMethod) {
-        int index = type.genericPlaceholder() ? typeParameterIndex(type) : -1;
-        return index >= 0 && other.genericPlaceholder() && index == otherMethod.typeParameterIndex(other)
-            && type.arrayDimensions() == other.arrayDimensions();
-    }
-
-    /**
-     * The position of a type variable among those this method declares, or -1 for one of a class.
-     */
-    @SuppressWarnings("ReferenceEquality")
-    private int typeParameterIndex(ScalaTypeData variable) {
-        List<ScalaTypeData> typeParameters = methodData.typeParameters();
-        for (int i = 0; i < typeParameters.size(); i++) {
-            if (typeParameters.get(i).nativeType() == variable.nativeType()) {
-                return i;
-            }
-        }
-        return -1;
+        return inheritedByJavaClass && overridesSignatureOf(candidate) || resolver.isSameSignature(site, getName(), method, other);
     }
 
     /**

@@ -107,6 +107,7 @@ public final class ScalaProcessingEngine {
     private final Function<String, ScalaAnnotationTypeData> annotationTypeResolver;
     private final Function<String, ScalaClassData> classpathClassResolver;
     private final @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver;
+    private ScalaOverrideResolver overrideResolver = ScalaOverrideResolver.NONE;
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -192,6 +193,15 @@ public final class ScalaProcessingEngine {
         this.infoReporter = infoReporter;
         this.warningReporter = warningReporter;
         this.errorReporter = errorReporter;
+    }
+
+    /**
+     * Sets what relates the methods a class inherits. Has to be called before anything is processed.
+     *
+     * @param overrideResolver The resolver
+     */
+    public void setOverrideResolver(ScalaOverrideResolver overrideResolver) {
+        this.overrideResolver = overrideResolver;
     }
 
     /**
@@ -703,6 +713,7 @@ public final class ScalaProcessingEngine {
                 warningReporter,
                 errorReporter
             );
+            context.setOverrideResolver(overrideResolver);
             visitorContext = context;
         }
         return context;

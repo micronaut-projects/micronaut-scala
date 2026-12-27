@@ -125,6 +125,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver;
     // Set once close() has released the processing classloader, which then finds nothing.
     private volatile boolean classLoaderClosed;
+    private ScalaOverrideResolver overrideResolver = ScalaOverrideResolver.NONE;
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -223,6 +224,14 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         for (ScalaPackageData sourcePackage : sourcePackages) {
             this.sourcePackages.put(sourcePackage.name(), sourcePackage);
         }
+    }
+
+    ScalaOverrideResolver overrideResolver() {
+        return overrideResolver;
+    }
+
+    void setOverrideResolver(ScalaOverrideResolver overrideResolver) {
+        this.overrideResolver = overrideResolver;
     }
 
     private ClassLoader createClassLoader(Collection<File> classpath) {

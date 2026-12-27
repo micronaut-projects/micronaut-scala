@@ -55,6 +55,13 @@ final class ScalaHierarchyWalker {
         "scala.Serializable"
     );
 
+    /**
+     * Those of {@link #UNIVERSAL_SUPERTYPES} whose methods are not reported as overridden, as
+     * those of {@code Object} are not for Java. The others declare methods such as
+     * {@code Equals.canEqual} which a class can implement.
+     */
+    private static final Set<String> ROOT_TYPES = Set.of(Object.class.getName(), "scala.Any", "scala.AnyRef");
+
     private ScalaHierarchyWalker() {
     }
 
@@ -236,7 +243,7 @@ final class ScalaHierarchyWalker {
         // return type. Distance alone is not enough either: in `C extends Base with P`, where P
         // extends Base, both are direct parents, so a type also waits for every other type of
         // the hierarchy which extends it.
-        Map<String, InheritedType> types = inheritedTypes(owner, roots, visitorContext);
+        Map<String, InheritedType> types = inheritedTypes(owner, roots, UNIVERSAL_SUPERTYPES, visitorContext);
         ArrayDeque<InheritedType> queue = new ArrayDeque<>();
         release(roots, types, queue);
         while (!queue.isEmpty()) {
@@ -272,7 +279,7 @@ final class ScalaHierarchyWalker {
         }
         roots.addAll(data.interfaces());
         List<ScalaMethodElement> declarations = new ArrayList<>();
-        Map<String, InheritedType> types = inheritedTypes(owner, roots, visitorContext);
+        Map<String, InheritedType> types = inheritedTypes(owner, roots, ROOT_TYPES, visitorContext);
         ArrayDeque<InheritedType> queue = new ArrayDeque<>();
         release(roots, types, queue);
         while (!queue.isEmpty()) {
@@ -308,6 +315,7 @@ final class ScalaHierarchyWalker {
     private static Map<String, InheritedType> inheritedTypes(
         ScalaClassElement owner,
         List<ScalaTypeData> roots,
+        Set<String> excluded,
         ScalaVisitorContext visitorContext) {
         Map<String, InheritedType> types = new HashMap<>();
         ArrayDeque<ScalaTypeData> queue = new ArrayDeque<>(roots);
@@ -315,7 +323,7 @@ final class ScalaHierarchyWalker {
         skipped.add(owner.getName());
         while (!queue.isEmpty()) {
             ScalaTypeData type = queue.poll();
-            if (type == null || universalSupertype(type.name()) || skipped.contains(type.name())) {
+            if (type == null || excluded.contains(type.name()) || skipped.contains(type.name())) {
                 continue;
             }
             InheritedType known = types.get(type.name());

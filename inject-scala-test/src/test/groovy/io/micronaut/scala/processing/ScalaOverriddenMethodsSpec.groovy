@@ -296,6 +296,103 @@ abstract class Child extends Parent with Contract[Number]
         overridden('bound') == ['test.Contract']
     }
 
+    void 'an inherited method implements one whose signature uses the type parameter of the trait'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+trait Contract[T]:
+  def wildcard(input: java.util.List[? <: T]): Unit
+  def nested[B <: T](input: java.util.List[B]): Unit
+  var amount: T
+class Parent:
+  def wildcard(input: java.util.List[? <: Number]): Unit = ()
+  def nested[A <: Number](input: java.util.List[A]): Unit = ()
+  var amount: Number = 1
+abstract class Child extends Parent with Contract[Number]
+''')
+        def ofParent = { String name ->
+            element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named(name))
+                .find { it.declaringType.name == 'test.Parent' }.overriddenMethods*.declaringType*.name
+        }
+        def amount = element.beanProperties.find { it.name == 'amount' }
+
+        expect:
+        ofParent('wildcard') == ['test.Contract']
+        ofParent('nested') == ['test.Contract']
+        amount.readMethod.get().overriddenMethods*.declaringType*.name == ['test.Contract']
+        amount.writeMethod.get().overriddenMethods*.declaringType*.name == ['test.Contract']
+    }
+
+    void 'a class overrides the methods of Equals and Product, and none of Object'() {
+        given:
+        def element = buildClassElement('test.Item', '''
+package test
+
+class Item extends Equals:
+  override def canEqual(other: Any): Boolean = true
+  override def toString: String = "item"
+''')
+        def pair = buildClassElement('test.Pair', '''
+package test
+
+case class Pair(first: String):
+  override def productPrefix: String = "pair"
+''')
+
+        expect:
+        method(element, 'canEqual').overriddenMethods*.declaringType*.name == ['scala.Equals']
+        method(element, 'toString').overriddenMethods.empty
+        method(pair, 'productPrefix').overriddenMethods*.declaringType*.name == ['scala.Product']
+    }
+
+    void 'the methods a Java class inherits override each other by the rules of Java'() {
+        given:
+        def classes = compileJava([
+            'a/Contract.java': '''package a;
+public interface Contract {
+    default void run() { }
+    <T> void accept(T value);
+    void raw(java.util.List<String> values);
+    default void other(String value) { }
+}''',
+            'a/Parent.java': '''package a;
+public class Parent {
+    public void run() { }
+    public void accept(Object value) { }
+    public void raw(java.util.List values) { }
+    public void other(Integer value) { }
+}''',
+            'a/Joined.java': 'package a; public class Joined extends Parent implements Contract { }',
+            'a/Consumer.java': 'package a; public interface Consumer { void accept(Object value); <T> void take(T value); }'
+        ])
+        def element = buildClassElementAgainst([classes], 'test.Child', 'package test\nclass Child extends a.Joined')
+        def overridden = { ClassElement type, String declaring, String name ->
+            type.getEnclosedElements(ElementQuery.ALL_METHODS.named(name)).find { it.declaringType.name == declaring }
+                .overriddenMethods*.declaringType*.name
+        }
+
+        expect:
+        overridden(element, 'a.Parent', 'run') == ['a.Contract']
+        overridden(element, 'a.Parent', 'accept') == ['a.Contract']
+        overridden(element, 'a.Parent', 'raw') == ['a.Contract']
+        overridden(element, 'a.Parent', 'other').empty
+
+        when: 'a Scala class joins the two, one in Scala and one in Java'
+        def joined = buildClassElementAgainst([classes], 'test.Child', '''
+package test
+
+class Parent:
+  def accept(value: AnyRef): Unit = ()
+  def take[T](value: T): Unit = ()
+class Child extends Parent with a.Consumer
+''')
+
+        then:
+        overridden(joined, 'test.Parent', 'accept') == ['a.Consumer']
+        overridden(joined, 'test.Parent', 'take') == ['a.Consumer']
+    }
+
     void 'a package-private method of another package is not overridden'() {
         given:
         def classes = compileJava([
