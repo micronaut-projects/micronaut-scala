@@ -247,6 +247,7 @@ private final class ProcessingState(options: JMap[String, String]):
               .map(ScalaModelExtractor.packageObjectData(name, _)(using cachingContext)).orNull,
           {
             case symbol: Symbol => compiled.documentation(symbol)(using cachingContext).orNull
+            case ClassExtractor.ModuleFactory(module) => compiled.documentation(module)(using cachingContext).orNull
             case _ => null
           }
         )

@@ -15,6 +15,7 @@
  */
 package io.micronaut.scala.processing;
 
+import io.micronaut.context.annotation.Factory;
 import io.micronaut.core.annotation.Introspected;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.Element;
@@ -29,9 +30,9 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Lists the introspected classes of a module with their members.
+ * Lists the introspected classes and the annotated objects of a module with their members.
  */
-public class ModuleListingVisitor implements TypeElementVisitor<Introspected, Object> {
+public class ModuleListingVisitor implements TypeElementVisitor<Object, Object> {
 
     private final Map<String, String> classes = new TreeMap<>();
 
@@ -47,6 +48,9 @@ public class ModuleListingVisitor implements TypeElementVisitor<Introspected, Ob
 
     @Override
     public void visitClass(ClassElement element, VisitorContext context) {
+        if (!isListed(element)) {
+            return;
+        }
         var text = new StringBuilder(describe(element));
         element.getBeanProperties().stream().map(PropertyElement.class::cast)
             .forEach(property -> text.append(" ").append(describe(property)).append(':').append(property.getType().getName()));
@@ -55,6 +59,11 @@ public class ModuleListingVisitor implements TypeElementVisitor<Introspected, Ob
             .forEach(method -> text.append(" ").append(describe(method)).append("()"));
         element.getPackage().getDocumentation(true).ifPresent(comment -> text.append(" in /").append(comment).append('/'));
         classes.put(element.getName(), text.toString());
+    }
+
+    /** An object is the factory of its instance to a visitor. */
+    static boolean isListed(ClassElement element) {
+        return element.hasAnnotation(Introspected.class) || element.hasAnnotation(Factory.class);
     }
 
     private static String describe(Element element) {
@@ -98,6 +107,9 @@ public class ModuleListingVisitor implements TypeElementVisitor<Introspected, Ob
 
         @Override
         public void visitClass(ClassElement element, VisitorContext context) {
+            if (!isListed(element)) {
+                return;
+            }
             names.put(element.getName(), element.getName());
             String name = element.getPackageName() + ".For" + element.getSimpleName().replace('$', '_');
             try (var out = context.visitClass(name, element)) {

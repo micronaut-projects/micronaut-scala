@@ -367,6 +367,10 @@ object Shelf:
   /** On a shelf. */
   @Introspected
   class Item
+
+/** One of all. */
+@Introspected
+object Only
 ''')
         def classes = projectDir.resolve('build/classes/scala/main').toFile()
         def listing = { new File(classes, 'META-INF/listing.txt').readLines() }
@@ -376,12 +380,13 @@ object Shelf:
                 .collect { new File(classes, it).lastModified() }
         }
         String library = '/A library./demo.Library /Its name./name:java.lang.String /Finds one./find()'
+        String only = '/One of all./demo.Only$'
         String item = '/On a shelf./demo.Shelf$Item'
         rerun()
 
         expect:
-        listing() == ['/A book./demo.Book title:java.lang.String pages:int', library, item]
-        names() == ['demo.Book', 'demo.Library', 'demo.Shelf$Item']
+        listing() == ['/A book./demo.Book title:java.lang.String pages:int', library, only, item]
+        names() == ['demo.Book', 'demo.Library', 'demo.Only$', 'demo.Shelf$Item']
 
         when: 'one source changes in a way that no other has to be compiled for'
         def untouched = times()
@@ -389,8 +394,8 @@ object Shelf:
         rerun()
 
         then: 'all are there, as when all are compiled'
-        listing() == ['/A book./demo.Book title:java.lang.String pages:int', library, item, 'demo.Unrelated1']
-        names() == ['demo.Book', 'demo.Library', 'demo.Shelf$Item', 'demo.Unrelated1']
+        listing() == ['/A book./demo.Book title:java.lang.String pages:int', library, only, item, 'demo.Unrelated1']
+        names() == ['demo.Book', 'demo.Library', 'demo.Only$', 'demo.Shelf$Item', 'demo.Unrelated1']
 
         and: 'what there was for the others is not written again'
         times() == untouched
@@ -405,7 +410,7 @@ case class Book(title: String, pages: Long)
         rerun()
 
         then:
-        listing() == ['/A book./demo.Book title:java.lang.String pages:long', library, item, 'demo.Unrelated1']
+        listing() == ['/A book./demo.Book title:java.lang.String pages:long', library, only, item, 'demo.Unrelated1']
 
         when: 'a source is deleted and another one changes'
         sourceDir().resolve('Unrelated1.scala').toFile().delete()
@@ -413,8 +418,8 @@ case class Book(title: String, pages: Long)
         rerun()
 
         then:
-        listing() == ['/A book./demo.Book title:java.lang.String pages:long', library, item]
-        names() == ['demo.Book', 'demo.Library', 'demo.Shelf$Item']
+        listing() == ['/A book./demo.Book title:java.lang.String pages:long', library, only, item]
+        names() == ['demo.Book', 'demo.Library', 'demo.Only$', 'demo.Shelf$Item']
         !new File(classes, 'demo/ForUnrelated1.class').exists()
     }
 
