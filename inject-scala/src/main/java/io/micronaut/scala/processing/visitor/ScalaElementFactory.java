@@ -15,6 +15,10 @@
  */
 package io.micronaut.scala.processing.visitor;
 
+import io.micronaut.core.annotation.AnnotationMetadata;
+import io.micronaut.core.annotation.AnnotationUtil;
+import io.micronaut.core.annotation.AnnotationValue;
+import io.micronaut.inject.annotation.MutableAnnotationMetadata;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.ConstructorElement;
 import io.micronaut.inject.ast.ElementFactory;
@@ -23,8 +27,10 @@ import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.PrimitiveElement;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 import io.micronaut.inject.ast.annotation.ElementAnnotationMetadataFactory;
+import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.Map;
 
 /**
@@ -71,6 +77,9 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
     }
 
     ClassElement newClassElement(ScalaTypeData type) {
+        if (type.componentType() != null && !type.primitive() && newClassElement(type.componentType()) instanceof ScalaClassElement component) {
+            return component.arrayOfThis(type);
+        }
         if (type.wildcard()) {
             return new ScalaWildcardElement(type, visitorContext);
         }
@@ -127,7 +136,33 @@ public final class ScalaElementFactory implements ElementFactory<Object, ScalaCl
             return element;
         }
         PrimitiveElement array = element.withArrayDimensions(arrayDimensions);
-        return type.annotatedTypeUse() ? array.withAnnotationMetadata(visitorContext.annotationMetadata(type)) : array;
+        if (type.annotatedTypeUse()) {
+            array = array.withAnnotationMetadata(visitorContext.annotationMetadata(type));
+        }
+        // From the innermost to the array itself
+        LinkedList<MutableAnnotationMetadataDelegate<AnnotationMetadata>> annotations = new LinkedList<>();
+        ScalaTypeData dimension = type;
+        while (dimension != null && dimension.arrayDimensions() > 0) {
+            annotations.addFirst(typeAnnotations(dimension.annotatedTypeUse()
+                ? MutableAnnotationMetadata.of(visitorContext.annotationMetadata(dimension)) : new MutableAnnotationMetadata()));
+            dimension = dimension.componentType();
+        }
+        if (dimension != null && dimension.annotatedTypeUse()) {
+            // Core has one place for the annotations of the elements and those the array reports
+            // besides its type annotations. It gets those of the elements, as in the Java module,
+            // and whether the array can be null: that says nothing of a primitive, which cannot.
+            AnnotationMetadata elements = visitorContext.withoutNullability(visitorContext.annotationMetadata(dimension));
+            if (type.annotatedTypeUse() && visitorContext.annotationMetadata(type).hasStereotype(AnnotationUtil.NULLABLE)) {
+                elements = visitorContext.getScalaAnnotationMetadataBuilder()
+                    .annotate(elements, AnnotationValue.builder(AnnotationUtil.NULLABLE).build());
+            }
+            array = array.withTypeAnnotationMetadata(typeAnnotations(MutableAnnotationMetadata.of(elements)));
+        }
+        return array.withArrayTypeAnnotations(annotations);
+    }
+
+    private MutableAnnotationMetadataDelegate<AnnotationMetadata> typeAnnotations(MutableAnnotationMetadata annotations) {
+        return new OwnerScopedAnnotationMetadata.Scope(annotations, visitorContext.getScalaAnnotationMetadataBuilder()).sharedView();
     }
 
     Map<String, ClassElement> typeArguments(ScalaTypeData type) {

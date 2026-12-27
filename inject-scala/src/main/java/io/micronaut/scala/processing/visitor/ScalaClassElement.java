@@ -115,6 +115,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private int classAnnotationsVersion = -1;
     // Whether the annotations were given to withAnnotationMetadata, and so are all this has
     private boolean presetAnnotationMetadata;
+    // The type of the elements of an array, one for all who ask, as visitors can annotate it
+    private @Nullable ScalaClassElement arrayComponent;
 
     ScalaClassElement(ScalaClassData classData, ScalaVisitorContext visitorContext) {
         this(classData, visitorContext, visitorContext.annotationMetadata(classData));
@@ -336,6 +338,11 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 () -> visitorContext.withAnnotations(declared.getElementAnnotationMetadata().getAnnotationMetadata(), typeData.boundAnnotations()), builder
             ).ownerView();
         }
+        if (isArray() && getArrayDimensions() == declared.getArrayDimensions()) {
+            // Which has the type arguments
+            arrayComponent().startTypeUsesFrom(declared.arrayComponent());
+            return;
+        }
         Map<String, ClassElement> declaredArguments = declared.getTypeArguments();
         getTypeArguments().forEach((name, argument) -> {
             if (argument instanceof ScalaClassElement scalaArgument
@@ -365,6 +372,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      */
     private AnnotationMetadata annotationsApartFromTypeUse() {
         AnnotationMetadata annotationMetadata = super.getAnnotationMetadata();
+        if (isArray()) {
+            return withoutRemoved(annotationMetadata);
+        }
         // What the model of a type argument has is written on it alone: the `Book @Valid` of a
         // `CrudRepository[Book @Valid, Long]` is as much an entity as a `Book` is
         return typeData.annotatedTypeUse() || annotationMetadata.isEmpty() ? classAnnotations() : withoutRemoved(annotationMetadata);
@@ -376,8 +386,16 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private AnnotationMetadata classAnnotations() {
         int currentVersion = visitorContext.mutationVersion();
         if (classAnnotations == null || classAnnotationsVersion != currentVersion) {
-            ClassElement declaration = declaration();
-            AnnotationMetadata declared = declaration == null ? AnnotationMetadata.EMPTY_METADATA : declaration.getAnnotationMetadata();
+            // Whatever its type arguments are, which would all be resolved for the declaration with them
+            AnnotationMetadata declared = AnnotationMetadata.EMPTY_METADATA;
+            if (classData != null) {
+                declared = super.getAnnotationMetadata();
+            } else {
+                ClassElement declaration = typeDeclaration();
+                if (declaration != null) {
+                    declared = declaration.getAnnotationMetadata();
+                }
+            }
             classAnnotations = withoutRemoved(declared);
             classAnnotationsVersion = currentVersion;
         }
@@ -547,6 +565,10 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
 
     @Override
     public Map<String, ClassElement> getTypeArguments() {
+        if (arrayComponent != null) {
+            // One use of each argument, whichever dimension it is reached through
+            return arrayComponent.getTypeArguments();
+        }
         if (typeArgumentElements != null) {
             return typeArgumentElements;
         }
@@ -902,14 +924,22 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         return declarationElement == this ? null : declarationElement;
     }
 
-    private ClassElement resolveDeclaration() {
+    /**
+     * The class this is a reference to, as it is declared: without the type arguments of the reference.
+     */
+    private @Nullable ClassElement typeDeclaration() {
         if (typeData.primitive() || typeData.arrayDimensions() > 0 || typeData.genericPlaceholder()) {
-            return this;
+            return null;
         }
         ClassElement resolved = visitorContext.sourceClassElement(typeData.name())
             .map(ClassElement.class::cast)
             .orElseGet(() -> visitorContext.getClassElement(typeData.name()).orElse(null));
-        if (resolved == null || resolved == this) {
+        return resolved == this ? null : resolved;
+    }
+
+    private ClassElement resolveDeclaration() {
+        ClassElement resolved = typeDeclaration();
+        if (resolved == null) {
             return this;
         }
         // The reference knows what the type was used at; the declaration only knows how it was
@@ -1445,7 +1475,51 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         if (arrayDimensions == getArrayDimensions()) {
             return this;
         }
-        return copy(typeData.withArrayDimensions(arrayDimensions), copiedAnnotationMetadata());
+        if (arrayDimensions < getArrayDimensions()) {
+            return arrayComponent().withArrayDimensions(arrayDimensions);
+        }
+        return arrayOfThis(ScalaTypeData.arrayOf(typeData, List.of(), false)).withArrayDimensions(arrayDimensions);
+    }
+
+    /**
+     * An array of this type, with the annotations of the array apart from those of this type.
+     *
+     * @param arrayType The type of the array
+     * @return The array
+     */
+    final ScalaClassElement arrayOfThis(ScalaTypeData arrayType) {
+        ScalaClassElement array = newCopy(arrayType, visitorContext.withoutNullability(getAnnotationMetadata()));
+        array.executableMethodsOnly = executableMethodsOnly;
+        array.memberMetadataFactory = memberMetadataFactory;
+        array.typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
+            arrayType.annotatedTypeUse()
+                ? MutableAnnotationMetadata.of(visitorContext.annotationMetadata(arrayType)) : new MutableAnnotationMetadata(),
+            visitorContext.getScalaAnnotationMetadataBuilder()).sharedView();
+        array.arrayComponent = isArray() || typeUseMetadata != null || typeData.annotatedTypeUse() ? this : asTypeUse();
+        if (memberMetadataFactory != null) {
+            array.readThrough(memberMetadataFactory);
+        }
+        return array;
+    }
+
+    /**
+     * A use of this type to annotate: the element of a class is its declaration.
+     */
+    private ScalaClassElement asTypeUse() {
+        ScalaClassElement use = (ScalaClassElement) copy(typeData, copiedAnnotationMetadata());
+        use.typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
+            new MutableAnnotationMetadata(), visitorContext.getScalaAnnotationMetadataBuilder()).sharedView();
+        return use;
+    }
+
+    private ScalaClassElement arrayComponent() {
+        if (arrayComponent == null) {
+            // Known by its dimensions only, as the bound of a type parameter is
+            ScalaClassElement component = (ScalaClassElement) copy(typeData.withArrayDimensions(getArrayDimensions() - 1), copiedAnnotationMetadata());
+            component.typeArgumentElements = typeArgumentElements;
+            arrayComponent = component;
+        }
+        return arrayComponent;
     }
 
     @Override
@@ -1491,6 +1565,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             });
             scalaCopy.typeArgumentElements = arguments;
         }
+        if (arrayComponent != null && copied instanceof ScalaClassElement scalaCopy) {
+            scalaCopy.arrayComponent = (ScalaClassElement) arrayComponent.withTypeArguments(typeArguments);
+        }
         return copied;
     }
 
@@ -1523,6 +1600,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         copied.executableMethodsOnly = executableMethodsOnly;
         // And a read-only type's copies, such as its parameterised views, stay read-only.
         copied.memberMetadataFactory = memberMetadataFactory;
+        if (newTypeData.arrayDimensions() == getArrayDimensions()) {
+            copied.arrayComponent = arrayComponent;
+        }
         if (typeUseMetadata != null) {
             // What visitors have added to this use of the type, and to its arguments
             copied.typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
