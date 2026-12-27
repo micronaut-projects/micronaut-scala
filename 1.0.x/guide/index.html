@@ -151,7 +151,7 @@
         <h1>Micronaut Scala</h1>
         <p></p>
         <p>Micronaut Scala compiler plugin and integration tests</p>
-        <p><strong>Version:</strong> 1.0.0-M5 </p>
+        <p><strong>Version:</strong> 1.0.0-M6 </p>
     </div>
     
 <h1 id="introduction"><a class="anchor" href="#introduction"></a>1 Introduction</h1>
@@ -207,7 +207,7 @@ compiler-version suffix.</p>
 </div>
 <div class="paragraph">
 <p>Micronaut Scala has its own version, independent of Micronaut Core. This guide
-is built for version <code>1.0.0-M5</code>. The build requires JDK 25.</p>
+is built for version <code>1.0.0-M6</code>. The build requires JDK 25.</p>
 </div>
 </div>
 </div>
@@ -255,8 +255,8 @@ and choose a plugin artifact that matches your full Scala compiler version.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M5")
-runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M5")</code></pre>
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M6")
+runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M6")</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -328,7 +328,7 @@ qualifiers and the other framework features.</p>
 <a href="#introduction">Supported versions</a> for the available variants.</p>
 </div>
 <div class="paragraph">
-<p>The examples use the guide version <code>1.0.0-M5</code>. For a different Micronaut Scala
+<p>The examples use the guide version <code>1.0.0-M6</code>. For a different Micronaut Scala
 release, use that release version in both dependencies.</p>
 </div>
 </div>
@@ -1046,8 +1046,8 @@ dependencies {
     implementation("org.scala-lang:scala3-library_3:3.9.0")
     implementation("io.micronaut:micronaut-context:5.3.3")
 
-    scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M5")
-    runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M5")
+    scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M6")
+    runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M6")
 }
 
 tasks.withType&lt;ScalaCompile&gt;().configureEach {
@@ -1079,7 +1079,7 @@ configuration. Add runtime support as an application dependency:</p>
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="xml">&lt;properties&gt;
   &lt;scala.version&gt;3.9.0&lt;/scala.version&gt;
-  &lt;micronaut.scala.version&gt;1.0.0-M5&lt;/micronaut.scala.version&gt;
+  &lt;micronaut.scala.version&gt;1.0.0-M6&lt;/micronaut.scala.version&gt;
 &lt;/properties&gt;
 
 &lt;dependencies&gt;
@@ -1136,11 +1136,11 @@ the Scala Maven plugin version and compile executions are configured.</p>
 
 libraryDependencies ++= Seq(
   "io.micronaut" % "micronaut-context" % "5.3.3",
-  "io.micronaut.scala" % "micronaut-runtime-scala" % "1.0.0-M5" % Runtime
+  "io.micronaut.scala" % "micronaut-runtime-scala" % "1.0.0-M6" % Runtime
 )
 
 addCompilerPlugin(
-  "io.micronaut.scala" % "micronaut-inject-scala_3.9.0" % "1.0.0-M5"
+  "io.micronaut.scala" % "micronaut-inject-scala_3.9.0" % "1.0.0-M6"
 )
 
 javacOptions ++= Seq("--add-modules", "java.compiler")</code></pre>
@@ -1165,11 +1165,11 @@ The default binary-version suffix <code>_3</code> does not identify a published 
 
   def ivyDeps = Agg(
     ivy"io.micronaut:micronaut-context:5.3.3",
-    ivy"io.micronaut.scala:micronaut-runtime-scala:1.0.0-M5"
+    ivy"io.micronaut.scala:micronaut-runtime-scala:1.0.0-M6"
   )
 
   def scalacPluginIvyDeps = Agg(
-    ivy"io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M5"
+    ivy"io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M6"
   )
 
   def scalacOptions = Seq("-J--add-modules=java.compiler")
@@ -2699,6 +2699,28 @@ same applies to a class that a <code>TypeElementVisitor</code> of the kind <code
 generates, if the visitor names the element it is for.</p>
 </div>
 <div class="paragraph">
+<p>A visitor of the kind <code>AGGREGATING</code>, which is the default, or one whose
+<code>aggregatesCompilation()</code> returns <code>true</code>, is given all the Scala classes of the module.
+Those that are not compiled again are read from their class files, with their
+documentation comments and the literals their fields are initialized with. A file which such a visitor writes for the whole module, for
+example an OpenAPI document or a GraphQL schema, is therefore complete after an
+incremental build. A visitor of the kind <code>ISOLATING</code> whose <code>aggregatesCompilation()</code>
+returns <code>false</code>, which is the default, sees only the classes that are compiled. An aggregating visitor should therefore not rely on annotations that a visitor
+of the kind <code>ISOLATING</code> adds or removes: the classes that are not compiled again have the
+annotations of their source.</p>
+</div>
+<div class="paragraph">
+<p>An annotation class written in Scala has the default values of its members only while its own
+source is compiled. An annotation from a library written in Scala never has them, and one of
+the module does not have them in an incremental build that does not compile it. Declare the
+annotation in Java if a visitor needs its defaults.</p>
+</div>
+<div class="paragraph">
+<p>The compiler has to run for this. If you only delete a source, and no other source has to
+be compiled again, no visitor runs, and what was written for the whole module still
+describes the deleted class until the next compilation.</p>
+</div>
+<div class="paragraph">
 <p>Some files can still be left behind by an incremental build:</p>
 </div>
 <div class="ulist">
@@ -2709,17 +2731,18 @@ because they can describe several sources.</p>
 </li>
 <li>
 <p>Beans that a visitor registers for classes in several sources, for example from
-<code>finishCompilation</code>. The bean belongs to the source of the first class. If only
-some of the sources are compiled again, the visitor sees only those.</p>
+<code>finishCompilation</code>. The bean belongs to the source of the first class,
+but only if that source is compiled when the bean is written. If the class that came
+first is deleted, the bean can move to a class that is not compiled then. Deleting
+that one later leaves the bean behind.</p>
 </li>
 <li>
 <p>Classes that a visitor generates without naming an element, or registers in a
 shared file under <code>META-INF/services/</code>.</p>
 </li>
 <li>
-<p>Other files that a visitor writes, such as an OpenAPI document. One such file can
-describe classes from many sources, so it is not tracked. It can also be
-incomplete if only some of those sources were compiled again.</p>
+<p>Other files that a visitor writes and no longer needs. One such file can describe
+classes from many sources, so it is not tracked.</p>
 </li>
 <li>
 <p>Files generated by a compilation that failed.</p>
@@ -2771,6 +2794,13 @@ keeps it in the bytecode for dynamic dispatch, so it stays in the model and can
 carry <code>@Executable</code>.</p>
 </li>
 <li>
+<p>A Scala <code>sealed</code> type returns <code>true</code> from <code>isSealed()</code> and lists its direct
+subtypes in <code>getPermittedSubclasses()</code>, but it can still have an AOP proxy: only
+the Scala compiler enforces <code>sealed</code>, and the bytecode does not record it. A
+sealed Java type cannot be proxied, and only that type returns <code>SEALED</code> from
+<code>getProxyRestriction()</code>.</p>
+</li>
+<li>
 <p><code>export</code> clauses produce forwarder methods on the exporting class, matching the
 methods emitted in bytecode.</p>
 </li>
@@ -2779,6 +2809,17 @@ methods emitted in bytecode.</p>
 a Java <code>package-info.java</code> on the classpath (or joint compilation classpath)
 when package-level annotations such as JSpecify <code>@NullMarked</code> are needed;
 Scaladoc on a <code>package object</code> is still exposed on <code>PackageElement</code>.</p>
+</li>
+<li>
+<p>An annotation interface written in Java is an <code>AnnotationElement</code>. A Scala
+annotation is a class, so it stays a plain class element, and
+<code>@RegisterAnnotations</code> does not accept it.</p>
+</li>
+<li>
+<p>When a Java annotation interface is compiled together with the Scala sources,
+the Scala compiler does not read the default values of its members, so
+<code>getDefaultValue()</code> is empty and a generated annotation builder has no
+defaults. Compile such an annotation first, for example in <code>src/main/java</code>.</p>
 </li>
 </ul>
 </div>
