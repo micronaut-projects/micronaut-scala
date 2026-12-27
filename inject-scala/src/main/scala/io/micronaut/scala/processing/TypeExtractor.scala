@@ -196,10 +196,9 @@ private[processing] object TypeExtractor:
    * An array, from its component. An array component is a nested position: `Array[UserId]`
    * really is `UserId[]`.
    *
-   * What is written on the array itself stays on it: `Array[String] | Null` and
-   * `Array[String] @Nullable` are nullable arrays. The component's model was returned with one
-   * more dimension and nothing else, so both lost their nullability, and a method returning one
-   * did not report `@Nullable`. The component is built with the visited type parameters carried
+   * What is written on the array itself stays on it, and what is written on the component on
+   * that: `Array[String] | Null` and `Array[String] @Nullable` are nullable arrays, while
+   * `Array[String @Nullable]` has nullable elements. The component is built with the visited type parameters carried
    * in, as everywhere else a type is reached from inside another.
    */
   def arrayTypeData(
@@ -252,30 +251,11 @@ private[processing] object TypeExtractor:
           boxed.lowerBounds()
         )
       case None => componentType
-    val array = elementType.withArrayDimensions(elementType.arrayDimensions + 1)
-    if typeAnnotations.isEmpty && !explicitNullable then
-      array
-    else
-      val written = typeAnnotationsFor(Symbols.NoSymbol, typeAnnotations, explicitNullable)
-      val writtenNames = written.map(_.name()).toSet
-      ScalaTypeData(
-        array.name(),
-        array.primitive(),
-        array.arrayDimensions(),
-        array.interfaceType(),
-        array.typeArguments(),
-        array.superType(),
-        array.interfaces(),
-        (written ++ array.annotations().asScala.filterNot(annotation => writtenNames.contains(annotation.name()))).asJava,
-        true,
-        array.nativeType(),
-        array.genericPlaceholder(),
-        array.variableName(),
-        array.bounds(),
-        array.wildcard(),
-        array.upperBounds(),
-        array.lowerBounds()
-      )
+    ScalaTypeData.arrayOf(
+      elementType,
+      typeAnnotationsFor(Symbols.NoSymbol, typeAnnotations, explicitNullable).asJava,
+      typeAnnotations.nonEmpty || explicitNullable
+    )
 
   /**
    * What a type compiles to, when that is not the type it is modelled as.

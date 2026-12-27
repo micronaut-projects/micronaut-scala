@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Builds Micronaut annotation metadata from the reduced Scala compiler model.
@@ -475,6 +476,51 @@ public final class ScalaAnnotationMetadataBuilder extends AbstractAnnotationMeta
             return scalaVisitorContext.originatingClassName(annotatedElementData).orElse(null);
         }
         return null;
+    }
+
+    @Override
+    protected @Nullable String getExpressionElementName(Object originatingElement) {
+        if (originatingElement instanceof ScalaClassData) {
+            return "type";
+        }
+        if (originatingElement instanceof ScalaFieldData field) {
+            return "field$" + field.name();
+        }
+        if (originatingElement instanceof ScalaPropertyData property) {
+            return "property$" + property.name();
+        }
+        if (originatingElement instanceof ScalaMethodData method) {
+            return expressionMethodName(method);
+        }
+        if (originatingElement instanceof ScalaParameterData parameter && visitorContext instanceof ScalaVisitorContext scalaVisitorContext) {
+            return scalaVisitorContext.parameterPosition(parameter)
+                .map(position -> expressionMethodName(position.method()) + "$param" + position.index())
+                .orElse(null);
+        }
+        return null;
+    }
+
+    /**
+     * The name of a method as {@code JavaAnnotationMetadataBuilder} gives it, with that of a
+     * nested type as {@code Outer.Inner}: the names of the expression classes of a Java library,
+     * which are found by it, come from there.
+     */
+    private String expressionMethodName(ScalaMethodData method) {
+        return method.parameters().stream()
+            .map(parameter -> expressionTypeName(parameter.type()) + "[]".repeat(parameter.type().arrayDimensions()))
+            .collect(Collectors.joining(",", method.constructor() ? "constructor(" : "method$" + method.name() + "(", ")"));
+    }
+
+    private String expressionTypeName(ScalaTypeData type) {
+        return visitorContext instanceof ScalaVisitorContext scalaVisitorContext && !type.primitive()
+            ? scalaVisitorContext.qualifiedName(type.name()) : type.name();
+    }
+
+    @Override
+    protected boolean isReadFromClassFile(Object originatingElement) {
+        return originatingElement instanceof ScalaAnnotatedElementData data
+            && visitorContext instanceof ScalaVisitorContext scalaVisitorContext
+            && scalaVisitorContext.isReadFromClassFile(data);
     }
 
     @Override

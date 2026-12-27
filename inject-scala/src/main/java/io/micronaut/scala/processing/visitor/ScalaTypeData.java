@@ -44,6 +44,8 @@ import java.util.stream.IntStream;
  * @param lowerBounds The wildcard lower bounds
  * @param boundAnnotations For the type a variable with annotations of its own is bound to, the
  *     annotations of that type alone, which {@code annotations} has together with the variable's
+ * @param componentType For an array, the type of its elements, whose annotations are its own:
+ *     {@code annotations} are those of the array alone
  */
 @SuppressWarnings("ParameterNumber")
 public record ScalaTypeData(
@@ -63,7 +65,8 @@ public record ScalaTypeData(
     boolean wildcard,
     List<ScalaTypeData> upperBounds,
     List<ScalaTypeData> lowerBounds,
-    List<ScalaAnnotationData> boundAnnotations
+    List<ScalaAnnotationData> boundAnnotations,
+    @Nullable ScalaTypeData componentType
 ) implements ScalaAnnotatedElementData {
 
     public ScalaTypeData {
@@ -96,7 +99,7 @@ public record ScalaTypeData(
         List<ScalaTypeData> lowerBounds
     ) {
         this(name, primitive, arrayDimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder, variableName, bounds,
-            wildcard, upperBounds, lowerBounds, Collections.emptyList());
+            wildcard, upperBounds, lowerBounds, Collections.emptyList(), null);
     }
 
     public ScalaTypeData(
@@ -188,6 +191,20 @@ public record ScalaTypeData(
     }
 
     /**
+     * An array.
+     *
+     * @param componentType The type of its elements, which can be an array itself
+     * @param annotations The annotations written on the array
+     * @param annotatedTypeUse Whether there are any
+     * @return The array
+     */
+    public static ScalaTypeData arrayOf(ScalaTypeData componentType, List<ScalaAnnotationData> annotations, boolean annotatedTypeUse) {
+        return new ScalaTypeData(componentType.name, componentType.primitive, componentType.arrayDimensions + 1, componentType.interfaceType, componentType.typeArguments,
+            componentType.superType, componentType.interfaces, annotations, annotatedTypeUse, componentType.nativeType, componentType.genericPlaceholder,
+            componentType.variableName, componentType.bounds, componentType.wildcard, componentType.upperBounds, componentType.lowerBounds, Collections.emptyList(), componentType);
+    }
+
+    /**
      * A copy of this type with its type arguments replaced. This is how a generic type is
      * resolved against a concrete parameterisation.
      *
@@ -196,7 +213,8 @@ public record ScalaTypeData(
      */
     public ScalaTypeData withTypeArguments(Map<String, ScalaTypeData> newTypeArguments) {
         return new ScalaTypeData(name, primitive, arrayDimensions, interfaceType, newTypeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType,
-            genericPlaceholder, variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
+            genericPlaceholder, variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations,
+            componentType == null ? null : componentType.withTypeArguments(newTypeArguments));
     }
 
     /**
@@ -222,12 +240,28 @@ public record ScalaTypeData(
             .findFirst()
             .orElse(null);
         return new ScalaTypeData(name, primitive, arrayDimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, resolvedNativeType,
-            false, null, Collections.emptyList(), false, Collections.emptyList(), Collections.emptyList(), boundAnnotations);
+            false, null, Collections.emptyList(), false, Collections.emptyList(), Collections.emptyList(), boundAnnotations, componentType);
     }
 
+    /**
+     * This type with other array dimensions: that of its elements for fewer, and an array of
+     * this for more.
+     *
+     * @param dimensions The number of dimensions
+     * @return The type
+     */
     public ScalaTypeData withArrayDimensions(int dimensions) {
+        if (dimensions == arrayDimensions) {
+            return this;
+        }
+        if (dimensions > arrayDimensions) {
+            return arrayOf(withArrayDimensions(dimensions - 1), Collections.emptyList(), false);
+        }
+        if (componentType != null) {
+            return componentType.withArrayDimensions(dimensions);
+        }
         return new ScalaTypeData(name, primitive, dimensions, interfaceType, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder,
-            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
+            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations, null);
     }
 
     /**
@@ -241,6 +275,6 @@ public record ScalaTypeData(
             return this;
         }
         return new ScalaTypeData(name, primitive, arrayDimensions, true, typeArguments, superType, interfaces, annotations, annotatedTypeUse, nativeType, genericPlaceholder,
-            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations);
+            variableName, bounds, wildcard, upperBounds, lowerBounds, boundAnnotations, componentType);
     }
 }

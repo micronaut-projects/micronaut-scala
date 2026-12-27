@@ -171,7 +171,8 @@ final class ScalaTypeSubstitutor {
             typeParameter.wildcard(),
             typeParameter.upperBounds(),
             typeParameter.lowerBounds(),
-            typeParameter.boundAnnotations()
+            typeParameter.boundAnnotations(),
+            typeParameter.componentType()
         );
     }
 
@@ -265,6 +266,12 @@ final class ScalaTypeSubstitutor {
     }
 
     private static ScalaTypeData substituteUncached(ScalaTypeData type, Map<String, ScalaTypeData> substitutions, Memo memo) {
+        if (type.componentType() != null) {
+            // An array is what its elements are, and has annotations of its own
+            ScalaTypeData component = substitute(type.componentType(), substitutions, memo);
+            return component == null || component.equals(type.componentType()) ? type
+                : ScalaTypeData.arrayOf(component, type.annotations(), type.annotatedTypeUse());
+        }
         if (type.genericPlaceholder() && type.variableName() != null) {
             ScalaTypeData replacement = substitutions.get(type.variableName());
             if (replacement != null) {
@@ -323,7 +330,8 @@ final class ScalaTypeSubstitutor {
             type.wildcard(),
             upperBounds,
             lowerBounds,
-            type.boundAnnotations()
+            type.boundAnnotations(),
+            type.componentType()
         );
     }
 
@@ -407,7 +415,8 @@ final class ScalaTypeSubstitutor {
             type.wildcard(),
             type.upperBounds(),
             type.lowerBounds(),
-            type.annotations()
+            type.annotations(),
+            type.componentType()
         );
     }
 

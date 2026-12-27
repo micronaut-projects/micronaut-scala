@@ -20,7 +20,7 @@ import dotty.tools.dotc.core.Flags
 import dotty.tools.dotc.core.Symbols.{Symbol, defn}
 import dotty.tools.dotc.core.{SourceLanguage, TypeErasure}
 import dotty.tools.dotc.core.Types.{AppliedType, JavaArrayType, MethodType, PolyType, Type, TypeBounds, TypeRef}
-import io.micronaut.scala.processing.SymbolUtils.{hasFlag, symbolOf}
+import io.micronaut.scala.processing.SymbolUtils.{className, hasFlag, symbolOf}
 import io.micronaut.scala.processing.visitor.ScalaOverrideResolver
 
 import scala.annotation.tailrec
@@ -103,6 +103,27 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
           !hasFlag(base, Flags.JavaDefined) || !base.derivesFrom(method.owner) ||
             base.enclosingPackageClass == method.owner.enclosingPackageClass
         })
+
+  override def qualifiedName(classType: Object): String | Null =
+    given Context = compilerContext()
+    symbolOf(classType).filter(_.isClass).map(declaredName).orNull
+
+  private def declaredName(symbol: Symbol)(using Context): String =
+    val owner = symbol.owner
+    if !owner.isClass || hasFlag(owner, Flags.PackageClass) then className(symbol)
+    else s"${ownerName(owner)}.${symbol.name.mangledString}"
+
+  /** The class of an object is named after the object, as are the static members of a Java class. */
+  private def ownerName(owner: Symbol)(using Context): String =
+    if hasFlag(owner, Flags.ModuleClass) then
+      val module = owner.sourceModule
+      val name = module.name.mangledString
+      if hasFlag(owner.owner, Flags.PackageClass) then
+        val packageName = className(owner).stripSuffix("$").stripSuffix(name)
+        s"$packageName$name"
+      else if owner.owner.isClass then s"${ownerName(owner.owner)}.$name"
+      else className(owner).stripSuffix("$")
+    else declaredName(owner)
 
   /**
    * In Java a method also overrides one whose erasure is its own signature, for the types the

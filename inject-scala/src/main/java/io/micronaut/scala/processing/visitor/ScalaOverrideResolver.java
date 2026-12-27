@@ -16,6 +16,7 @@
 package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.core.annotation.Internal;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Answers from the compiler's own types how two methods a class inherits relate. The model
@@ -47,6 +48,11 @@ public interface ScalaOverrideResolver {
         @Override
         public boolean isMemberInsteadOf(Object site, String name, Object method, Object other) {
             return false;
+        }
+
+        @Override
+        public @Nullable String qualifiedName(Object type) {
+            return null;
         }
     };
 
@@ -96,4 +102,13 @@ public interface ScalaOverrideResolver {
      * @return Whether the first is the member of the class
      */
     boolean isMemberInsteadOf(Object site, String name, Object method, Object other);
+
+    /**
+     * The name of a class after the declarations it is nested in, as in {@code Outer.Inner}. The
+     * name of its class file does not tell a {@code $} between two names from one in a name.
+     *
+     * @param type The native type of the class
+     * @return The name, or {@code null} if the type is not a class of the compiler
+     */
+    @Nullable String qualifiedName(Object type);
 }
