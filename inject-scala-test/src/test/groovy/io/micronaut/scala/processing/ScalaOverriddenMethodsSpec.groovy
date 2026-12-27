@@ -324,6 +324,26 @@ abstract class Child extends Parent with Contract[Number]
         amount.writeMethod.get().overriddenMethods*.declaringType*.name == ['test.Contract']
     }
 
+    void 'the trait mixed in last overrides the implementations of the others'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+trait Base:
+  def run(): String = "base"
+trait Left extends Base:
+  override def run(): String = "left"
+trait Right extends Base:
+  override def run(): String = "right"
+class Child extends Left with Right
+''')
+        def runs = element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named('run'))
+            .collectEntries { [it.declaringType.name, it.overriddenMethods*.declaringType*.name.toSorted()] }
+
+        expect:
+        runs == ['test.Base': [], 'test.Left': ['test.Base'], 'test.Right': ['test.Base', 'test.Left']]
+    }
+
     void 'a class overrides the methods of Equals and Product, and none of Object'() {
         given:
         def element = buildClassElement('test.Item', '''
