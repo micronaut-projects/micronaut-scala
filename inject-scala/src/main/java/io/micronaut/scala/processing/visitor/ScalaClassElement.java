@@ -346,6 +346,19 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     }
 
     /**
+     * An annotated use of this class.
+     *
+     * @param type The type as it is used
+     * @param typeUse The annotations of the use
+     * @return The element
+     */
+    final ScalaClassElement usedAs(ScalaTypeData type, OwnerScopedAnnotationMetadata.Scope typeUse) {
+        ScalaClassElement use = newCopy(type, getAnnotationMetadata());
+        use.typeUseMetadata = typeUse.sharedView();
+        return use;
+    }
+
+    /**
      * The annotations of the class with those of this use of it.
      */
     @Override
@@ -376,8 +389,15 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private AnnotationMetadata classAnnotations() {
         int currentVersion = visitorContext.mutationVersion();
         if (classAnnotations == null || classAnnotationsVersion != currentVersion) {
-            ClassElement declaration = declaration();
-            AnnotationMetadata declared = declaration == null ? AnnotationMetadata.EMPTY_METADATA : declaration.getAnnotationMetadata();
+            AnnotationMetadata declared = AnnotationMetadata.EMPTY_METADATA;
+            if (classData != null) {
+                declared = super.getAnnotationMetadata();
+            } else {
+                ClassElement declaration = declaration();
+                if (declaration != null) {
+                    declared = declaration.getAnnotationMetadata();
+                }
+            }
             classAnnotations = withoutRemoved(declared);
             classAnnotationsVersion = currentVersion;
         }
