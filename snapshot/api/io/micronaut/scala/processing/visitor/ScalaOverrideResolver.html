@@ -65,6 +65,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#overrides(java.lang.Object,java.lang.String,java.lang.Object,java.lang.Object)" tabindex="0">overrides(Object, String, Object, Object)</a></li>
 <li><a href="#isInheritedByJavaClass(java.lang.Object,java.lang.Object,java.lang.Object)" tabindex="0">isInheritedByJavaClass(Object, Object, Object)</a></li>
 <li><a href="#position(java.lang.Object,java.lang.Object)" tabindex="0">position(Object, Object)</a></li>
+<li><a href="#qualifiedName(java.lang.Object)" tabindex="0">qualifiedName(Object)</a></li>
 </ol>
 </li>
 </ol>
@@ -137,6 +138,11 @@ parameters: by the rules of Java if a Java class inherits both, and of Scala oth
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">The position of the type declaring a method in the linearization of a class, which starts
 with the class itself.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#qualifiedName(java.lang.Object)" class="member-name-link">qualifiedName</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;type)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
+<div class="block">The name of a class after the declarations it is nested in, as in <code>Outer.Inner</code>.</div>
 </div>
 </div>
 </div>
@@ -226,6 +232,22 @@ overrides the other, even if neither of the types knows of the other.</div>
 <dd><code>method</code> - The native type of a method it inherits</dd>
 <dt>Returns:</dt>
 <dd>The position, or -1 if the class does not extend the type</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="qualifiedName(java.lang.Object)">
+<h3>qualifiedName</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">qualifiedName</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;type)</span></div>
+<div class="block">The name of a class after the declarations it is nested in, as in <code>Outer.Inner</code>. The
+name of its class file does not tell a <code>$</code> between two names from one in a name.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>type</code> - The native type of the class</dd>
+<dt>Returns:</dt>
+<dd>The name, or <code>null</code> if the type is not a class of the compiler</dd>
 </dl>
 </div>
 </section>
