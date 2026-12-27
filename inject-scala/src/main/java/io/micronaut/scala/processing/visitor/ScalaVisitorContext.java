@@ -61,6 +61,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -70,6 +71,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Visitor context for Scala compiler plugin processing.
@@ -87,6 +90,9 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private final BeanDefinitionInjectionPointResolver beanDefinitionInjectionPointResolver = new ScalaBeanDefinitionInjectionPointResolver();
     private final ExpressionCompilationContextFactory expressionCompilationContextFactory = new DefaultExpressionCompilationContextFactory(this);
     private final Map<String, ScalaClassData> sourceClasses = new LinkedHashMap<>();
+    /** The classes found to declare a member or parameter, which are looked for more than once. */
+    private final Map<ScalaAnnotatedElementData, ScalaClassData> declaringClasses = new IdentityHashMap<>();
+    private final Map<ScalaParameterData, ParameterPosition> parameterPositions = new IdentityHashMap<>();
     private final Map<String, ScalaPackageData> sourcePackages = new LinkedHashMap<>();
     private final Map<String, List<ScalaClassData>> enclosedSourceClasses = new HashMap<>();
     private final Map<String, ScalaClassElement> sourceElements = new LinkedHashMap<>();
@@ -343,6 +349,17 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         if (element instanceof ScalaClassData classData) {
             return Optional.of(classData);
         }
+        ScalaClassData known = declaringClasses.get(element);
+        if (known != null) {
+            return Optional.of(known);
+        }
+        // One not found yet may be of a classpath class that is read later
+        Optional<ScalaClassData> found = findEnclosingClassData(element);
+        found.ifPresent(classData -> declaringClasses.put(element, classData));
+        return found;
+    }
+
+    private Optional<ScalaClassData> findEnclosingClassData(ScalaAnnotatedElementData element) {
         for (ScalaClassData classData : sourceClasses.values()) {
             if (ownsElement(classData, element)) {
                 return Optional.of(classData);
@@ -357,6 +374,62 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether an element is read from a class file, and not declared by a source of the run.
+     *
+     * @param element The element
+     * @return Whether its class was compiled before
+     */
+    boolean isReadFromClassFile(ScalaAnnotatedElementData element) {
+        return originatingClassName(element).map(name -> !sourceClasses.containsKey(name)).orElse(false);
+    }
+
+    /**
+     * The method or constructor a parameter is of, with its index among the parameters.
+     *
+     * @param parameter The parameter
+     * @return The position, or empty if no class of the run or its classpath declares it
+     */
+    Optional<ParameterPosition> parameterPosition(ScalaParameterData parameter) {
+        ParameterPosition known = parameterPositions.get(parameter);
+        if (known != null) {
+            return Optional.of(known);
+        }
+        Optional<ParameterPosition> found = findParameterPosition(parameter);
+        found.ifPresent(position -> parameterPositions.put(parameter, position));
+        return found;
+    }
+
+    /**
+     * The name of a class as the Java language has it: a nested one is named after the class it
+     * is declared in, as in {@code Outer.Inner}, and any other can have a {@code $} in its name.
+     *
+     * @param binaryName The name of the class file
+     * @return The qualified name
+     */
+    String qualifiedName(String binaryName) {
+        if (binaryName.indexOf('$') < 0) {
+            return binaryName;
+        }
+        return sourceClassData(binaryName)
+            .or(() -> classpathClassElement(binaryName).map(ScalaClassElement::classData))
+            .map(classData -> overrideResolver.qualifiedName(classData.nativeType()))
+            .orElse(binaryName);
+    }
+
+    private Optional<ParameterPosition> findParameterPosition(ScalaParameterData parameter) {
+        return enclosingClassData(parameter).flatMap(classData -> Stream.of(
+                classData.constructors().stream(),
+                classData.methods().stream(),
+                classData.properties().stream().flatMap(property -> Stream.of(property.readMethod(), property.writeMethod())))
+            .flatMap(methods -> methods)
+            .filter(Objects::nonNull)
+            .flatMap(method -> IntStream.range(0, method.parameters().size())
+                .filter(index -> sameDeclaration(method.parameters().get(index), parameter))
+                .mapToObj(index -> new ParameterPosition(method, index)))
+            .findFirst());
     }
 
     private boolean ownsElement(ScalaClassData classData, ScalaAnnotatedElementData element) {
@@ -1349,5 +1422,12 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             dir = dir.getParent();
         }
         return Optional.empty();
+    }
+
+    /**
+     * @param method The method or constructor declaring a parameter
+     * @param index The index of the parameter
+     */
+    record ParameterPosition(ScalaMethodData method, int index) {
     }
 }
