@@ -182,13 +182,16 @@ object Marked:
 
 object Box:
   @Singleton class Item
+  @Singleton class $Item
   object Inner:
     @Singleton class Item
+    @Singleton class $Item
 
 class Both:
   @Singleton class Unused
 object Both:
   @Singleton class Item
+  @Singleton class $Item
 
 @Singleton
 class Holder:
@@ -207,7 +210,7 @@ class Bar extends test.Holder
 ''')).any { it.contains('$Expr') }
 
         where:
-        type << ['Box.Item', 'Box.Inner.Item', 'Marked.Item', 'Both.Item']
+        type << ['Box.Item', 'Box.$Item', 'Box.Inner.Item', 'Box.Inner.$Item', 'Marked.Item', 'Both.Item', 'Both.$Item']
     }
 
     void 'a subclass writes those which the compilation of the superclass did not write as named now'() {

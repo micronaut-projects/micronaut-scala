@@ -366,27 +366,39 @@ private[processing] object SymbolUtils:
       case None => resolveClassSymbolForName(name)
 
   private def resolveClassSymbolForName(name: String)(using Context): Symbol =
+    // A `$` can also be part of a name: `Box$$Item` is the class `$Item` of `Box`, whose class
+    // `Item` would be `Box$Item`. So each split is tried, the last one first, until one gives
+    // the class that has the name.
     val stem = name.stripSuffix("$")
-    val nested =
-      if stem.contains('$') then
-        // A member class of its owner, whatever kind of owner: `Outer$Inner` is found in
-        // `Outer`, `Outer$Companion$Deep` in the module class `Outer$Companion$` found in
-        // `Outer`. A static path lookup reaches only static members, and for an inner class of
-        // a class it produced a symbol with no type at all.
-        val split = stem.lastIndexOf('$')
-        val ownerName = name.substring(0, split)
-        // An `object` with no companion class is no class of that name, only its module class:
-        // `Outer$Group$Inner` for `object Outer { object Group { class Inner } }` is found in
-        // `Outer$Group$`, itself found in `Outer$`.
-        val owner = Some(classSymbolForName(ownerName))
-          .filter(isUsableClass)
-          .getOrElse(if ownerName.endsWith("$") then Symbols.NoSymbol else classSymbolForName(ownerName + "$"))
-        if !isUsableClass(owner) then Symbols.NoSymbol else memberClass(owner, name.substring(split + 1))
-      else Symbols.NoSymbol
+    val candidates = LazyList.iterate(stem.lastIndexOf('$'))(split => stem.lastIndexOf('$', split - 1))
+      .takeWhile(_ > 0)
+      .map(split => nestedClass(name.substring(0, split), name.substring(split + 1)))
+      .filter(isUsableClass)
+    val nested = candidates.find(className(_) == name).orElse(candidates.headOption).getOrElse(Symbols.NoSymbol)
     if isUsableClass(nested) then nested
     else
       val exact = Symbols.getClassIfDefined(name)
       if isUsableClass(exact) then exact else Symbols.NoSymbol
+
+  /**
+   * A member class of its owner, whatever kind of owner: `Outer$Inner` is found in `Outer`,
+   * `Outer$Companion$Deep` in the module class `Outer$Companion$` found in `Outer`. A static
+   * path lookup reaches only static members, and for an inner class of a class it produced a
+   * symbol with no type at all.
+   *
+   * An `object` with no companion class is no class of that name, only its module class:
+   * `Outer$Group$Inner` for `object Outer { object Group { class Inner } }` is found in
+   * `Outer$Group$`, itself found in `Outer$`.
+   */
+  private def nestedClass(ownerName: String, member: String)(using Context): Symbol =
+    if member.isEmpty then Symbols.NoSymbol
+    else
+      List(ownerName, ownerName + "$").iterator
+        .map(classSymbolForName)
+        .filter(isUsableClass)
+        .map(memberClass(_, member))
+        .find(isUsableClass)
+        .getOrElse(Symbols.NoSymbol)
 
   def isUsableClass(symbol: Symbol)(using Context): Boolean =
     symbol != Symbols.NoSymbol && symbol.isClass && symbol.info.exists
