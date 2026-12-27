@@ -386,7 +386,8 @@ private[processing] object ClassExtractor:
    * Only accessor-shaped methods are candidates. Keying every method by its bare name meant an
    * overload displaced the accessor -- for `def value: String` plus `def value(i: Int): String`
    * the last one written won, and the property took its type, modifiers and annotations from
-   * the overload.
+   * the overload. A setter can be overloaded as well: it is the one which takes the type of the
+   * getter, and `def value_=(i: Int)` alone is none for a `String`.
    */
   def accessorCandidates(
       extractedMethods: List[(Symbol, ScalaMethodData)],
@@ -394,19 +395,25 @@ private[processing] object ClassExtractor:
       parameterAnnotations: Map[String, List[ScalaAnnotationData]]
   )(using Context, AnnotationDefaults): LinkedHashMap[String, ScalaMethodData] =
     val methodByName = LinkedHashMap[String, ScalaMethodData]()
+    val setters = ListBuffer.empty[(String, ScalaMethodData)]
     extractedMethods.foreach { (method, data) =>
       if !skipAccessorCandidate(method) then
         val name = method.name.toString
         val isWriteAccessor = name.endsWith("_=")
         val parameterCount = data.parameters().size
-        if (isWriteAccessor && parameterCount == 1) || (!isWriteAccessor && parameterCount == 0) then
-          methodByName.put(name, data)
+        if isWriteAccessor && parameterCount == 1 then setters += name -> data
+        else if !isWriteAccessor && parameterCount == 0 then methodByName.put(name, data)
     }
     declarations.foreach { declaration =>
       val declarationName = declaration.name.toString
       if isPropertyDeclaration(declaration, declarationName) || isPropertySetterDeclaration(declaration, declarationName) then
         methodByName.put(declarationName, withParameterAnnotations(
           methodData(declaration, constructor = false, owner = declaration.owner), parameterAnnotations))
+    }
+    setters.foreach { (name, setter) =>
+      val getter = methodByName.get(name.stripSuffix("_="))
+      if getter != null && setter.parameters().get(0).resolvedType().isSameType(getter.resolvedReturnType()) then
+        methodByName.putIfAbsent(name, setter)
     }
     methodByName
 

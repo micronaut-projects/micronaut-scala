@@ -1180,8 +1180,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         ScalaPropertyElement read = (ScalaPropertyElement) (readsOther ? other : known);
         ScalaPropertyElement overridden = (ScalaPropertyElement) (readsOther ? known : other);
         boolean writesOverridden = overridden.getWriteMethod().filter(method -> !method.isPrivate()).isPresent()
-            // A property is given its setter by name, which can be an overload with another type
-            && (read.getWriteMethod().isEmpty() || !read.isWrittenWithTypeOf(read) || isMemberInsteadOf(overridden.getWriteMethod(), read.getWriteMethod()));
+            && (read.getWriteMethod().isEmpty() || isMemberInsteadOf(overridden.getWriteMethod(), read.getWriteMethod()));
         if (!writesOverridden || !overridden.isWrittenWithTypeOf(read)) {
             return read;
         }
@@ -1228,7 +1227,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private Map<String, List<ScalaMethodElement>> accessorMethods() {
         if (accessorMethods == null) {
             Map<String, List<ScalaMethodElement>> methods = new HashMap<>();
-            for (MethodElement method : getEnclosedElements(ElementQuery.ALL_METHODS)) {
+            // Asked for by name, all are answered, also by the type of an object which has the executable ones only
+            for (MethodElement method : getEnclosedElements(ElementQuery.ALL_METHODS.named(name -> true))) {
                 if (method instanceof ScalaMethodElement scalaMethod
                     && scalaMethod.getDeclaringType() instanceof ScalaClassElement
                     && scalaMethod.methodData.parameters().size() <= 1) {

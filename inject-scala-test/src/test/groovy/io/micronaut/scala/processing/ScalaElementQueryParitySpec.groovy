@@ -201,6 +201,8 @@ trait Named[T]:
   private def hidden_=(value: String): Unit = ()
   def lower: java.util.List[? >: String] = null
   def lower_=(value: java.util.List[? >: String]): Unit = ()
+  def narrowed: CharSequence = ""
+  def narrowed_=(value: CharSequence): Unit = ()
   def overloaded: String = ""
   def overloaded_=(value: String): Unit = ()
   def written: String = ""
@@ -210,6 +212,8 @@ class Child extends Named[String]:
   override val lower: java.util.List[? >: CharSequence] = null
   def written_=(value: Int): Unit = ()
   override val overloaded: String = "own"
+  override val narrowed: String = "own"
+  def narrowed_=(value: Int): Unit = ()
   def overloaded_=(value: Int): Unit = ()
   @Deprecated override def written_=(value: String): Unit = ()
   override val number: String = "child"
@@ -244,6 +248,13 @@ class Child extends Named[String]:
         and: 'an overload of the setter is not taken for it'
         properties.overloaded.readMethod.get().declaringType.simpleName == 'Child'
         properties.overloaded.writeMethod.get().parameters[0].type.name == 'java.lang.String'
+
+        properties.narrowed.readMethod.get().declaringType.simpleName == 'Child'
+        properties.narrowed.writeMethod.empty
+
+        and: 'the view of an object with its executable methods only has the same accessors'
+        element.withExecutableMethodsOnly().getBeanProperties(PropertyElementQuery.of(element))
+            .every { it.readMethod.get().declaringType.name == properties[it.name].readMethod.get().declaringType.name }
 
         and: 'reading them again gives the same elements'
         element.getBeanProperties(PropertyElementQuery.of(element)).every { it.is(properties[it.name]) }
