@@ -412,6 +412,49 @@ class Bean extends test.Child
         element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named('run')).last().declaringType.simpleName == 'Right'
     }
 
+    void 'a property has the accessor a Java class overrides, read through #type'() {
+        given:
+        def scala = precompile(ScalaCompiler.SourceFile.scala('test.Parent', '''
+package test
+
+class Parent:
+  def label: String = "scala"
+  def label_=(value: String): Unit = ()
+  def written: String = "scala"
+  def written_=(value: String): Unit = ()
+'''))
+        def java = compileJava(['test/Child.java': '''
+package test;
+
+public class Child extends Parent {
+    @Deprecated @Override public String label() { return "java"; }
+    @Deprecated @Override public void written_\$eq(String value) { }
+}
+'''], [scala])
+        def element = buildClassElementAgainst([scala, java], 'app.Bean', '''
+package app
+
+class Bean extends test.Child
+''')
+        ClassElement owner = type == 'Bean' ? element : element.superType.get()
+        def properties = owner.beanProperties.collectEntries { [it.name, it] }
+
+        expect:
+        with(properties.label) {
+            readMethod.get().declaringType.simpleName == 'Child'
+            readMethod.get().hasAnnotation(Deprecated)
+            writeMethod.get().declaringType.simpleName == 'Parent'
+        }
+        with(properties.written) {
+            readMethod.get().declaringType.simpleName == 'Parent'
+            writeMethod.get().declaringType.simpleName == 'Child'
+            writeMethod.get().hasAnnotation(Deprecated)
+        }
+
+        where:
+        type << ['Bean', 'Child']
+    }
+
     void 'an overload with another name in the class file overrides nothing'() {
         given:
         def element = buildClassElement('test.Child', '''

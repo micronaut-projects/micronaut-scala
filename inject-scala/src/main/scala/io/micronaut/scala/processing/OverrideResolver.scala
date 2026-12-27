@@ -83,10 +83,13 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       second <- methodSymbol(other, name)
     yield
       if first.maybeOwner.isClass && second.maybeOwner.isClass && isResolvedInJava(siteClass, first, second) then
+        if hasFlag(first.owner, Flags.Trait) == hasFlag(second.owner, Flags.Trait) then
+          // Of two classes, or two interfaces, the one below overrides the method of the other
+          first.owner != second.owner && first.owner.derivesFrom(second.owner) && isInheritedInJava(siteClass, first)
         // In Java the method of any superclass comes before a default method, wherever the
         // interface is, if the class inherits it
-        if hasFlag(first.owner, Flags.Trait) then !hasFlag(second.owner, Flags.Trait) && !isInheritedInJava(siteClass, second)
-        else hasFlag(second.owner, Flags.Trait) && isInheritedInJava(siteClass, first)
+        else if hasFlag(first.owner, Flags.Trait) then !isInheritedInJava(siteClass, second)
+        else isInheritedInJava(siteClass, first)
       else
         val members = siteClass.thisType.member(first.name).alternatives.map(_.symbol)
         members.contains(first) && !members.contains(second)
