@@ -168,7 +168,7 @@ class Uses(val field: lib.Holder.Sample | Null, val plain: lib.Holder.Sample)
 ''')
         def visitorContext = element.visitorContext
         def type = element.getEnclosedElements(ElementQuery.ALL_FIELDS.named('field')).first().type
-        def copy = type.withArrayDimensions(1)
+        def array = type.withArrayDimensions(1)
         def declaration = visitorContext.getClassElement('lib.Holder$Sample').get()
 
         expect:
@@ -180,7 +180,8 @@ class Uses(val field: lib.Holder.Sample | Null, val plain: lib.Holder.Sample)
         then:
         type.hasAnnotation('test.Added')
         type.nullable
-        copy.hasAnnotation('test.Added')
+        array.fromArray().hasAnnotation('test.Added')
+        !array.hasAnnotation('test.Added') // an array has annotations of its own, as that of any class
         !declaration.nullable
 
         when: 'the use is annotated'
