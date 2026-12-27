@@ -423,9 +423,6 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             return List.of();
         }
         boolean inherited = !declaringType.getName().equals(owningType.getName());
-        if (!inherited && methodData.overriddenMethods().isEmpty()) {
-            return List.of();
-        }
         List<MethodElement> overriddenMethods = new ArrayList<>();
         List<ScalaMethodElement> candidates = ScalaHierarchyWalker.inheritedDeclarations(owner, getName(), visitorContext);
         for (ScalaMethodElement candidate : candidates) {
@@ -435,7 +432,7 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             // Unlike overrides(), this includes what a method of a trait overrides with other
             // types: nothing is generated from it
             if (declaringTypeIsBelow(candidate)
-                ? overridesSignatureOf(candidate) || overridesDeclaration(candidate)
+                ? overridesSignatureOf(candidate) || overridesDeclaration(candidate) || isSameSignature(owner, candidate)
                 : inherited && implementsUnrelated(candidate)) {
                 overriddenMethods.add(candidate);
             }
@@ -472,15 +469,20 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         Object site = owner.data().nativeType();
         Object method = methodData.nativeType();
         Object other = candidate.methodData.nativeType();
-        // In Java the method of a superclass also overrides a default method of an interface, and
-        // a method implements a generic one it is only the same as once compiled
+        // In Java the method of a superclass also overrides a default method of an interface
         boolean inheritedByJavaClass = resolver.isInheritedByJavaClass(site, method, other);
         if (!candidate.isAbstract() && !(inheritedByJavaClass
             ? candidate.getDeclaringType().isInterface() && !declaringType.isInterface()
             : resolver.isMixedInAfter(site, method, other))) {
             return false;
         }
-        return inheritedByJavaClass && overridesSignatureOf(candidate) || resolver.isSameSignature(site, getName(), method, other);
+        return isSameSignature(owner, candidate);
+    }
+
+    private boolean isSameSignature(ScalaClassElement owner, ScalaMethodElement candidate) {
+        ScalaClassData site = owner.data();
+        return site != null && visitorContext.overrideResolver()
+            .isSameSignature(site.nativeType(), getName(), methodData.nativeType(), candidate.methodData.nativeType());
     }
 
     /**

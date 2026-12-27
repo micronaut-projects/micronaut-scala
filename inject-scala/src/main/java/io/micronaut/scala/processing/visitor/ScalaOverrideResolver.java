@@ -46,7 +46,8 @@ public interface ScalaOverrideResolver {
     };
 
     /**
-     * Whether two methods have the same type and value parameters as members of a class.
+     * Whether the type and value parameters of a method let it override another as members of a
+     * class: by the rules of Java if a Java class inherits both, and by those of Scala otherwise.
      *
      * @param site The native type of the class inheriting both
      * @param name The name of both methods, which tells a setter from the property it is of

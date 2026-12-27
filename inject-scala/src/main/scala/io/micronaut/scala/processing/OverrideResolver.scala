@@ -17,8 +17,10 @@ package io.micronaut.scala.processing
 
 import dotty.tools.dotc.core.Contexts.Context
 import dotty.tools.dotc.core.Flags
+import dotty.tools.dotc.core.Names.Name
 import dotty.tools.dotc.core.Symbols.Symbol
-import dotty.tools.dotc.core.Types.{PolyType, Type}
+import dotty.tools.dotc.core.{SourceLanguage, TypeErasure}
+import dotty.tools.dotc.core.Types.{MethodType, PolyType, Type}
 import io.micronaut.scala.processing.SymbolUtils.{hasFlag, symbolOf}
 import io.micronaut.scala.processing.visitor.ScalaOverrideResolver
 
@@ -39,7 +41,10 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       val prefix = siteClass.thisType
       val firstInfo = prefix.memberInfo(first)
       val secondInfo = prefix.memberInfo(second)
-      sameBounds(firstInfo, secondInfo) && firstInfo.matches(secondInfo)
+      first.targetName == second.targetName && withinBounds(firstInfo, secondInfo) && firstInfo.matches(secondInfo)
+        // In Java a method also overrides one it is the same as once that is erased, for the
+        // types the class binds: accept(Number) a <T extends P> accept(T) of a Contract<Number>
+        || isInheritedByJavaClass(site, method, other) && erasedParameters(firstInfo) == erasedParameters(secondInfo)
     ).getOrElse(false)
 
   override def isInheritedByJavaClass(site: Object, method: Object, other: Object): Boolean =
@@ -65,13 +70,22 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       firstIndex >= 0 && firstIndex < order.indexOf(second.maybeOwner)
     ).getOrElse(false)
 
-  /** `Type.matches` compares the number of type parameters only. */
-  private def sameBounds(first: Type, second: Type)(using Context): Boolean =
+  private def erasedParameters(info: Type)(using Context): List[Name] =
+    info match
+      case polyType: PolyType => erasedParameters(polyType.resType)
+      case methodType: MethodType => methodType.paramInfos.map(TypeErasure.sigName(_, SourceLanguage.Java))
+      case _ => Nil
+
+  /**
+   * Whether the type parameters of a method accept every type those of the one it overrides do.
+   * `Type.matches` compares their number only.
+   */
+  private def withinBounds(first: Type, second: Type)(using Context): Boolean =
     (first, second) match
       case (first: PolyType, second: PolyType) =>
         first.paramInfos.length == second.paramInfos.length &&
           first.paramInfos.zip(second.paramInfos).forall { (firstBounds, secondBounds) =>
-            firstBounds.lo =:= secondBounds.lo.subst(second, first) && firstBounds.hi =:= secondBounds.hi.subst(second, first)
+            firstBounds.lo <:< secondBounds.lo.subst(second, first) && secondBounds.hi.subst(second, first) <:< firstBounds.hi
           }
       case _ => true
 

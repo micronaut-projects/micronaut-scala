@@ -279,10 +279,12 @@ trait Contract[T]:
   def other[B <: CharSequence](value: B): Unit
   def same[B <: Comparable[B]](value: B): Unit
   def bound[B <: T](value: B): Unit
+  def wider[B <: T](): Unit
 class Parent:
   def other[A <: Number](value: A): Unit = ()
   def same[A <: Comparable[A]](value: A): Unit = ()
   def bound[A <: Number](value: A): Unit = ()
+  def wider[A](): Unit = ()
 abstract class Child extends Parent with Contract[Number]
 ''')
         def overridden = { String name ->
@@ -294,6 +296,9 @@ abstract class Child extends Parent with Contract[Number]
         overridden('other').empty
         overridden('same') == ['test.Contract']
         overridden('bound') == ['test.Contract']
+
+        and: 'or wider ones, which accept every type the others do'
+        overridden('wider') == ['test.Contract']
     }
 
     void 'an inherited method implements one whose signature uses the type parameter of the trait'() {
@@ -384,6 +389,10 @@ public class Parent {
     public void other(Integer value) { }
 }''',
             'a/Joined.java': 'package a; public class Joined extends Parent implements Contract { }',
+            'a/Typed.java': 'package a; public interface Typed<P> { <T extends P> void accept(T value); <T> void take(T value); }',
+            'a/Numbers.java': 'package a; public class Numbers { public void accept(Number value) { } public <T> void take(T value) { } }',
+            'a/JoinedNumbers.java': 'package a; public class JoinedNumbers extends Numbers implements Typed<Number> { }',
+            'a/OwnNumbers.java': 'package a; public class OwnNumbers implements Typed<Number> { public void accept(Number value) { } public <T> void take(T value) { } }',
             'a/Consumer.java': 'package a; public interface Consumer { void accept(Object value); <T> void take(T value); }'
         ])
         def element = buildClassElementAgainst([classes], 'test.Child', 'package test\nclass Child extends a.Joined')
@@ -398,6 +407,16 @@ public class Parent {
         overridden(element, 'a.Parent', 'raw') == ['a.Contract']
         overridden(element, 'a.Parent', 'other').empty
 
+        when: 'the class binds the type a bound refers to, for which Scala wants an abstract subclass'
+        def numbers = buildClassElementAgainst([classes], 'test.Child', 'package test\nabstract class Child extends a.JoinedNumbers')
+        def own = buildClassElementAgainst([classes], 'test.Child', 'package test\nabstract class Child extends a.OwnNumbers')
+
+        then:
+        overridden(numbers, 'a.Numbers', 'accept') == ['a.Typed']
+        overridden(numbers, 'a.Numbers', 'take') == ['a.Typed']
+        overridden(own, 'a.OwnNumbers', 'accept') == ['a.Typed']
+        method(own.superType.get(), 'accept').overriddenMethods*.declaringType*.name == ['a.Typed']
+
         when: 'a Scala class joins the two, one in Scala and one in Java'
         def joined = buildClassElementAgainst([classes], 'test.Child', '''
 package test
@@ -411,6 +430,20 @@ class Child extends Parent with a.Consumer
         then:
         overridden(joined, 'test.Parent', 'accept') == ['a.Consumer']
         overridden(joined, 'test.Parent', 'take') == ['a.Consumer']
+
+        when: 'the class is the one in Java'
+        def reversed = buildClassElementAgainst([classes], 'test.Child', '''
+package test
+
+trait Taking:
+  def take[T](value: T): Unit
+  def accept(value: Number): Unit
+class Child extends a.Numbers with Taking
+''')
+
+        then:
+        overridden(reversed, 'a.Numbers', 'take') == ['test.Taking']
+        overridden(reversed, 'a.Numbers', 'accept') == ['test.Taking']
     }
 
     void 'a package-private method of another package is not overridden'() {
