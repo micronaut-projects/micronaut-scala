@@ -40,8 +40,8 @@ public interface ScalaOverrideResolver {
         }
 
         @Override
-        public boolean isMixedInAfter(Object site, Object method, Object other) {
-            return false;
+        public int position(Object site, Object method) {
+            return -1;
         }
     };
 
@@ -69,13 +69,13 @@ public interface ScalaOverrideResolver {
     boolean isInheritedByJavaClass(Object site, Object method, Object other);
 
     /**
-     * Whether the type declaring a method comes after that of another in the order a class mixes
-     * them in, so that the method overrides the other though both are implemented.
+     * The position of the type declaring a method in the linearization of a class, which starts
+     * with the class itself. Of two implementations, the one of the type that comes first
+     * overrides the other, even if neither of the types knows of the other.
      *
-     * @param site The native type of the class inheriting both
-     * @param method The native type of a method
-     * @param other The native type of the other method
-     * @return Whether the first method is the one the class has
+     * @param site The native type of the class
+     * @param method The native type of a method it inherits
+     * @return The position, or -1 if the class does not extend the type
      */
-    boolean isMixedInAfter(Object site, Object method, Object other);
+    int position(Object site, Object method);
 }

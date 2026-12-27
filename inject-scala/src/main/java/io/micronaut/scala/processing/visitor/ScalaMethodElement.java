@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -423,8 +424,8 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             return List.of();
         }
         boolean inherited = !declaringType.getName().equals(owningType.getName());
-        List<MethodElement> overriddenMethods = new ArrayList<>();
-        List<ScalaMethodElement> candidates = ScalaHierarchyWalker.inheritedDeclarations(owner, getName(), visitorContext);
+        List<ScalaMethodElement> overriddenMethods = new ArrayList<>();
+        List<ScalaMethodElement> candidates = owner.inheritedDeclarations(getName());
         for (ScalaMethodElement candidate : candidates) {
             if (candidate.isPrivate() || candidate.isStatic() || !isVisibleToOverride(candidate, candidates)) {
                 continue;
@@ -437,7 +438,13 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
                 overriddenMethods.add(candidate);
             }
         }
-        return overriddenMethods;
+        ScalaClassData site = owner.data();
+        if (site != null && overriddenMethods.size() > 1) {
+            ScalaOverrideResolver resolver = visitorContext.overrideResolver();
+            overriddenMethods.sort(Comparator.comparingInt(
+                (ScalaMethodElement overridden) -> resolver.position(site.nativeType(), overridden.methodData.nativeType())).reversed());
+        }
+        return List.copyOf(overriddenMethods);
     }
 
     /**
@@ -473,7 +480,7 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         boolean inheritedByJavaClass = resolver.isInheritedByJavaClass(site, method, other);
         if (!candidate.isAbstract() && !(inheritedByJavaClass
             ? candidate.getDeclaringType().isInterface() && !declaringType.isInterface()
-            : resolver.isMixedInAfter(site, method, other))) {
+            : resolver.position(site, method) < resolver.position(site, other))) {
             return false;
         }
         return overridesInClass(owner, candidate);

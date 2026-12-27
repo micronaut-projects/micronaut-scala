@@ -92,9 +92,7 @@ class Bottom extends Middle with Top:
         def overridden = method(element, 'run').overriddenMethods*.declaringType*.name
 
         expect:
-        overridden.first() == 'test.Top'
-        overridden.last() == 'test.Middle'
-        overridden.toSorted() == ['test.Left', 'test.Middle', 'test.Right', 'test.Top']
+        overridden == ['test.Top', 'test.Left', 'test.Right', 'test.Middle']
 
         and: 'an overload and a new method override nothing'
         element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared().named('run')).find { it.parameters.length == 1 }.overriddenMethods.empty
@@ -343,7 +341,7 @@ trait Right extends Base:
 class Child extends Left with Right
 ''')
         def runs = element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named('run'))
-            .collectEntries { [it.declaringType.name, it.overriddenMethods*.declaringType*.name.toSorted()] }
+            .collectEntries { [it.declaringType.name, it.overriddenMethods*.declaringType*.name] }
 
         expect:
         runs == ['test.Base': [], 'test.Left': ['test.Base'], 'test.Right': ['test.Base', 'test.Left']]

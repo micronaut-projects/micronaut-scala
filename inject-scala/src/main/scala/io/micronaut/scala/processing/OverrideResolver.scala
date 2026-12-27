@@ -55,18 +55,12 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       hasFlag(base, Flags.JavaDefined) && base.derivesFrom(first.owner) && base.derivesFrom(second.owner)
     }).getOrElse(false)
 
-  override def isMixedInAfter(site: Object, method: Object, other: Object): Boolean =
+  override def position(site: Object, method: Object): Int =
     given Context = compilerContext()
     (for
       siteClass <- symbolOf(site) if siteClass.isClass
-      first <- symbolOf(method)
-      second <- symbolOf(other)
-    yield
-      // The linearization, which starts with the class itself
-      val order = siteClass.asClass.baseClasses
-      val firstIndex = order.indexOf(first.maybeOwner)
-      firstIndex >= 0 && firstIndex < order.indexOf(second.maybeOwner)
-    ).getOrElse(false)
+      declaration <- symbolOf(method)
+    yield siteClass.asClass.baseClasses.indexOf(declaration.maybeOwner)).getOrElse(-1)
 
   /**
    * In Java a method also overrides one whose erasure is its own signature, for the types the

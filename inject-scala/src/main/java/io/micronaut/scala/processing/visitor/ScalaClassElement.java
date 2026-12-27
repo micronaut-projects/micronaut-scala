@@ -89,6 +89,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private final IdentityHashMap<ScalaFieldData, ScalaFieldElement> fieldElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaFieldData, ScalaEnumConstantElement> enumConstantElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaPropertyData, ScalaPropertyElement> propertyElements = new IdentityHashMap<>();
+    // Read for every method that is asked what it overrides
+    private @Nullable Map<String, List<ScalaHierarchyWalker.InheritedMethod>> inheritedDeclarations;
     private final IdentityHashMap<ElementQuery<?>, List<?>> enclosedElementCache = new IdentityHashMap<>();
     private int enclosedElementCacheVersion = -1;
     private @Nullable Map<String, ClassElement> typeArgumentElements;
@@ -1304,6 +1306,22 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      */
     final ScalaMethodElement inheritedMethodElement(ScalaClassElement declaringElement, ScalaMethodData method) {
         return withIsolatedParameters(new ScalaMethodElement(declaringElement, this, method, visitorContext, isolated(visitorContext.ownerScope(getName(), method).ownerView())));
+    }
+
+    /**
+     * The declarations of the methods with a name in the supertypes of this class.
+     *
+     * @param name The method name
+     * @return The methods as read through this class, whether this class inherits or overrides them
+     */
+    final List<ScalaMethodElement> inheritedDeclarations(String name) {
+        if (inheritedDeclarations == null) {
+            inheritedDeclarations = ScalaHierarchyWalker.inheritedDeclarations(this, visitorContext);
+        }
+        return inheritedDeclarations.getOrDefault(name, List.of()).stream()
+            .map(inherited -> inheritedMethodElement(
+                inherited.declaringElement(), ScalaTypeSubstitutor.substitute(inherited.method(), inherited.typeArguments())))
+            .toList();
     }
 
     /**

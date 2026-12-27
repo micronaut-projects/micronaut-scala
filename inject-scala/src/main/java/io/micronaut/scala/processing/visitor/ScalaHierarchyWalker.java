@@ -24,7 +24,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -259,31 +258,25 @@ final class ScalaHierarchyWalker {
     }
 
     /**
-     * Every declaration of the methods with a name in the supertypes of a class, including the
-     * accessors of a {@code val} or {@code var}, which a class lists as a property only.
+     * The methods the supertypes of a class declare, by name. They include the accessors of a
+     * {@code val} or {@code var}, which a class lists as a property only.
      *
      * @param owner The class the methods are read through, which is not searched itself
-     * @param name The method name
      * @param visitorContext The visitor context
-     * @return The methods with the type arguments of the class applied, those of a type before
-     *     those of the types extending it
+     * @return The declarations as their types have them, without the type arguments of the class
      */
-    static List<ScalaMethodElement> inheritedDeclarations(ScalaClassElement owner, String name, ScalaVisitorContext visitorContext) {
+    static Map<String, List<InheritedMethod>> inheritedDeclarations(ScalaClassElement owner, ScalaVisitorContext visitorContext) {
         ScalaClassData data = owner.data();
         if (data == null) {
-            return List.of();
+            return Map.of();
         }
         List<ScalaTypeData> roots = new ArrayList<>();
         if (data.superType() != null) {
             roots.add(data.superType());
         }
         roots.addAll(data.interfaces());
-        List<ScalaMethodElement> declarations = new ArrayList<>();
-        Map<String, InheritedType> types = inheritedTypes(owner, roots, ROOT_TYPES, visitorContext);
-        ArrayDeque<InheritedType> queue = new ArrayDeque<>();
-        release(roots, types, queue);
-        while (!queue.isEmpty()) {
-            InheritedType inherited = queue.poll();
+        Map<String, List<InheritedMethod>> declarations = new HashMap<>();
+        for (InheritedType inherited : inheritedTypes(owner, roots, ROOT_TYPES, visitorContext).values()) {
             // By declaration: a pair of methods written as an accessor and its setter is among both
             Map<Object, ScalaMethodData> methods = new LinkedHashMap<>();
             inherited.data.methods().forEach(method -> methods.put(method.nativeType(), method));
@@ -297,15 +290,10 @@ final class ScalaHierarchyWalker {
             });
             ScalaClassElement declaringElement = inherited.element.parameterizedAs(inherited.type);
             for (ScalaMethodData method : methods.values()) {
-                if (method.name().equals(name)) {
-                    declarations.add(owner.inheritedMethodElement(
-                        declaringElement, ScalaTypeSubstitutor.substitute(method, inherited.type.typeArguments())));
-                }
+                declarations.computeIfAbsent(method.name(), ignored -> new ArrayList<>())
+                    .add(new InheritedMethod(declaringElement, method, inherited.type.typeArguments()));
             }
-            release(inherited.parents, types, queue);
         }
-        // The walk reads a type after every type which extends it
-        Collections.reverse(declarations);
         return declarations;
     }
 
@@ -416,6 +404,16 @@ final class ScalaHierarchyWalker {
 
     private static boolean universalSupertype(String name) {
         return UNIVERSAL_SUPERTYPES.contains(name);
+    }
+
+    /**
+     * A method a supertype declares.
+     *
+     * @param declaringElement The type declaring it, with its type arguments
+     * @param method The method as declared
+     * @param typeArguments The type arguments the inheriting class binds for the declaring type
+     */
+    record InheritedMethod(ScalaClassElement declaringElement, ScalaMethodData method, Map<String, ScalaTypeData> typeArguments) {
     }
 
     record MethodSignature(String name, List<TypeSignature> parameterTypes) {
