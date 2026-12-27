@@ -2787,6 +2787,17 @@ a Java <code>package-info.java</code> on the classpath (or joint compilation cla
 when package-level annotations such as JSpecify <code>@NullMarked</code> are needed;
 Scaladoc on a <code>package object</code> is still exposed on <code>PackageElement</code>.</p>
 </li>
+<li>
+<p>An annotation interface written in Java is an <code>AnnotationElement</code>. A Scala
+annotation is a class, so it stays a plain class element, and
+<code>@RegisterAnnotations</code> does not accept it.</p>
+</li>
+<li>
+<p>When a Java annotation interface is compiled together with the Scala sources,
+the Scala compiler does not read the default values of its members, so
+<code>getDefaultValue()</code> is empty and a generated annotation builder has no
+defaults. Compile such an annotation first, for example in <code>src/main/java</code>.</p>
+</li>
 </ul>
 </div>
 <div class="paragraph">
