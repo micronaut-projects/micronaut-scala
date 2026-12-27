@@ -13,10 +13,10 @@ generates, if the visitor names the element it is for.
 A visitor of the kind `AGGREGATING`, which is the default, or one whose
 `aggregatesCompilation()` returns `true`, is given all the Scala classes of the module.
 Those that are not compiled again are read from their class files, with their
-documentation comments. A file which such a visitor writes for the whole module, for
+documentation comments and the literals their fields are initialized with. A file which such a visitor writes for the whole module, for
 example an OpenAPI document or a GraphQL schema, is therefore complete after an
-incremental build. A visitor of the kind `ISOLATING` sees only the classes that are
-compiled. An aggregating visitor should therefore not rely on annotations that a visitor
+incremental build. A visitor of the kind `ISOLATING` whose `aggregatesCompilation()`
+returns `false`, which is the default, sees only the classes that are compiled. An aggregating visitor should therefore not rely on annotations that a visitor
 of the kind `ISOLATING` adds or removes: the classes that are not compiled again have the
 annotations of their source.
 

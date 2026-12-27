@@ -19,6 +19,7 @@ import io.micronaut.context.annotation.Factory;
 import io.micronaut.core.annotation.Introspected;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.Element;
+import io.micronaut.inject.ast.FieldElement;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.PropertyElement;
 import io.micronaut.inject.visitor.TypeElementVisitor;
@@ -54,6 +55,8 @@ public class ModuleListingVisitor implements TypeElementVisitor<Object, Object> 
         var text = new StringBuilder(describe(element));
         element.getBeanProperties().stream().map(PropertyElement.class::cast)
             .forEach(property -> text.append(" ").append(describe(property)).append(':').append(property.getType().getName()));
+        element.getFields().stream().map(FieldElement.class::cast).filter(field -> field.getConstantValue() != null)
+            .forEach(field -> text.append(' ').append(field.getName()).append('=').append(field.getConstantValue()));
         element.getMethods().stream().map(MethodElement.class::cast)
             .filter(method -> method.getName().startsWith("find"))
             .forEach(method -> text.append(" ").append(describe(method)).append("()"));

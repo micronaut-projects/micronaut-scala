@@ -217,11 +217,13 @@ private[processing] object AnnotationExtractor:
    * own meta-annotations go through the same filter: reading them unfiltered put dotty's
    * `scala.annotation.internal.SourceFile` among the stereotypes of every element carrying an
    * annotation declared in Scala.
+   *
+   * An annotation of a class file whose own class is gone is left out, as javac leaves it out.
    */
   def modelledAnnotations(symbol: Symbol)(using Context): List[Annotation] =
     declaredAnnotations(symbol).filter { annotation =>
       val annotationSymbol = annotation.symbol
-      if isThrowsAnnotation(annotation) then false
+      if !annotationSymbol.exists || isThrowsAnnotation(annotation) then false
       else
         val name = className(annotationSymbol)
         !name.startsWith(InternalAnnotationPrefix) && name != SpecializedAnnotationName

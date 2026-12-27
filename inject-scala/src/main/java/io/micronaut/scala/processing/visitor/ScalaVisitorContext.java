@@ -126,6 +126,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     // Set once close() has released the processing classloader, which then finds nothing.
     private volatile boolean classLoaderClosed;
     private ScalaOverrideResolver overrideResolver = ScalaOverrideResolver.NONE;
+    private ScalaUnchangedClasses unchangedClasses = ScalaUnchangedClasses.NONE;
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -139,8 +140,6 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     // comments live in the compiler's own side table rather than on the trees, so they
     // cannot ride along inside the extracted data the way annotations do.
     private final Map<Object, String> documentation;
-    private final Function<Object, @Nullable String> unchangedDocumentation;
-    private final Function<String, @Nullable ScalaPackageData> unchangedPackages;
     private TypeElementVisitor.VisitorKind visitorKind = TypeElementVisitor.VisitorKind.ISOLATING;
     private boolean visitingTypes;
 
@@ -165,8 +164,6 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
             classpathClassResolver,
             null,
             documentation,
-            nativeType -> null,
-            name -> null,
             infoReporter,
             warningReporter,
             errorReporter
@@ -185,8 +182,6 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
      * @param classpathClassResolver Classpath class resolver
      * @param packageClassFileResolver Package-info class file resolver
      * @param documentation Extracted Scaladoc comments
-     * @param unchangedDocumentation Finds the comment of a declaration which is not compiled now
-     * @param unchangedPackages Finds the package object of a package, unless it is compiled now
      * @param infoReporter Info diagnostic consumer
      * @param warningReporter Warning diagnostic consumer
      * @param errorReporter Error diagnostic consumer
@@ -202,14 +197,10 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         Function<String, ScalaClassData> classpathClassResolver,
         @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver,
         Map<Object, String> documentation,
-        Function<Object, @Nullable String> unchangedDocumentation,
-        Function<String, @Nullable ScalaPackageData> unchangedPackages,
         BiConsumer<String, Object> infoReporter,
         BiConsumer<String, Object> warningReporter,
         BiConsumer<String, Object> errorReporter) {
         this.documentation = documentation == null ? Map.of() : documentation;
-        this.unchangedDocumentation = unchangedDocumentation;
-        this.unchangedPackages = unchangedPackages;
         this.outputDirectory = outputDirectory;
         this.outputVisitor = new DirectoryClassWriterOutputVisitor(outputDirectory);
         this.options = options == null ? Collections.emptyMap() : Map.copyOf(options);
@@ -244,6 +235,20 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         this.overrideResolver = overrideResolver;
     }
 
+    void setUnchangedClasses(ScalaUnchangedClasses unchangedClasses) {
+        this.unchangedClasses = unchangedClasses;
+    }
+
+    /**
+     * Finds the literal a field is initialized with, if the class of the field is not compiled now.
+     *
+     * @param nativeType The native type of the field
+     * @return The literal, if any
+     */
+    @Nullable Object unchangedConstantValue(Object nativeType) {
+        return unchangedClasses.constantValue(nativeType);
+    }
+
     private ClassLoader createClassLoader(Collection<File> classpath) {
         try {
             List<File> files = new ArrayList<>(classpath.size() + 1);
@@ -275,7 +280,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         if (nativeType == null) {
             return Optional.empty();
         }
-        return Optional.ofNullable(documentation.get(nativeType)).or(() -> Optional.ofNullable(unchangedDocumentation.apply(nativeType)));
+        return Optional.ofNullable(documentation.get(nativeType)).or(() -> Optional.ofNullable(unchangedClasses.documentation(nativeType)));
     }
 
     /**
@@ -492,7 +497,7 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     private @Nullable ScalaPackageData resolvePackageData(String packageName) {
         ScalaPackageData sourcePackage = sourcePackages.get(packageName);
         if (sourcePackage == null) {
-            sourcePackage = unchangedPackages.apply(packageName);
+            sourcePackage = unchangedClasses.packageObject(packageName);
         }
         ScalaPackageData classpathPackage = resolvePackageFromClassFile(packageName);
         if (sourcePackage == null) {

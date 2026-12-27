@@ -18,6 +18,7 @@ package io.micronaut.scala.processing
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import io.micronaut.scala.processing.test.ScalaVisitorOrderRecorder
 import io.micronaut.scala.processing.visitor.ScalaProcessingEngine
+import io.micronaut.scala.processing.visitor.ScalaUnchangedClasses
 
 import java.nio.file.Files
 import java.util.function.BiConsumer
@@ -33,6 +34,45 @@ import java.util.function.Function
  * the fix is that no caller can get the order wrong any more.
  */
 class ScalaPipelineOrderingSpec extends AbstractScalaTypeElementSpec {
+
+    void 'a class which is not compiled again and cannot be read is an error, unless its source is compiled next (#invalidated, #failure)'() {
+        given:
+        def outputDirectory = Files.createTempDirectory('scala-unchanged').toFile()
+        List<String> errors = []
+        def engine = new ScalaProcessingEngine(
+            outputDirectory,
+            System.getProperty('micronaut.scala.test.classpath').split(File.pathSeparator).collect { new File(it) },
+            [:],
+            { null },
+            { name -> if (name == 'demo.Broken') throw failure; null },
+            { message, element -> },
+            { message, element -> },
+            { message, element -> errors << message }
+        )
+        engine.unchangedClasses = [
+            names        : { ['demo.Broken'] },
+            packageObject: { null },
+            documentation: { null },
+            constantValue: { null },
+            isInvalidated: { invalidated }
+        ] as ScalaUnchangedClasses
+
+        when:
+        engine.processTypeVisitors()
+
+        then:
+        errors == expected
+
+        cleanup:
+        engine.close()
+        outputDirectory.deleteDir()
+
+        where:
+        invalidated | failure                            | expected
+        true        | new IllegalStateException('odd')   | []
+        false       | new IllegalStateException('odd')   | ['Error reading [demo.Broken], which is not compiled again: odd']
+        false       | new AssertionError((Object) 'odd') | ['Error reading [demo.Broken], which is not compiled again: odd']
+    }
 
     void 'generating bean definitions runs the type visitors first'() {
         given:

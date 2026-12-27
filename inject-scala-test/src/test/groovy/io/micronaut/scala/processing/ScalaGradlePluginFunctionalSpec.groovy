@@ -18,6 +18,7 @@ package io.micronaut.scala.processing
 import spock.lang.Specification
 import spock.lang.TempDir
 
+import java.nio.file.Files
 import java.nio.file.Path
 
 /**
@@ -377,9 +378,9 @@ object Only
         def names = { new File(classes, 'META-INF/names.txt').readLines() }
         def times = {
             ['demo/Library.class', 'demo/ForLibrary.class', 'META-INF/micronaut/demo.Service/demo.ForLibrary']
-                .collect { new File(classes, it).lastModified() }
+                .collect { Files.getLastModifiedTime(classes.toPath().resolve(it)) }
         }
-        String library = '/A library./demo.Library /Its name./name:java.lang.String /Finds one./find()'
+        String library = '/A library./demo.Library /Its name./name:java.lang.String name=city /Finds one./find()'
         String only = '/One of all./demo.Only$'
         String item = '/On a shelf./demo.Shelf$Item'
         rerun()
@@ -421,6 +422,104 @@ case class Book(title: String, pages: Long)
         listing() == ['/A book./demo.Book title:java.lang.String pages:long', library, only, item]
         names() == ['demo.Book', 'demo.Library', 'demo.Only$', 'demo.Shelf$Item']
         !new File(classes, 'demo/ForUnrelated1.class').exists()
+    }
+
+    void 'an incremental build has the literals of the fields it does not compile'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor)])
+        writeUnrelatedSources()
+        writeSource('Literals', '''
+@Introspected
+class Literals:
+  private val bool: Boolean = true
+  private val byte: Byte = -1
+  private val short: Short = 2
+  private val char: Char = 'c'
+  private val int: Int = -70000
+  private val sum: Int = 1 + 2
+  private val long: Long = 1099511627776L
+  private val float: Float = 1.5f
+  private val double: Double = -2.5
+  private val nested: Map[String, List[Array[Int]]] = Map.empty
+  private val empty: String = ""
+  private val text: String = "a$b, caf\u00e9"
+  private val inferred = "inferred"
+  final val constant = "constant"
+  private var changing: String = "changing"
+  private val computed: String = text.trim
+  @Introspected
+  class Inner:
+    private val inner: Int = 5
+''')
+        def listing = { projectDir.resolve('build/classes/scala/main/META-INF/listing.txt').toFile().readLines() }
+        rerun()
+        def compiled = listing()
+
+        expect:
+        compiled.size() == 2
+        compiled[0].contains(' bool=true byte=-1 short=2 char=c int=-70000 long=1099511627776 float=1.5 double=-2.5 empty= text=a$b, caf\u00e9 inferred=inferred constant=constant')
+        !compiled[0].contains('sum=')
+        !compiled[0].contains('changing=')
+        !compiled[0].contains('computed=')
+        compiled[1].contains(' inner=5')
+
+        when:
+        writeSource('Unrelated1', 'class Unrelated1:\n  def value: Int = 2')
+        rerun()
+
+        then:
+        listing() == compiled
+    }
+
+    void 'a class which refers to what is gone is visited when it is compiled again'() {
+        given:
+        writeProject([pluginJar()], [visitorJar(ModuleListingVisitor)])
+        writeUnrelatedSources()
+        writeSource('Source', '''
+class Old
+trait OldTrait[T]
+class OldMarker(val value: String) extends scala.annotation.StaticAnnotation
+object Source:
+  type Base = Old
+  type Trait = OldTrait[String]
+  type Marker = OldMarker
+  def first = Old()
+''')
+        writeSource('User', '''
+@Introspected
+class User:
+  val first = Source.first
+  def findFirst = Source.first
+
+@Introspected
+class Extending extends Source.Base:
+  val name: String = "extending"
+
+@Introspected
+@Source.Marker("mixing")
+class Mixing extends Source.Trait
+''')
+        def listing = { projectDir.resolve('build/classes/scala/main/META-INF/listing.txt').toFile().readLines() }
+        rerun()
+
+        expect:
+        listing() == ['demo.Extending name:java.lang.String name=extending', 'demo.Mixing', 'demo.User first:demo.Old findFirst()']
+
+        when: 'the build does not know yet that User has to be compiled again'
+        writeSource('Source', '''
+class New
+trait NewTrait[T]
+class NewMarker(val value: String) extends scala.annotation.StaticAnnotation
+object Source:
+  type Base = New
+  type Trait = NewTrait[String]
+  type Marker = NewMarker
+  def first = New()
+''')
+        rerun()
+
+        then:
+        listing() == ['demo.Extending name:java.lang.String name=extending', 'demo.Mixing', 'demo.User first:demo.New findFirst()']
     }
 
     void 'an incremental build has the imports and package objects which it does not compile'() {

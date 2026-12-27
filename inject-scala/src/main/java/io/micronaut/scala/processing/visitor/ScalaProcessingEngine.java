@@ -77,7 +77,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -110,9 +109,7 @@ public final class ScalaProcessingEngine {
     private final Function<String, ScalaClassData> classpathClassResolver;
     private final @Nullable BiFunction<String, byte[], @Nullable ScalaPackageData> packageClassFileResolver;
     private ScalaOverrideResolver overrideResolver = ScalaOverrideResolver.NONE;
-    private Supplier<? extends Collection<String>> unchangedClasses = List::of;
-    private Function<Object, @Nullable String> unchangedDocumentation = nativeType -> null;
-    private Function<String, @Nullable ScalaPackageData> unchangedPackages = name -> null;
+    private ScalaUnchangedClasses unchangedClasses = ScalaUnchangedClasses.NONE;
     private final BiConsumer<String, Object> infoReporter;
     private final BiConsumer<String, Object> warningReporter;
     private final BiConsumer<String, Object> errorReporter;
@@ -213,17 +210,10 @@ public final class ScalaProcessingEngine {
      * Sets the classes of the module which an incremental build does not compile again. Has to be
      * called before anything is processed.
      *
-     * @param names The names of the classes
-     * @param packages Finds the package object of a package, unless it is compiled now
-     * @param documentation Finds the comment of a declaration of these by its native type
+     * @param unchangedClasses The classes
      */
-    public void setUnchangedClasses(
-        Supplier<? extends Collection<String>> names,
-        Function<String, @Nullable ScalaPackageData> packages,
-        Function<Object, @Nullable String> documentation) {
-        this.unchangedPackages = packages;
-        this.unchangedClasses = names;
-        this.unchangedDocumentation = documentation;
+    public void setUnchangedClasses(ScalaUnchangedClasses unchangedClasses) {
+        this.unchangedClasses = unchangedClasses;
     }
 
     /**
@@ -349,15 +339,18 @@ public final class ScalaProcessingEngine {
      */
     private List<ClassElement> unchangedClasses(ScalaVisitorContext context) {
         List<ClassElement> classElements = new ArrayList<>();
-        for (String name : unchangedClasses.get()) {
+        for (String name : unchangedClasses.names()) {
             if (sourceClasses.containsKey(name)) {
                 continue;
             }
             try {
                 context.getClassElement(name).ifPresent(classElements::add);
-            } catch (Exception e) {
-                // It refers to what a source compiled now no longer has. The build compiles its
-                // source again after this one, and the visitors see it then
+            } catch (Exception | AssertionError e) {
+                // If invalidated, the build compiles its source again after this one, and the
+                // visitors see it then. What they write without any other class is incomplete
+                if (!unchangedClasses.isInvalidated(e)) {
+                    context.reportError("Error reading [" + name + "], which is not compiled again: " + exceptionMessage(e), null);
+                }
             }
         }
         return classElements;
@@ -774,13 +767,12 @@ public final class ScalaProcessingEngine {
                 classpathClassResolver,
                 packageClassFileResolver,
                 documentation,
-                unchangedDocumentation,
-                unchangedPackages,
                 infoReporter,
                 warningReporter,
                 errorReporter
             );
             context.setOverrideResolver(overrideResolver);
+            context.setUnchangedClasses(unchangedClasses);
             visitorContext = context;
         }
         return context;

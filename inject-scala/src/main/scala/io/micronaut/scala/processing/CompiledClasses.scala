@@ -16,7 +16,9 @@
 package io.micronaut.scala.processing
 
 import dotty.tools.dotc.core.Contexts.Context
-import dotty.tools.dotc.core.Flags
+import dotty.tools.dotc.report
+import dotty.tools.dotc.core.Denotations.StaleSymbol
+import dotty.tools.dotc.core.{Flags, MissingType}
 import dotty.tools.dotc.core.Symbols.Symbol
 import dotty.tools.dotc.core.tasty.{CommentUnpickler, DottyUnpickler, TastyUnpickler}
 import dotty.tools.tasty.TastyBuffer.Addr
@@ -38,19 +40,17 @@ import scala.util.control.NonFatal
 private[processing] final class CompiledClasses(output: Path):
 
   private val comments = mutable.HashMap.empty[String, Option[CommentUnpickler]]
+  private val literals = mutable.HashMap.empty[String, Option[TastyLiterals]]
 
   /** The names of the classes, nested ones included, in the order of those of their files. */
   def names(using Context): List[String] =
     topLevelNames.flatMap { name =>
-      try
+      reading(name) {
         List(name, name + "$").map(classSymbolForName)
           .filter(symbol => isUsableClass(symbol) && !hasFlag(symbol, Flags.JavaDefined))
           .flatMap(withNestedClasses)
           .map(className)
-      catch
-        // It can refer to what a source compiled now no longer has. Then its own source is
-        // compiled again next, and the visitors see it with that
-        case NonFatal(_) => Nil
+      }
     }.distinct
 
   /** The object of a package, unless it has none or that is compiled now. */
@@ -58,8 +58,9 @@ private[processing] final class CompiledClasses(output: Path):
     val name = if packageName.isEmpty then "package" else packageName + ".package"
     if !Files.exists(classFile(name)) then None
     else
-      try Some(classSymbolForName(name + "$")).filter(symbol => isUsableClass(symbol) && symbol.denot.isPackageObject)
-      catch case NonFatal(_) => None
+      reading(name) {
+        List(classSymbolForName(name + "$")).filter(symbol => isUsableClass(symbol) && symbol.denot.isPackageObject)
+      }.headOption
 
   /**
    * The documentation comment of a declaration of one of the classes. The compiler does not read
@@ -69,7 +70,7 @@ private[processing] final class CompiledClasses(output: Path):
   def documentation(symbol: Symbol)(using Context): Option[String] =
     if !symbol.exists || !symbol.coord.isIndex || hasFlag(symbol, Flags.Synthetic) then None
     else
-      val name = className(symbol.topLevelClass).stripSuffix("$")
+      val name = fileName(symbol)
       // That of an object can be with the value or the class it consists of
       val declarations = if hasFlag(symbol, Flags.ModuleClass) then List(symbol, symbol.sourceModule) else List(symbol)
       for
@@ -77,6 +78,28 @@ private[processing] final class CompiledClasses(output: Path):
         comment <- declarations.filter(_.coord.isIndex)
           .flatMap(declaration => unpickler.commentAt(Addr(declaration.coord.toIndex))).headOption
       yield comment.raw
+
+  /**
+   * The literal a field of one of the classes is initialized with, as the tree of a field that is
+   * compiled now has it.
+   */
+  def literal(field: Symbol)(using Context): Option[Object] =
+    if !field.exists || !field.coord.isIndex || field.isClass || hasFlag(field, Flags.Mutable) then None
+    else
+      val name = fileName(field)
+      literals.getOrElseUpdate(name, tasty(name).map(TastyLiterals(_)))
+        .flatMap(_.at(Addr(field.coord.toIndex)))
+
+  /** Reads a class, or fails the compilation: without it the visitors would write what is incomplete. */
+  private def reading[A](name: String)(read: => List[A])(using Context): List[A] =
+    try read
+    catch
+      case NonFatal(failure) =>
+        if !CompiledClasses.isInvalidated(failure) then
+          report.error(s"Error reading [$name], which is not compiled again: $failure")
+        Nil
+
+  private def fileName(symbol: Symbol)(using Context): String = className(symbol.topLevelClass).stripSuffix("$")
 
   private def classFile(name: String): Path = output.resolve(name.replace('.', File.separatorChar) + ".class")
 
@@ -102,13 +125,20 @@ private[processing] final class CompiledClasses(output: Path):
       .flatMap(withNestedClasses)
 
   private def readComments(name: String): Option[CommentUnpickler] =
+    tasty(name).flatMap(TastyUnpickler(_).unpickle(DottyUnpickler.CommentsSectionUnpickler()))
+
+  private def tasty(name: String): Option[Array[Byte]] =
     val file = output.resolve(name.replace('.', File.separatorChar) + CompiledClasses.TastySuffix)
-    if !Files.isRegularFile(file) then None
-    else
-      try TastyUnpickler(Files.readAllBytes(file)).unpickle(DottyUnpickler.CommentsSectionUnpickler())
-      catch
-        // Written by another version of the compiler, which then does not read the class either
-        case NonFatal(_) => None
+    Option.when(Files.isRegularFile(file))(Files.readAllBytes(file))
 
 private[processing] object CompiledClasses:
   private val TastySuffix = ".tasty"
+
+  /**
+   * Whether a class cannot be read because of what a source compiled now no longer has. Its own
+   * source is compiled again next, and the visitors see it with that.
+   */
+  def isInvalidated(failure: Throwable): Boolean =
+    failure match
+      case _: MissingType | _: StaleSymbol => true
+      case _ => false
