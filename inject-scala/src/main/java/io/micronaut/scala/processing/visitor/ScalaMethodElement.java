@@ -433,10 +433,9 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             return List.of();
         }
         List<MethodElement> overriddenMethods = new ArrayList<>();
-        for (ScalaMethodElement candidate : ScalaHierarchyWalker.inheritedDeclarations(owner, getName(), visitorContext)) {
-            if (candidate.isPrivate() || candidate.isStatic()
-                // Of Java only: a private[pkg] member of Scala is public
-                || candidate.isPackagePrivate() && !candidate.getDeclaringType().getPackageName().equals(declaringType.getPackageName())) {
+        List<ScalaMethodElement> candidates = ScalaHierarchyWalker.inheritedDeclarations(owner, getName(), visitorContext);
+        for (ScalaMethodElement candidate : candidates) {
+            if (candidate.isPrivate() || candidate.isStatic() || !isVisibleToOverride(candidate, candidates)) {
                 continue;
             }
             // Unlike overrides(), this includes what a method of a trait overrides with other
@@ -451,6 +450,21 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
     }
 
     /**
+     * Whether a method can be overridden from the package of this one. A package-private method,
+     * which only Java has since a {@code private[pkg]} member of Scala is public, can only be
+     * overridden from another package through an override of its own package that widens it.
+     */
+    private boolean isVisibleToOverride(ScalaMethodElement candidate, List<ScalaMethodElement> candidates) {
+        String packageName = candidate.getDeclaringType().getPackageName();
+        return !candidate.isPackagePrivate()
+            || packageName.equals(declaringType.getPackageName())
+            || candidates.stream().anyMatch(widened -> !widened.isPackagePrivate()
+                && widened.getDeclaringType().getPackageName().equals(packageName)
+                && widened.overrides(candidate)
+                && overrides(widened));
+    }
+
+    /**
      * Whether this method, as the owning type inherits it, implements a method of a type that is
      * neither above nor below the declaring type: {@code run} of {@code Parent} implements that
      * of {@code Contract} in {@code class Child extends Parent with Contract}.
@@ -461,11 +475,20 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         }
         List<ScalaParameterData> parameterData = methodData.parameters();
         List<ScalaParameterData> otherParameters = candidate.methodData.parameters();
-        if (parameterData.size() != otherParameters.size()) {
+        List<ScalaTypeData> typeParameters = methodData.typeParameters();
+        List<ScalaTypeData> otherTypeParameters = candidate.methodData.typeParameters();
+        if (parameterData.size() != otherParameters.size() || typeParameters.size() != otherTypeParameters.size()) {
             return false;
         }
+        for (int i = 0; i < typeParameters.size(); i++) {
+            if (!areSameTypes(typeParameters.get(i).bounds(), otherTypeParameters.get(i).bounds(), candidate)) {
+                return false;
+            }
+        }
         for (int i = 0; i < parameterData.size(); i++) {
-            if (!isSameType(parameterData.get(i).resolvedType(), otherParameters.get(i).resolvedType(), candidate)) {
+            // As declared first: resolving the B of def bound[B <: T] leaves what the T is bound to
+            if (!isSameTypeParameter(parameterData.get(i).type(), otherParameters.get(i).type(), candidate)
+                && !isSameType(parameterData.get(i).resolvedType(), otherParameters.get(i).resolvedType(), candidate)) {
                 return false;
             }
         }
@@ -513,6 +536,12 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
             }
         }
         return true;
+    }
+
+    private boolean isSameTypeParameter(ScalaTypeData type, ScalaTypeData other, ScalaMethodElement otherMethod) {
+        int index = type.genericPlaceholder() ? typeParameterIndex(type) : -1;
+        return index >= 0 && other.genericPlaceholder() && index == otherMethod.typeParameterIndex(other)
+            && type.arrayDimensions() == other.arrayDimensions();
     }
 
     /**

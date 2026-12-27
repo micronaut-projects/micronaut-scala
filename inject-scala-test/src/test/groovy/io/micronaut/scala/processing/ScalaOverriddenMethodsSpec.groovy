@@ -270,17 +270,48 @@ abstract class Child[C <: Number, D <: Number] extends Parent[C, D] with Operati
         'Number' | []
     }
 
+    void 'a generic method implements one whose type parameters have the same bounds'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+trait Contract[T]:
+  def other[B <: CharSequence](value: B): Unit
+  def same[B <: Comparable[B]](value: B): Unit
+  def bound[B <: T](value: B): Unit
+class Parent:
+  def other[A <: Number](value: A): Unit = ()
+  def same[A <: Comparable[A]](value: A): Unit = ()
+  def bound[A <: Number](value: A): Unit = ()
+abstract class Child extends Parent with Contract[Number]
+''')
+        def overridden = { String name ->
+            element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named(name))
+                .find { it.declaringType.name == 'test.Parent' }.overriddenMethods*.declaringType*.name
+        }
+
+        expect:
+        overridden('other').empty
+        overridden('same') == ['test.Contract']
+        overridden('bound') == ['test.Contract']
+    }
+
     void 'a package-private method of another package is not overridden'() {
         given:
         def classes = compileJava([
             'a/Base.java': 'package a; public class Base { void run() { } void same() { } public void open() { } }',
             'b/Parent.java': 'package b; public class Parent extends a.Base { public void run() { } public void open() { } }',
+            'a/Middle.java': 'package a; public class Middle extends Base { public void run() { } }',
+            'c/Far.java': 'package c; public class Far extends a.Middle { public void run() { } }',
             'a/Near.java': 'package a; public class Near extends Base { public void same() { } }'
         ])
         def element = buildClassElementAgainst([classes], 'test.Child', 'package test\nclass Child extends b.Parent')
         def near = buildClassElementAgainst([classes], 'test.Child', 'package test\nclass Child extends a.Near')
 
-        expect:
+        def far = buildClassElementAgainst([classes], 'test.Child', 'package test\nclass Child extends c.Far:\n  override def run(): Unit = ()')
+
+        expect: 'unless an override of its own package widens it'
+        method(far, 'run').overriddenMethods*.declaringType*.name == ['a.Base', 'a.Middle', 'c.Far']
         inherited(element, 'run').declaringType.name == 'b.Parent'
         inherited(element, 'run').overriddenMethods.empty
         inherited(element, 'open').overriddenMethods*.declaringType*.name == ['a.Base']
