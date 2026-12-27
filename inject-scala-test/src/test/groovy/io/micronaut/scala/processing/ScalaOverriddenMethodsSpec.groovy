@@ -347,11 +347,29 @@ class Child extends Left with Right
         runs == ['test.Base': [], 'test.Left': ['test.Base'], 'test.Right': ['test.Base', 'test.Left']]
     }
 
+    void 'a Java class inherits a default method rather than one its superclass does not inherit'() {
+        given:
+        def element = buildClassElementAgainst([compileJava([
+            'test/Contract.java': 'package test; public interface Contract { default String run() { return "contract"; } }',
+            'other/Grandparent.java': 'package other; public class Grandparent { String run() { return "class"; } }',
+            'test/Parent.java': 'package test; public class Parent extends other.Grandparent { }',
+            'test/Child.java': 'package test; public class Child extends Parent implements Contract { }'
+        ])], 'app.Bean', '''
+package app
+
+class Bean extends test.Child
+''')
+
+        expect:
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('run'))*.declaringType*.simpleName == ['Contract']
+    }
+
     void 'a Java class inherits the method of its superclass rather than a default method'() {
         given:
         def element = buildClassElementAgainst([compileJava([
             'test/Contract.java': 'package test; public interface Contract { default String run() { return "contract"; } }',
-            'test/Parent.java': 'package test; public class Parent { public String run() { return "parent"; } }',
+            'test/Grandparent.java': "package test; public class Grandparent { ${declaring == 'Grandparent' ? method : ''} }",
+            'test/Parent.java': "package test; public class Parent extends Grandparent { ${declaring == 'Parent' ? method : ''} }",
             'test/Child.java': 'package test; public class Child extends Parent implements Contract { }'
         ])], 'app.Bean', """
 package app
@@ -360,7 +378,12 @@ class Bean extends test.Child
 """)
 
         expect:
-        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('run'))*.declaringType*.simpleName == ['Parent']
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('run'))*.declaringType*.simpleName == [declaring]
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named('run')).last().declaringType.simpleName == declaring
+
+        where:
+        declaring << ['Parent', 'Grandparent']
+        method = 'public String run() { return "class"; }'
     }
 
     void 'an overload with another name in the class file overrides nothing'() {

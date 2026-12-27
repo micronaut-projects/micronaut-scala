@@ -19,7 +19,6 @@ import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.ElementQuery;
 import io.micronaut.inject.ast.PropertyElement;
-import io.micronaut.inject.ast.PropertyElementQuery;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
@@ -31,7 +30,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
 
 /**
  * Traverses type hierarchies across source and classpath Scala/Java classes for assignability and
@@ -131,28 +129,12 @@ final class ScalaHierarchyWalker {
         return false;
     }
 
-    static void collectInheritedProperties(
-        ScalaClassElement owner,
-        PropertyElementQuery propertyElementQuery,
-        Map<String, PropertyElement> properties,
-        Set<String> visited,
-        ScalaVisitorContext visitorContext) {
-        collectInheritedProperties(
-            owner,
-            propertyElement -> ScalaElementQueryMatcher.matches(propertyElementQuery, propertyElement),
-            properties,
-            visited,
-            owner,
-            Map.of(),
-            visitorContext);
-    }
-
     /**
      * Collects inherited properties while applying the type arguments bound along the hierarchy.
      *
      * @param owner The queried element that will own the inherited property views
-     * @param filter Which inherited properties to collect
-     * @param properties The properties collected so far, keyed by name
+     * @param properties The properties collected so far, keyed by name, all of them: one that a
+     *     query leaves out still hides those it overrides
      * @param visited Guards against cycles in the type hierarchy
      * @param element The element whose supertypes are walked
      * @param substitutions The type arguments bound so far on the way down to {@code element}, so
@@ -163,7 +145,6 @@ final class ScalaHierarchyWalker {
      */
     static void collectInheritedProperties(
         ScalaClassElement owner,
-        Predicate<PropertyElement> filter,
         Map<String, PropertyElement> properties,
         Set<String> visited,
         ScalaClassElement element,
@@ -199,10 +180,8 @@ final class ScalaHierarchyWalker {
             Map<String, ScalaTypeData> inheritedSubstitutions = supertype.typeArguments();
             inheritedData.properties().stream()
                 .map(property -> owner.inheritedPropertyElement(inherited, ScalaTypeSubstitutor.substitute(property, inheritedSubstitutions)))
-                .filter(filter)
-                .forEach(propertyElement -> properties.merge(propertyElement.getName(), propertyElement,
-                    (known, other) -> owner.isMemberInsteadOf(other, known) ? other : known));
-            collectInheritedProperties(owner, filter, properties, visited, inherited, inheritedSubstitutions, visitorContext);
+                .forEach(propertyElement -> properties.merge(propertyElement.getName(), propertyElement, owner::effectiveProperty));
+            collectInheritedProperties(owner, properties, visited, inherited, inheritedSubstitutions, visitorContext);
         }
     }
 

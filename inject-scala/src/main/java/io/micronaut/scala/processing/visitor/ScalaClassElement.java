@@ -89,6 +89,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private final IdentityHashMap<ScalaFieldData, ScalaFieldElement> fieldElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaFieldData, ScalaEnumConstantElement> enumConstantElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaPropertyData, ScalaPropertyElement> propertyElements = new IdentityHashMap<>();
+    private final IdentityHashMap<ScalaPropertyElement, IdentityHashMap<ScalaPropertyElement, ScalaPropertyElement>> effectiveProperties = new IdentityHashMap<>();
     // Read for every method that is asked what it overrides
     private @Nullable Map<String, List<ScalaHierarchyWalker.InheritedMethod>> inheritedDeclarations;
     private final IdentityHashMap<ElementQuery<?>, List<?>> enclosedElementCache = new IdentityHashMap<>();
@@ -676,9 +677,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         Map<String, PropertyElement> properties = new LinkedHashMap<>();
         requiredData().properties().stream()
             .map(this::propertyElement)
-            .filter(propertyElement -> ScalaElementQueryMatcher.matches(propertyElementQuery, propertyElement))
             .forEach(propertyElement -> properties.put(propertyElement.getName(), propertyElement));
-        ScalaHierarchyWalker.collectInheritedProperties(this, propertyElementQuery, properties, new HashSet<>(), visitorContext);
+        ScalaHierarchyWalker.collectInheritedProperties(this, properties, new HashSet<>(), this, Map.of(), visitorContext);
+        properties.values().removeIf(propertyElement -> !ScalaElementQueryMatcher.matches(propertyElementQuery, propertyElement));
         AstBeanPropertiesUtils.resolveBeanProperties(
             propertyElementQuery,
             this,
@@ -1047,7 +1048,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             // As KotlinClassElement answers the same query: the properties of every supertype
             // too, unless only the declared ones are asked for. The members of a supertype
             // were already listed by a method or field query; its properties were not.
-            ScalaHierarchyWalker.collectInheritedProperties(this, propertyElement -> true, properties, new HashSet<>(), this, Map.of(), visitorContext);
+            ScalaHierarchyWalker.collectInheritedProperties(this, properties, new HashSet<>(), this, Map.of(), visitorContext);
         }
         // And what Java's conventions make of the members, merged rather than used only when
         // there is nothing else: a `getNickname()` beside an inherited `var` is a property too.
@@ -1147,16 +1148,31 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 classData.nativeType(), method.getName(), first.methodData.nativeType(), second.methodData.nativeType());
     }
 
+    private boolean isMemberInsteadOf(Optional<MethodElement> method, Optional<MethodElement> other) {
+        return method.isPresent() && other.isPresent() && isMemberInsteadOf(method.get(), other.get());
+    }
+
     /**
-     * Whether reading a property of this class reads one of two it inherits and not the other.
+     * What two properties of the same name are for this class: the one it reads, with the setter
+     * of the other when that is the one it writes with. An override of the getter alone leaves
+     * the setter of the supertype in place.
      *
-     * @param property A property
-     * @param other Another of the same name
-     * @return Whether the first is the property of this class
+     * @param known A property of this class
+     * @param other Another, of a supertype
+     * @return The property of this class
      */
-    final boolean isMemberInsteadOf(PropertyElement property, PropertyElement other) {
-        return property.getReadMethod().isPresent() && other.getReadMethod().isPresent()
-            && isMemberInsteadOf(property.getReadMethod().get(), other.getReadMethod().get());
+    final PropertyElement effectiveProperty(PropertyElement known, PropertyElement other) {
+        boolean readsOther = isMemberInsteadOf(other.getReadMethod(), known.getReadMethod());
+        ScalaPropertyElement read = (ScalaPropertyElement) (readsOther ? other : known);
+        ScalaPropertyElement overridden = (ScalaPropertyElement) (readsOther ? known : other);
+        boolean writesOverridden = overridden.getWriteMethod().filter(method -> !method.isPrivate()).isPresent()
+            && (read.getWriteMethod().isEmpty() || isMemberInsteadOf(overridden.getWriteMethod(), read.getWriteMethod()));
+        if (!writesOverridden || !overridden.isWrittenWithTypeOf(read)) {
+            return read;
+        }
+        // One element for each pair, as visitors annotate it
+        return effectiveProperties.computeIfAbsent(read, ignored -> new IdentityHashMap<>())
+            .computeIfAbsent(overridden, ignored -> read.withWriteMethodOf(overridden));
     }
 
     final void addMethodElement(

@@ -20,6 +20,8 @@ import io.micronaut.inject.ast.ElementModifier
 import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.MethodElement
 import io.micronaut.inject.ast.PropertyElement
+import io.micronaut.inject.ast.PropertyElementQuery
+import io.micronaut.scala.processing.fixtures.ExternalTagged
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
 import io.micronaut.scala.processing.test.ScalaCompiler
 
@@ -125,6 +127,165 @@ class Child extends Parent {
 
         and: 'with it, both declarations are returned, the overridden one first as in Java'
         all*.declaringType*.simpleName == ['Parent', 'Child']
+    }
+
+    void 'a property whose getter alone is overridden keeps the setter it inherits, precompiled: #precompiled'() {
+        given:
+        def sources = '''
+package test
+
+import io.micronaut.core.annotation.Introspected
+
+trait Named:
+  private var stored: String = "base"
+  def label: String = stored
+  def label_=(value: String): Unit = stored = value
+  def size: CharSequence = "1"
+  def size_=(value: CharSequence): Unit = ()
+
+trait Fixed extends Named:
+  override val label: String = "fixed"
+  override val size: String = "2"
+'''
+        def child = '''
+@Introspected
+class Child extends Fixed
+
+@Introspected
+class Own extends Named:
+  override val label: String = "own"
+'''
+        def element = precompiled
+            ? buildClassElementAgainst([precompile(ScalaCompiler.SourceFile.scala('test.Named', sources))], "app.$name", "package app\n\nimport test.*\nimport io.micronaut.core.annotation.Introspected\n$child")
+            : buildClassElement("test.$name", "$sources\n$child")
+
+        when:
+        def property = element.beanProperties.find { it.name == 'label' }
+        def queried = element.getEnclosedElements(ElementQuery.of(PropertyElement).named('label')).first()
+
+        then:
+        [property, queried]*.readMethod*.get()*.declaringType*.simpleName == [reader] * 2
+        [property, queried]*.writeMethod*.get()*.declaringType*.simpleName == ['Named'] * 2
+        [property, queried]*.writeMember*.present == [true] * 2
+
+        and: 'a setter of another type is not the one of the property'
+        name == 'Own' || element.beanProperties.find { it.name == 'size' }.writeMethod.empty
+
+        when:
+        property.annotate('test.Mark')
+
+        then:
+        element.getBeanProperties(PropertyElementQuery.of(element)).find { it.name == 'label' }.hasAnnotation('test.Mark')
+
+        where:
+        [[name, reader], precompiled] << [[['Child', 'Fixed'], ['Own', 'Own']], [true, false]].combinations()
+    }
+
+    void 'the setter of a generic supertype is that of the overridden property when it takes its type'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+trait Named[T]:
+  def label: T
+  def label_=(value: T): Unit = ()
+  def other: T
+  def other_=(value: T): Unit = ()
+  def items: List[CharSequence] = Nil
+  def items_=(value: List[CharSequence]): Unit = ()
+  def number: String = ""
+  def number_=(value: Int): Unit = ()
+  val counted: String = ""
+  def counted_=(value: Int): Unit = ()
+  val hidden: String = ""
+  private def hidden_=(value: String): Unit = ()
+
+class Child extends Named[String]:
+  override val number: String = "child"
+  override val counted: String = "child"
+  override val hidden: String = "child"
+  override val label: String = "child"
+  override def other: String = "child"
+  override val items: List[String] = Nil
+''')
+        def properties = element.beanProperties.collectEntries { [it.name, it] }
+
+        expect: 'the setter takes the type the class gives the type variable, and is still called as the JVM has it'
+        with(properties.label.writeMethod.get().parameters[0]) {
+            genericType.name == 'java.lang.String'
+            type.name == 'java.lang.Object'
+        }
+        with(properties.other.writeMethod.get().parameters[0]) {
+            genericType.name == 'java.lang.String'
+            type.name == 'java.lang.Object'
+        }
+
+        and: 'one of other type arguments is not the setter of the property'
+        properties.items.writeMethod.empty
+        properties.number.writeMethod.empty
+        properties.counted.writeMethod.empty
+
+        and: 'nor one the class does not inherit'
+        properties.hidden.writeMethod.empty
+    }
+
+    void 'a property that is written with an inherited setter can be introspected'() {
+        given:
+        def introspection = buildBeanIntrospection('test.Child', '''
+package test
+
+import io.micronaut.core.annotation.Introspected
+
+trait Named:
+  var written: String = ""
+  def label: String = "base"
+  def label_=(value: String): Unit = written = value
+
+trait Fixed extends Named:
+  override val label: String = "fixed"
+
+@Introspected
+class Child extends Fixed
+''')
+        def instance = introspection.instantiate()
+
+        when:
+        introspection.getRequiredProperty('label', String).set(instance, 'changed')
+
+        then:
+        introspection.getRequiredProperty('label', String).get(instance) == 'fixed'
+        introspection.getRequiredProperty('written', String).get(instance) == 'changed'
+    }
+
+    void 'a property that a query excludes does not uncover the one it overrides in #type'() {
+        given:
+        def element = buildClassElement("test.$type", '''
+package test
+
+import io.micronaut.scala.processing.fixtures.ExternalTagged
+
+trait Base:
+  def label: String
+
+trait Left extends Base:
+  val label: String = "left"
+
+trait Right extends Base:
+  @ExternalTagged(weight = 1) override val label: String = "right"
+
+class Child extends Left with Right
+
+class Own extends Left:
+  @ExternalTagged(weight = 1) override val label: String = "own"
+''')
+        def query = PropertyElementQuery.of(element).excludedAnnotations([ExternalTagged.name] as Set)
+
+        expect:
+        element.beanProperties*.name == ['label']
+        element.getBeanProperties(query).empty
+
+        where:
+        type << ['Child', 'Own']
     }
 
     void 'of two traits, the method and property Scala uses are reported'() {

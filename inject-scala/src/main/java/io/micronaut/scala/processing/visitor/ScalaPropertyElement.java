@@ -45,6 +45,7 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
     private final ScalaVisitorContext visitorContext;
     @Nullable
     private final ScalaPropertyData propertyData;
+    private final ScalaClassElement writeDeclaringType;
     private final ClassElement type;
     @Nullable
     private final MethodElement readMethod;
@@ -59,7 +60,7 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
     private boolean fieldLeftOut;
 
     ScalaPropertyElement(ScalaClassElement declaringType, ScalaPropertyData propertyData, ScalaVisitorContext visitorContext) {
-        this(declaringType, declaringType, propertyData, visitorContext, null);
+        this(declaringType, declaringType, declaringType, propertyData, visitorContext, null);
     }
 
     /**
@@ -82,12 +83,13 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
         ScalaClassElement owningType,
         ScalaPropertyData propertyData,
         ScalaVisitorContext visitorContext) {
-        this(declaringType, owningType, propertyData, visitorContext, null);
+        this(declaringType, declaringType, owningType, propertyData, visitorContext, null);
     }
 
     @SuppressWarnings("checkstyle:ParameterNumber")
     private ScalaPropertyElement(
         ScalaClassElement declaringType,
+        ScalaClassElement writeDeclaringType,
         ScalaClassElement owningType,
         ScalaPropertyData propertyData,
         ScalaVisitorContext visitorContext,
@@ -95,12 +97,13 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
         AnnotationMetadata annotationMetadata) {
         this(
             declaringType,
+            writeDeclaringType,
             owningType,
             propertyData,
             propertyType(declaringType, owningType, propertyData, visitorContext),
             propertyData.name(),
             propertyData.readMethod() == null ? null : owningType.propertyAccessorElement(declaringType, propertyData.readMethod()),
-            propertyData.writeMethod() == null ? null : owningType.propertyAccessorElement(declaringType, propertyData.writeMethod()),
+            propertyData.writeMethod() == null ? null : owningType.propertyAccessorElement(writeDeclaringType, propertyData.writeMethod()),
             propertyData.field() == null ? null : owningType.propertyFieldElement(declaringType, propertyData.field()),
             AccessKind.METHOD,
             AccessKind.METHOD,
@@ -127,6 +130,7 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
         this(
             declaringType,
             declaringType,
+            declaringType,
             null,
             type,
             name,
@@ -147,6 +151,7 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
     @SuppressWarnings("checkstyle:ParameterNumber")
     private ScalaPropertyElement(
         ScalaClassElement declaringType,
+        ScalaClassElement writeDeclaringType,
         ScalaClassElement owningType,
         @Nullable ScalaPropertyData propertyData,
         ClassElement type,
@@ -171,6 +176,7 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
             visitorContext.getScalaAnnotationMetadataBuilder()
         );
         this.declaringType = declaringType;
+        this.writeDeclaringType = writeDeclaringType;
         this.owningType = owningType;
         this.visitorContext = visitorContext;
         this.propertyData = propertyData;
@@ -243,9 +249,43 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
         if (propertyData == null) {
             throw new IllegalStateException("Only a declared property can leave out its field");
         }
-        ScalaPropertyElement property = new ScalaPropertyElement(declaringType, owningType, propertyData, visitorContext, null);
+        ScalaPropertyElement property = new ScalaPropertyElement(declaringType, writeDeclaringType, owningType, propertyData, visitorContext, null);
         property.fieldLeftOut = true;
         return property;
+    }
+
+    /**
+     * Whether the setter of this property takes the type of another, which one that is only
+     * named for the property does not have to.
+     */
+    boolean isWrittenWithTypeOf(ScalaPropertyElement other) {
+        return propertyData != null && other.propertyData != null
+            && propertyData.writeMethod() != null
+            && propertyData.writeMethod().parameters().size() == 1
+            && propertyData.writeMethod().parameters().get(0).resolvedType().isSameType(other.propertyData.type());
+    }
+
+    /**
+     * This property, written with the setter of one it overrides.
+     *
+     * @param overridden The overridden property, as read through the same type
+     * @return The property
+     */
+    ScalaPropertyElement withWriteMethodOf(ScalaPropertyElement overridden) {
+        if (propertyData == null || overridden.propertyData == null) {
+            throw new IllegalStateException("Only a declared property can be written with another setter");
+        }
+        ScalaPropertyData written = new ScalaPropertyData(
+            propertyData.name(),
+            propertyData.type(),
+            propertyData.readMethod(),
+            overridden.propertyData.writeMethod(),
+            propertyData.field(),
+            propertyData.annotations(),
+            propertyData.modifiers(),
+            propertyData.nativeType()
+        );
+        return new ScalaPropertyElement(declaringType, overridden.writeDeclaringType, owningType, written, visitorContext, null);
     }
 
     @Override
@@ -383,12 +423,13 @@ public final class ScalaPropertyElement extends AbstractScalaMemberElement imple
     @Override
     public PropertyElement withAnnotationMetadata(AnnotationMetadata annotationMetadata) {
         if (propertyData != null) {
-            ScalaPropertyElement property = new ScalaPropertyElement(declaringType, owningType, propertyData, visitorContext, annotationMetadata);
+            ScalaPropertyElement property = new ScalaPropertyElement(declaringType, writeDeclaringType, owningType, propertyData, visitorContext, annotationMetadata);
             property.fieldLeftOut = fieldLeftOut;
             return property;
         }
         return new ScalaPropertyElement(
             declaringType,
+            writeDeclaringType,
             owningType,
             propertyData,
             type,

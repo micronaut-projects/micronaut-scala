@@ -69,9 +69,24 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       first <- methodSymbol(method, name)
       second <- methodSymbol(other, name)
     yield
-      val members = siteClass.thisType.member(first.name).alternatives.map(_.symbol)
-      members.contains(first) && !members.contains(second) && !isInheritedByJavaClass(site, first, second)
+      if isInheritedByJavaClass(site, first, second) then
+        // In Java the method of any superclass comes before a default method, wherever the
+        // interface is, if the class inherits it
+        if hasFlag(first.owner, Flags.Trait) then !hasFlag(second.owner, Flags.Trait) && !isInheritedInJava(siteClass, second)
+        else hasFlag(second.owner, Flags.Trait) && isInheritedInJava(siteClass, first)
+      else
+        val members = siteClass.thisType.member(first.name).alternatives.map(_.symbol)
+        members.contains(first) && !members.contains(second)
     ).getOrElse(false)
+
+  /** A package-private method is not inherited through a class of another package. */
+  private def isInheritedInJava(site: Symbol, method: Symbol)(using Context): Boolean =
+    !hasFlag(method, Flags.Private) &&
+      (hasFlag(method, Flags.Protected) || !method.privateWithin.exists ||
+        site.asClass.baseClasses.forall { base =>
+          !hasFlag(base, Flags.JavaDefined) || !base.derivesFrom(method.owner) ||
+            base.enclosingPackageClass == method.owner.enclosingPackageClass
+        })
 
   /**
    * In Java a method also overrides one whose erasure is its own signature, for the types the
@@ -123,5 +138,5 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
   /** The setter of a `var` has the definition of the `var` as its native type. */
   private def methodSymbol(nativeType: Object, name: String)(using Context): Option[Symbol] =
     symbolOf(nativeType).map { symbol =>
-      if name.endsWith("_=") && !symbol.isSetter && symbol.setter.exists then symbol.setter else symbol
+      if (name.endsWith("_=") || name.endsWith("_$eq")) && !symbol.isSetter && symbol.setter.exists then symbol.setter else symbol
     }.filter(symbol => symbol.exists && symbol.isTerm)

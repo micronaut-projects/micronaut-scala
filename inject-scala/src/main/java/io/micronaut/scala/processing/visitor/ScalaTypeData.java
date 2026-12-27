@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * A reduced Scala type model used by the Element API wrappers.
@@ -153,6 +154,27 @@ public record ScalaTypeData(
         Map<String, ScalaTypeData> typeArguments
     ) {
         this(name, primitive, arrayDimensions, interfaceType, typeArguments, null, Collections.emptyList());
+    }
+
+    /**
+     * Whether this is the same type as another: the same class, the same array dimensions and
+     * the same type arguments. Comparing the name alone paired {@code def xs: Array[Int]} with
+     * {@code def xs_=(v: Int)}, whose types share the component name {@code int} and nothing else.
+     *
+     * @param other The other type
+     * @return Whether they are the same, apart from their annotations
+     */
+    public boolean isSameType(ScalaTypeData other) {
+        return name.equals(other.name)
+            // `A` and `B` both erase to their bound, and are still two types
+            && genericPlaceholder == other.genericPlaceholder
+            && Objects.equals(variableName, other.variableName)
+            && arrayDimensions == other.arrayDimensions
+            && typeArguments.size() == other.typeArguments.size()
+            && typeArguments.entrySet().stream().allMatch(argument -> {
+                ScalaTypeData otherArgument = other.typeArguments.get(argument.getKey());
+                return otherArgument != null && argument.getValue().isSameType(otherArgument);
+            });
     }
 
     /**
