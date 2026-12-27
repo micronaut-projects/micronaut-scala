@@ -1180,7 +1180,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         ScalaPropertyElement read = (ScalaPropertyElement) (readsOther ? other : known);
         ScalaPropertyElement overridden = (ScalaPropertyElement) (readsOther ? known : other);
         boolean writesOverridden = overridden.getWriteMethod().filter(method -> !method.isPrivate()).isPresent()
-            && (read.getWriteMethod().isEmpty() || isMemberInsteadOf(overridden.getWriteMethod(), read.getWriteMethod()));
+            // A property is given its setter by name, which can be an overload with another type
+            && (read.getWriteMethod().isEmpty() || !read.isWrittenWithTypeOf(read) || isMemberInsteadOf(overridden.getWriteMethod(), read.getWriteMethod()));
         if (!writesOverridden || !overridden.isWrittenWithTypeOf(read)) {
             return read;
         }

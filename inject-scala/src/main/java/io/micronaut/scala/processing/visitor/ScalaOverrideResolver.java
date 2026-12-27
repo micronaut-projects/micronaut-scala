@@ -35,7 +35,7 @@ public interface ScalaOverrideResolver {
         }
 
         @Override
-        public boolean isInheritedByJavaClass(Object site, Object method, Object other) {
+        public boolean isResolvedByJava(Object site, Object method, Object other) {
             return false;
         }
 
@@ -63,15 +63,15 @@ public interface ScalaOverrideResolver {
     boolean overrides(Object site, String name, Object method, Object other);
 
     /**
-     * Whether the types declaring two methods first meet in a class written in Java, so that
-     * Java's rules decide whether one overrides the other.
+     * Whether the first class to inherit two methods is written in Java, so that Java's rules
+     * decide which one the class has. Those that extend it inherit that one.
      *
      * @param site The native type of the class inheriting both
      * @param method The native type of a method
      * @param other The native type of the other method
-     * @return Whether the class or one above it is a Java class inheriting both
+     * @return Whether Java's rules decide
      */
-    boolean isInheritedByJavaClass(Object site, Object method, Object other);
+    boolean isResolvedByJava(Object site, Object method, Object other);
 
     /**
      * The position of the type declaring a method in the linearization of a class, which starts

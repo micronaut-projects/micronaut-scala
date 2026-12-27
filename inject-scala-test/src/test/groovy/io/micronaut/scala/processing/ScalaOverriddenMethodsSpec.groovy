@@ -21,6 +21,7 @@ import io.micronaut.inject.ast.ConstructorElement
 import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.MethodElement
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import io.micronaut.scala.processing.test.ScalaCompiler
 import spock.lang.TempDir
 import spock.lang.Unroll
 
@@ -386,6 +387,31 @@ class Bean extends test.Child
         method = 'public String run() { return "class"; }'
     }
 
+    void 'a Java class inherits what its Scala superclass chose'() {
+        given:
+        def scala = precompile(ScalaCompiler.SourceFile.scala('test.Mixed', '''
+package test
+
+trait Contract:
+  def run(): String = "contract"
+class Parent extends Contract:
+  override def run(): String = "class"
+trait Right extends Contract:
+  override def run(): String = "trait"
+class Mixed extends Parent with Right
+'''))
+        def java = compileJava(['test/Child.java': 'package test; public class Child extends Mixed { }'], [scala])
+        def element = buildClassElementAgainst([scala, java], 'app.Bean', '''
+package app
+
+class Bean extends test.Child
+''')
+
+        expect:
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('run'))*.declaringType*.simpleName == ['Right']
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named('run')).last().declaringType.simpleName == 'Right'
+    }
+
     void 'an overload with another name in the class file overrides nothing'() {
         given:
         def element = buildClassElement('test.Child', '''
@@ -659,14 +685,14 @@ class Child(name: String) extends Parent(name):
         element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared().named('hidden')).every { it.overriddenMethods.empty }
     }
 
-    private Path compileJava(Map<String, String> sources) {
+    private Path compileJava(Map<String, String> sources, List<Path> libraries = []) {
         List<String> files = sources.collect { name, source ->
             Path file = temporaryDirectory.resolve('src').resolve(name)
             Files.createDirectories(file.parent)
             Files.writeString(file, source).toString()
         }
         Path classes = Files.createDirectories(temporaryDirectory.resolve('classes'))
-        assert ToolProvider.systemJavaCompiler.run(null, null, null, (['-d', classes.toString()] + files) as String[]) == 0
+        assert ToolProvider.systemJavaCompiler.run(null, null, null, (['-d', classes.toString(), '-cp', (libraries + [System.getProperty('java.class.path')]).join(File.pathSeparator)] + files) as String[]) == 0
         return classes
     }
 

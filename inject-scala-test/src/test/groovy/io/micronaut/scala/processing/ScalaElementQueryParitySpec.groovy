@@ -201,12 +201,16 @@ trait Named[T]:
   private def hidden_=(value: String): Unit = ()
   def lower: java.util.List[? >: String] = null
   def lower_=(value: java.util.List[? >: String]): Unit = ()
+  def overloaded: String = ""
+  def overloaded_=(value: String): Unit = ()
   def written: String = ""
   def written_=(value: String): Unit = ()
 
 class Child extends Named[String]:
   override val lower: java.util.List[? >: CharSequence] = null
   def written_=(value: Int): Unit = ()
+  override val overloaded: String = "own"
+  def overloaded_=(value: Int): Unit = ()
   @Deprecated override def written_=(value: String): Unit = ()
   override val number: String = "child"
   override val counted: String = "child"
@@ -236,6 +240,10 @@ class Child extends Named[String]:
             parameters[0].type.name == 'java.lang.String'
             hasAnnotation(Deprecated)
         }
+
+        and: 'an overload of the setter is not taken for it'
+        properties.overloaded.readMethod.get().declaringType.simpleName == 'Child'
+        properties.overloaded.writeMethod.get().parameters[0].type.name == 'java.lang.String'
 
         and: 'reading them again gives the same elements'
         element.getBeanProperties(PropertyElementQuery.of(element)).every { it.is(properties[it.name]) }
