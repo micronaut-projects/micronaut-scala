@@ -148,6 +148,52 @@ class Uses(val field: lib.Holder.Sample | Null, val array: Array[lib.Holder.Samp
         !annotation('lib.Holder$Sample').nullable
     }
 
+    void 'an annotated use has what is added to its annotation interface later'() {
+        given:
+        def element = buildClassElementAgainst([annotations()], 'app.Uses', '''
+package app
+
+class Uses(val field: lib.Holder.Sample | Null, val plain: lib.Holder.Sample)
+''')
+        def visitorContext = element.visitorContext
+        def type = element.getEnclosedElements(ElementQuery.ALL_FIELDS.named('field')).first().type
+        def copy = type.withArrayDimensions(1)
+        def declaration = visitorContext.getClassElement('lib.Holder$Sample').get()
+
+        expect:
+        !type.hasAnnotation('test.Added')
+
+        when:
+        declaration.annotate('test.Added')
+
+        then:
+        type.hasAnnotation('test.Added')
+        type.nullable
+        copy.hasAnnotation('test.Added')
+        !declaration.nullable
+
+        when: 'the use is annotated'
+        type.annotate('test.Own')
+
+        then:
+        type.hasAnnotation('test.Own')
+        !declaration.hasAnnotation('test.Own')
+    }
+
+    void 'a trait that extends StaticAnnotation is no annotation element'() {
+        given:
+        def element = buildClassElement('test.TagBase', '''
+package test
+
+trait TagBase extends scala.annotation.StaticAnnotation
+class Tag extends TagBase
+''')
+
+        expect:
+        element.interface
+        !(element instanceof AnnotationElement)
+    }
+
     void 'the targets, the container and the retention are those of the declaration'() {
         expect:
         annotation('lib.Holder$Repeat').targets == EnumSet.of(ElementType.METHOD, ElementType.TYPE_USE)

@@ -67,7 +67,8 @@ final class ScalaAnnotationElement extends ScalaClassElement implements Annotati
     }
 
     static boolean isAnnotationInterface(ScalaClassData classData) {
-        return classData.annotationType() && classData.interfaceType();
+        // A Scala trait can extend StaticAnnotation, and is an interface without being an annotation one
+        return classData.javaType() && classData.annotationType() && classData.interfaceType();
     }
 
     @Override

@@ -111,6 +111,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private @Nullable ElementAnnotationMetadataFactory memberMetadataFactory;
     // The annotations of this use of the type, or null for one without an annotated type use
     private @Nullable OwnerScopedAnnotationMetadata typeUseMetadata;
+    // The class this is an annotated use of, if this has its members; see usedAs
+    private @Nullable ScalaClassElement usedDeclaration;
     private @Nullable AnnotationMetadata classAnnotations;
     private int classAnnotationsVersion = -1;
     // Whether the annotations were given to withAnnotationMetadata, and so are all this has
@@ -355,6 +357,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     final ScalaClassElement usedAs(ScalaTypeData type, OwnerScopedAnnotationMetadata.Scope typeUse) {
         ScalaClassElement use = newCopy(type, getAnnotationMetadata());
         use.typeUseMetadata = typeUse.sharedView();
+        use.usedDeclaration = this;
         return use;
     }
 
@@ -390,7 +393,9 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         int currentVersion = visitorContext.mutationVersion();
         if (classAnnotations == null || classAnnotationsVersion != currentVersion) {
             AnnotationMetadata declared = AnnotationMetadata.EMPTY_METADATA;
-            if (classData != null) {
+            if (usedDeclaration != null) {
+                declared = usedDeclaration.getAnnotationMetadata();
+            } else if (classData != null) {
                 declared = super.getAnnotationMetadata();
             } else {
                 ClassElement declaration = declaration();
@@ -1545,6 +1550,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         copied.memberMetadataFactory = memberMetadataFactory;
         if (typeUseMetadata != null) {
             // What visitors have added to this use of the type, and to its arguments
+            copied.usedDeclaration = usedDeclaration;
             copied.typeUseMetadata = new OwnerScopedAnnotationMetadata.Scope(
                 MutableAnnotationMetadata.of(typeUseMetadata.getAnnotationMetadata()),
                 new ArrayList<>(typeUseMetadata.removals()),
