@@ -108,6 +108,8 @@ public class Holder {
     public static class Annotated { }
 
     @interface Hidden { }
+
+    public @interface Dollar { String foo$bar() default "x"; }
 }
 '''
 
@@ -146,6 +148,15 @@ class Uses(val field: lib.Holder.Sample | Null, val array: Array[lib.Holder.Samp
         fields.array.array
         fields.array.fromArray() instanceof AnnotationElement
         !annotation('lib.Holder$Sample').nullable
+    }
+
+    void 'a member of a Java annotation can have a dollar sign in its name'() {
+        given:
+        def members = annotation('lib.Holder$Dollar').members
+
+        expect:
+        members*.name == ['foo$bar']
+        members[0].defaultValue.get() == 'x'
     }
 
     void 'an annotated use has what is added to its annotation interface later'() {

@@ -397,7 +397,8 @@ private[processing] object AnnotationExtractor:
 
   def isAnnotationMember(symbol: Symbol, name: String)(using Context): Boolean =
     name.nonEmpty &&
-      !name.contains("$") &&
+      // What Scala generates has one, and Java allows one in the name of a member
+      (!name.contains("$") || hasFlag(symbol, Flags.JavaDefined)) &&
       !name.startsWith("<") &&
       symbol.isTerm &&
       !symbol.denot.isConstructor &&
