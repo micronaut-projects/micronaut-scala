@@ -20,7 +20,6 @@ import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.bind.annotation.Bindable;
 import io.micronaut.core.reflect.ClassUtils;
-import io.micronaut.core.reflect.ReflectionUtils;
 import io.micronaut.inject.annotation.AnnotationMetadataHierarchy;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.ConstructorElement;
@@ -38,6 +37,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -47,6 +47,10 @@ import java.util.stream.Collectors;
 public class ScalaMethodElement extends AbstractScalaMemberElement implements MethodElement {
 
     private static final String SCALA_OPTION = "scala.Option";
+    private static final Set<String> WRAPPER_TYPES = Set.of(
+        "java.lang.Boolean", "java.lang.Byte", "java.lang.Character", "java.lang.Short",
+        "java.lang.Integer", "java.lang.Long", "java.lang.Float", "java.lang.Double"
+    );
 
     protected final ScalaClassElement declaringType;
     protected final ScalaVisitorContext visitorContext;
@@ -449,34 +453,38 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
      * neither above nor below the declaring type: {@code run} of {@code Parent} implements that
      * of {@code Contract} in {@code class Child extends Parent with Contract}.
      */
-    private boolean implementsUnrelated(MethodElement candidate) {
+    private boolean implementsUnrelated(ScalaMethodElement candidate) {
         if (isAbstract() || !candidate.isAbstract() || candidate.getDeclaringType().isAssignable(declaringType)) {
             return false;
         }
-        ParameterElement[] otherParameters = candidate.getParameters();
-        if (parameters.length != otherParameters.length) {
+        List<ScalaParameterData> parameterData = methodData.parameters();
+        List<ScalaParameterData> otherParameters = candidate.methodData.parameters();
+        if (parameterData.size() != otherParameters.size()) {
             return false;
         }
-        for (int i = 0; i < parameters.length; i++) {
-            ClassElement type = parameters[i].getGenericType();
-            ClassElement otherType = otherParameters[i].getGenericType();
-            if (type.getArrayDimensions() != otherType.getArrayDimensions()) {
-                return false;
-            }
-            // A type variable bound to a primitive type is its wrapper
-            boolean bound = !otherType.getName().equals(otherParameters[i].getType().getName());
-            if (!type.getName().equals(otherType.getName())
-                && !(bound && !type.isArray() && wrapperName(type).equals(wrapperName(otherType)))) {
+        for (int i = 0; i < parameterData.size(); i++) {
+            if (!isSameType(parameterData.get(i).resolvedType(), otherParameters.get(i).resolvedType())) {
                 return false;
             }
         }
         return true;
     }
 
-    private static String wrapperName(ClassElement type) {
-        return ClassUtils.getPrimitiveType(type.getName())
-            .map(primitive -> ReflectionUtils.getWrapperType(primitive).getName())
-            .orElse(type.getName());
+    /**
+     * Whether two parameter types are the same to Scala. Its {@code Long} is a {@code long}, or a
+     * {@code java.lang.Long} where a type variable is bound to it, but it is never the
+     * {@code java.lang.Long} written as such: only the compiler's symbols tell these apart.
+     */
+    @SuppressWarnings("ReferenceEquality")
+    private static boolean isSameType(ScalaTypeData type, ScalaTypeData other) {
+        if (type.arrayDimensions() != other.arrayDimensions()) {
+            return false;
+        }
+        if (type.nativeType() != null && type.nativeType() == other.nativeType()) {
+            return true;
+        }
+        return type.name().equals(other.name()) && ClassUtils.getPrimitiveType(type.name()).isEmpty()
+            && !WRAPPER_TYPES.contains(type.name());
     }
 
     /**

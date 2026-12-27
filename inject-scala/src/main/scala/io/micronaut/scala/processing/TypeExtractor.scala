@@ -593,10 +593,14 @@ private[processing] object TypeExtractor:
   def isObjectOnlyBound(bounds: List[ScalaTypeData]): Boolean =
     bounds.size == 1 && bounds.head.name() == classOf[Object].getName
 
+  /**
+   * A primitive type as a type argument, which compiles to its wrapper. The native type stays the
+   * one written, so that a `Repo[Long]` is still told from a `Repo[java.lang.Long]`: an inherited
+   * method taking a `Long` implements a method of the first and not of the second.
+   */
   def boxPrimitiveTypeArgument(typeData: ScalaTypeData)(using Context): ScalaTypeData =
     val boxedName = BoxedPrimitiveNames.get(typeData.name())
     if typeData.primitive() && typeData.arrayDimensions() == 0 && boxedName.isDefined then
-      val symbol = classSymbolForName(boxedName.get)
       ScalaTypeData(
         boxedName.get,
         primitive = false,
@@ -607,7 +611,7 @@ private[processing] object TypeExtractor:
         Nil.asJava,
         typeData.annotations(),
         typeData.annotatedTypeUse(),
-        symbol
+        typeData.nativeType()
       )
     else
       typeData

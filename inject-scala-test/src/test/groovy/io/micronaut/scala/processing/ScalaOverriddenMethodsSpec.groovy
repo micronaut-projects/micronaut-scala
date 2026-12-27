@@ -180,6 +180,48 @@ class Child extends Parent with Operation[Long]
         inherited(element, 'apply').overriddenMethods*.declaringType*.name == ['test.Operation']
     }
 
+    @Unroll
+    void 'an inherited method taking a #parameter implements nothing of a trait bound to #bound'() {
+        given: 'Scala keeps the two types apart, so the child has to implement the method itself'
+        def element = buildClassElement('test.Child', """
+package test
+
+trait Operation[T]:
+  def apply(input: T): Unit
+class Parent:
+  def apply(input: $parameter): Unit = ()
+abstract class Child extends Parent with Operation[$bound]
+""")
+        def parentApply = element.getEnclosedElements(ElementQuery.ALL_METHODS.named('apply')).find { it.declaringType.name == 'test.Parent' }
+
+        expect:
+        parentApply.overriddenMethods.empty
+
+        where:
+        parameter        | bound
+        'Long'           | 'java.lang.Long'
+        'java.lang.Long' | 'Long'
+    }
+
+    void 'an inherited method implements one bound to a wrapper type, and a generic one'() {
+        given:
+        def element = buildClassElement('test.Child', '''
+package test
+
+trait Operation[T]:
+  def apply(input: T): Unit
+  def save[S](input: S, all: Array[T]): Unit
+class Parent:
+  def apply(input: java.lang.Long): Unit = ()
+  def save[S](input: S, all: Array[java.lang.Long]): Unit = ()
+class Child extends Parent with Operation[java.lang.Long]
+''')
+
+        expect:
+        inherited(element, 'apply').overriddenMethods*.declaringType*.name == ['test.Operation']
+        inherited(element, 'save').overriddenMethods*.declaringType*.name == ['test.Operation']
+    }
+
     void 'accessors report the ones they override'() {
         given:
         def element = buildClassElement('test.Item', '''
