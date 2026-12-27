@@ -370,11 +370,11 @@ private[processing] object SymbolUtils:
     // `Item` would be `Box$Item`. So each split is tried, the last one first, until one gives
     // the class that has the name.
     val stem = name.stripSuffix("$")
-    val candidates = LazyList.iterate(stem.lastIndexOf('$'))(split => stem.lastIndexOf('$', split - 1))
+    val nested = Iterator.iterate(stem.lastIndexOf('$'))(split => stem.lastIndexOf('$', split - 1))
       .takeWhile(_ > 0)
       .map(split => nestedClass(name.substring(0, split), name.substring(split + 1)))
-      .filter(isUsableClass)
-    val nested = candidates.find(className(_) == name).orElse(candidates.headOption).getOrElse(Symbols.NoSymbol)
+      .find(symbol => isUsableClass(symbol) && className(symbol) == name)
+      .getOrElse(Symbols.NoSymbol)
     if isUsableClass(nested) then nested
     else
       val exact = Symbols.getClassIfDefined(name)
