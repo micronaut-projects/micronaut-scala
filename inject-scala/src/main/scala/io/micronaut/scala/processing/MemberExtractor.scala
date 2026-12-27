@@ -391,7 +391,7 @@ private[processing] object MemberExtractor:
         if writeMethod != null
           && !writeMethod.modifiers().contains(ElementModifier.PRIVATE)
           && writeMethod.parameters().size == 1
-          && sameType(writeMethod.parameters().get(0).resolvedType(), readMethod.resolvedReturnType()) then
+          && writeMethod.parameters().get(0).resolvedType().isSameType(readMethod.resolvedReturnType()) then
           properties += ScalaPropertyData(
             name,
             readMethod.resolvedReturnType(),
@@ -405,20 +405,6 @@ private[processing] object MemberExtractor:
           added.add(name)
     }
     properties.toList
-
-  /**
-   * Whether two modelled types are the same type: the same class, the same array dimensions and
-   * the same type arguments. Comparing the name alone paired `def xs: Array[Int]` with
-   * `def xs_=(v: Int)`, whose types share the component name `int` and nothing else.
-   */
-  def sameType(left: ScalaTypeData, right: ScalaTypeData): Boolean =
-    left.name() == right.name()
-      // `A` and `B` both erase to their bound, and are still two types.
-      && left.genericPlaceholder() == right.genericPlaceholder()
-      && java.util.Objects.equals(left.variableName(), right.variableName())
-      && left.arrayDimensions() == right.arrayDimensions()
-      && left.typeArguments().keySet() == right.typeArguments().keySet()
-      && left.typeArguments().asScala.forall { (key, argument) => sameType(argument, right.typeArguments().get(key)) }
 
   def isPropertyDeclaration(symbol: Symbol, name: String)(using Context): Boolean =
     name.nonEmpty &&

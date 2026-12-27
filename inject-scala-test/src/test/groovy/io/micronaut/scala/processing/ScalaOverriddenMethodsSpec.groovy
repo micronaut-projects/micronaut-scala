@@ -21,6 +21,7 @@ import io.micronaut.inject.ast.ConstructorElement
 import io.micronaut.inject.ast.ElementQuery
 import io.micronaut.inject.ast.MethodElement
 import io.micronaut.scala.processing.test.AbstractScalaTypeElementSpec
+import io.micronaut.scala.processing.test.ScalaCompiler
 import spock.lang.TempDir
 import spock.lang.Unroll
 
@@ -347,6 +348,113 @@ class Child extends Left with Right
         runs == ['test.Base': [], 'test.Left': ['test.Base'], 'test.Right': ['test.Base', 'test.Left']]
     }
 
+    void 'a Java class inherits a default method rather than one its superclass does not inherit'() {
+        given:
+        def element = buildClassElementAgainst([compileJava([
+            'test/Contract.java': 'package test; public interface Contract { default String run() { return "contract"; } }',
+            'other/Grandparent.java': 'package other; public class Grandparent { String run() { return "class"; } }',
+            'test/Parent.java': 'package test; public class Parent extends other.Grandparent { }',
+            'test/Child.java': 'package test; public class Child extends Parent implements Contract { }'
+        ])], 'app.Bean', '''
+package app
+
+class Bean extends test.Child
+''')
+
+        expect:
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('run'))*.declaringType*.simpleName == ['Contract']
+    }
+
+    void 'a Java class inherits the method of its superclass rather than a default method'() {
+        given:
+        def element = buildClassElementAgainst([compileJava([
+            'test/Contract.java': 'package test; public interface Contract { default String run() { return "contract"; } }',
+            'test/Grandparent.java': "package test; public class Grandparent { ${declaring == 'Grandparent' ? method : ''} }",
+            'test/Parent.java': "package test; public class Parent extends Grandparent { ${declaring == 'Parent' ? method : ''} }",
+            'test/Child.java': 'package test; public class Child extends Parent implements Contract { }'
+        ])], 'app.Bean', """
+package app
+
+class Bean extends test.Child
+""")
+
+        expect:
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('run'))*.declaringType*.simpleName == [declaring]
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named('run')).last().declaringType.simpleName == declaring
+
+        where:
+        declaring << ['Parent', 'Grandparent']
+        method = 'public String run() { return "class"; }'
+    }
+
+    void 'a Java class inherits what its Scala superclass chose'() {
+        given:
+        def scala = precompile(ScalaCompiler.SourceFile.scala('test.Mixed', '''
+package test
+
+trait Contract:
+  def run(): String = "contract"
+class Parent extends Contract:
+  override def run(): String = "class"
+trait Right extends Contract:
+  override def run(): String = "trait"
+class Mixed extends Parent with Right
+'''))
+        def java = compileJava(['test/Child.java': 'package test; public class Child extends Mixed { }'], [scala])
+        def element = buildClassElementAgainst([scala, java], 'app.Bean', '''
+package app
+
+class Bean extends test.Child
+''')
+
+        expect:
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.named('run'))*.declaringType*.simpleName == ['Right']
+        element.getEnclosedElements(ElementQuery.ALL_METHODS.includeOverriddenMethods().named('run')).last().declaringType.simpleName == 'Right'
+    }
+
+    void 'a property has the accessor a Java class overrides, read through #type'() {
+        given:
+        def scala = precompile(ScalaCompiler.SourceFile.scala('test.Parent', '''
+package test
+
+class Parent:
+  def label: String = "scala"
+  def label_=(value: String): Unit = ()
+  def written: String = "scala"
+  def written_=(value: String): Unit = ()
+'''))
+        def java = compileJava(['test/Child.java': '''
+package test;
+
+public class Child extends Parent {
+    @Deprecated @Override public String label() { return "java"; }
+    @Deprecated @Override public void written_\$eq(String value) { }
+}
+'''], [scala])
+        def element = buildClassElementAgainst([scala, java], 'app.Bean', '''
+package app
+
+class Bean extends test.Child
+''')
+        ClassElement owner = type == 'Bean' ? element : element.superType.get()
+        def properties = owner.beanProperties.collectEntries { [it.name, it] }
+
+        expect:
+        with(properties.label) {
+            readMethod.get().declaringType.simpleName == 'Child'
+            readMethod.get().hasAnnotation(Deprecated)
+            writeMethod.get().declaringType.simpleName == 'Parent'
+        }
+        with(properties.written) {
+            readMethod.get().declaringType.simpleName == 'Parent'
+            writeMethod.get().declaringType.simpleName == 'Child'
+            writeMethod.get().hasAnnotation(Deprecated)
+        }
+
+        where:
+        type << ['Bean', 'Child']
+    }
+
     void 'an overload with another name in the class file overrides nothing'() {
         given:
         def element = buildClassElement('test.Child', '''
@@ -620,14 +728,14 @@ class Child(name: String) extends Parent(name):
         element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyDeclared().named('hidden')).every { it.overriddenMethods.empty }
     }
 
-    private Path compileJava(Map<String, String> sources) {
+    private Path compileJava(Map<String, String> sources, List<Path> libraries = []) {
         List<String> files = sources.collect { name, source ->
             Path file = temporaryDirectory.resolve('src').resolve(name)
             Files.createDirectories(file.parent)
             Files.writeString(file, source).toString()
         }
         Path classes = Files.createDirectories(temporaryDirectory.resolve('classes'))
-        assert ToolProvider.systemJavaCompiler.run(null, null, null, (['-d', classes.toString()] + files) as String[]) == 0
+        assert ToolProvider.systemJavaCompiler.run(null, null, null, (['-d', classes.toString(), '-cp', (libraries + [System.getProperty('java.class.path')]).join(File.pathSeparator)] + files) as String[]) == 0
         return classes
     }
 

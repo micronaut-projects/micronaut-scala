@@ -92,6 +92,36 @@ class Holder:
         introspection.propertyNames.length == 0
     }
 
+    void "takes the setter of the type of the reader among its overloads"() {
+        when:
+        def introspection = buildBeanIntrospection('accessorpair.Holder', '''
+package accessorpair
+
+import io.micronaut.core.annotation.Introspected
+
+@Introspected
+class Holder:
+  private var backing: Int = 0
+
+  def size: Int = backing
+  def size_=(value: Int): Unit = backing = value
+  def size_=(value: String): Unit = backing = value.length
+
+  var stored: Int = 0
+  def stored_=(value: String): Unit = stored = value.length
+
+  val fixed: Int = 1
+  def fixed_=(value: String): Unit = ()
+''')
+        def bean = introspection.instantiate()
+        ['size', 'stored'].each { introspection.getRequiredProperty(it, int).set(bean, 3) }
+
+        then:
+        introspection.getRequiredProperty('size', int).get(bean) == 3
+        introspection.getRequiredProperty('stored', int).get(bean) == 3
+        introspection.getRequiredProperty('fixed', int).readOnly
+    }
+
     void "still exposes the equivalent var as one property"() {
         when: 'the same shape written as a var, which already worked'
         def introspection = buildBeanIntrospection('accessorpair.Holder', '''

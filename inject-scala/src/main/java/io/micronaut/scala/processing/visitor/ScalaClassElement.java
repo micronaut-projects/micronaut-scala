@@ -66,6 +66,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Scala class element backed by compiler plugin model data.
@@ -89,6 +90,11 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
     private final IdentityHashMap<ScalaFieldData, ScalaFieldElement> fieldElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaFieldData, ScalaEnumConstantElement> enumConstantElements = new IdentityHashMap<>();
     private final IdentityHashMap<ScalaPropertyData, ScalaPropertyElement> propertyElements = new IdentityHashMap<>();
+    private final IdentityHashMap<ScalaPropertyElement, IdentityHashMap<ScalaPropertyElement, ScalaPropertyElement>> effectiveProperties = new IdentityHashMap<>();
+    /** The properties with the accessors that are overridden on their own; see {@link #withOverriddenAccessors}. */
+    private final IdentityHashMap<PropertyElement, PropertyElement> overriddenAccessors = new IdentityHashMap<>();
+    /** The methods that can be an accessor, by name; read once a property is inherited. */
+    private @Nullable Map<String, List<ScalaMethodElement>> accessorMethods;
     // Read for every method that is asked what it overrides
     private @Nullable Map<String, List<ScalaHierarchyWalker.InheritedMethod>> inheritedDeclarations;
     private final IdentityHashMap<ElementQuery<?>, List<?>> enclosedElementCache = new IdentityHashMap<>();
@@ -723,9 +729,10 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         Map<String, PropertyElement> properties = new LinkedHashMap<>();
         requiredData().properties().stream()
             .map(this::propertyElement)
-            .filter(propertyElement -> ScalaElementQueryMatcher.matches(propertyElementQuery, propertyElement))
             .forEach(propertyElement -> properties.put(propertyElement.getName(), propertyElement));
-        ScalaHierarchyWalker.collectInheritedProperties(this, propertyElementQuery, properties, new HashSet<>(), visitorContext);
+        ScalaHierarchyWalker.collectInheritedProperties(this, properties, new HashSet<>(), this, Map.of(), visitorContext);
+        properties.replaceAll((name, property) -> withOverriddenAccessors(property));
+        properties.values().removeIf(propertyElement -> !ScalaElementQueryMatcher.matches(propertyElementQuery, propertyElement));
         AstBeanPropertiesUtils.resolveBeanProperties(
             propertyElementQuery,
             this,
@@ -1102,7 +1109,8 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
             // As KotlinClassElement answers the same query: the properties of every supertype
             // too, unless only the declared ones are asked for. The members of a supertype
             // were already listed by a method or field query; its properties were not.
-            ScalaHierarchyWalker.collectInheritedProperties(this, propertyElement -> true, properties, new HashSet<>(), this, Map.of(), visitorContext);
+            ScalaHierarchyWalker.collectInheritedProperties(this, properties, new HashSet<>(), this, Map.of(), visitorContext);
+            properties.replaceAll((name, property) -> withOverriddenAccessors(property));
         }
         // And what Java's conventions make of the members, merged rather than used only when
         // there is nothing else: a `getNickname()` beside an inherited `var` is a property too.
@@ -1142,11 +1150,11 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
         // `includeOverriddenMethods` asks for every declaration rather than the one that wins,
         // so the signature set that normally hides a supertype's declaration is not given to
         // the walk. The visited-type set still stops a type being read twice.
-        Set<ScalaHierarchyWalker.MethodSignature> signatures = new HashSet<>();
+        Map<ScalaHierarchyWalker.MethodSignature, Integer> signatures = new HashMap<>();
         int first = elements.size();
         data.methods().forEach(method -> addMethodElement(method, this, signatures, elements));
         if (!result.isOnlyDeclared()) {
-            Set<ScalaHierarchyWalker.MethodSignature> inheritedSignatures =
+            Map<ScalaHierarchyWalker.MethodSignature, Integer> inheritedSignatures =
                 result.isIncludeOverriddenMethods() ? null : signatures;
             List<ScalaTypeData> roots = new ArrayList<>();
             if (data.superType() != null) {
@@ -1165,7 +1173,7 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * supertypes before those overriding them: the creator of introduction advice reads the list
      * backwards and implements the first declaration it meets.
      */
-    private static void supertypesFirst(List<Element> methods) {
+    private void supertypesFirst(List<Element> methods) {
         Map<String, List<Element>> byDeclaringType = new LinkedHashMap<>();
         for (Element method : methods) {
             byDeclaringType.computeIfAbsent(((MethodElement) method).getDeclaringType().getName(), ignored -> new ArrayList<>()).add(method);
@@ -1179,15 +1187,127 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
                 methods.set(index++, method);
             }
         }
+        // Of types that do not extend each other, the one whose method Scala calls comes last
+        Map<ScalaHierarchyWalker.MethodSignature, Integer> last = new HashMap<>();
+        for (int i = 0; i < methods.size(); i++) {
+            if (methods.get(i) instanceof ScalaMethodElement method) {
+                Integer previous = last.put(ScalaHierarchyWalker.signature(method.methodData), i);
+                if (previous != null && isMemberInsteadOf((MethodElement) methods.get(previous), method)) {
+                    Collections.swap(methods, previous, i);
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether a call on this class reaches one of two methods it inherits and not the other.
+     */
+    private boolean isMemberInsteadOf(MethodElement method, MethodElement other) {
+        return classData != null
+            && method instanceof ScalaMethodElement first
+            && other instanceof ScalaMethodElement second
+            && visitorContext.overrideResolver().isMemberInsteadOf(
+                classData.nativeType(), method.getName(), first.methodData.nativeType(), second.methodData.nativeType());
+    }
+
+    private boolean overridesInThisClass(ScalaMethodElement method, MethodElement other) {
+        return classData != null
+            && other instanceof ScalaMethodElement overridden
+            && visitorContext.overrideResolver().overrides(
+                classData.nativeType(), method.getName(), method.methodData.nativeType(), overridden.methodData.nativeType());
+    }
+
+    private boolean isMemberInsteadOf(Optional<MethodElement> method, Optional<MethodElement> other) {
+        return method.isPresent() && other.isPresent() && isMemberInsteadOf(method.get(), other.get());
+    }
+
+    /**
+     * What two properties of the same name are for this class: the one it reads, with the setter
+     * of the other when that is the one it writes with. An override of the getter alone leaves
+     * the setter of the supertype in place.
+     *
+     * @param known A property of this class
+     * @param other Another, of a supertype
+     * @return The property of this class
+     */
+    final PropertyElement effectiveProperty(PropertyElement known, PropertyElement other) {
+        boolean readsOther = isMemberInsteadOf(other.getReadMethod(), known.getReadMethod());
+        ScalaPropertyElement read = (ScalaPropertyElement) (readsOther ? other : known);
+        ScalaPropertyElement overridden = (ScalaPropertyElement) (readsOther ? known : other);
+        boolean writesOverridden = overridden.getWriteMethod().filter(method -> !method.isPrivate()).isPresent()
+            && (read.getWriteMethod().isEmpty() || isMemberInsteadOf(overridden.getWriteMethod(), read.getWriteMethod()));
+        if (!writesOverridden || !overridden.isWrittenWithTypeOf(read)) {
+            return read;
+        }
+        // One element for each pair, as visitors annotate it
+        return effectiveProperties.computeIfAbsent(read, ignored -> new IdentityHashMap<>())
+            .computeIfAbsent(overridden, ignored -> read.withWriteMethodOf(overridden));
+    }
+
+    /**
+     * A property with the accessors this class calls. A getter alone, {@code def label}, is no
+     * property where it is declared, but it can override that of one.
+     */
+    private PropertyElement withOverriddenAccessors(PropertyElement property) {
+        if (!(property instanceof ScalaPropertyElement scalaProperty)
+            || Stream.of(property.getReadMethod(), property.getWriteMethod()).flatMap(Optional::stream)
+                .allMatch(accessor -> accessor.getDeclaringType().getName().equals(getName()))) {
+            return property;
+        }
+        PropertyElement known = overriddenAccessors.get(property);
+        if (known != null) {
+            return known;
+        }
+        ScalaPropertyElement effective = scalaProperty;
+        Optional<ScalaPropertyElement> getter = overridingAccessor(property.getName(), property.getReadMethod());
+        if (getter.isPresent()) {
+            effective = (ScalaPropertyElement) effectiveProperty(getter.get(), effective);
+        }
+        Optional<ScalaPropertyElement> setter = overridingAccessor(property.getName(), effective.getWriteMethod());
+        if (setter.isPresent()) {
+            effective = effective.withWriteMethodOf(setter.get());
+        }
+        overriddenAccessors.put(property, effective);
+        return effective;
+    }
+
+    private Optional<ScalaPropertyElement> overridingAccessor(String propertyName, Optional<MethodElement> accessor) {
+        return accessor.flatMap(overridden -> accessorMethods().getOrDefault(overridden.getName(), List.of()).stream()
+            // An overload of a setter is a member as well
+            .filter(method -> isMemberInsteadOf(method, overridden) && overridesInThisClass(method, overridden))
+            .findFirst()
+            .map(method -> ScalaPropertyElement.ofAccessor(method, propertyName, this, visitorContext)));
+    }
+
+    private Map<String, List<ScalaMethodElement>> accessorMethods() {
+        if (accessorMethods == null) {
+            Map<String, List<ScalaMethodElement>> methods = new HashMap<>();
+            // Asked for by name, all are answered, also by the type of an object which has the executable ones only
+            for (MethodElement method : getEnclosedElements(ElementQuery.ALL_METHODS.named(name -> true))) {
+                if (method instanceof ScalaMethodElement scalaMethod
+                    && scalaMethod.getDeclaringType() instanceof ScalaClassElement
+                    && scalaMethod.methodData.parameters().size() <= 1) {
+                    methods.computeIfAbsent(method.getName(), ignored -> new ArrayList<>()).add(scalaMethod);
+                }
+            }
+            accessorMethods = methods;
+        }
+        return accessorMethods;
     }
 
     final void addMethodElement(
         ScalaMethodData method,
         ScalaClassElement declaringElement,
-        Set<ScalaHierarchyWalker.MethodSignature> signatures,
+        Map<ScalaHierarchyWalker.MethodSignature, Integer> signatures,
         List<Element> elements) {
-        if (signatures.add(ScalaHierarchyWalker.signature(method))) {
+        Integer known = signatures.putIfAbsent(ScalaHierarchyWalker.signature(method), elements.size());
+        if (known == null) {
             elements.add(declares(declaringElement) ? methodElement(method) : inheritedMethodElement(declaringElement, method));
+        } else if (!declares(declaringElement)) {
+            MethodElement other = inheritedMethodElement(declaringElement, method);
+            if (isMemberInsteadOf(other, (MethodElement) elements.get(known))) {
+                elements.set(known, other);
+            }
         }
     }
 
@@ -1341,14 +1461,17 @@ public class ScalaClassElement extends AbstractScalaElement implements Arrayable
      * choice leaked into every other type in the hierarchy.</p>
      *
      * @param declaringElement The type declaring the property
-     * @param property The property, with this class's type arguments applied
+     * @param property The property as it is declared, which is what tells it from another
+     * @param typeArguments The type arguments this class gives the declaring type
      * @return The property as read through this class
      */
-    final ScalaPropertyElement inheritedPropertyElement(ScalaClassElement declaringElement, ScalaPropertyData property) {
+    final ScalaPropertyElement inheritedPropertyElement(
+        ScalaClassElement declaringElement, ScalaPropertyData property, Map<String, ScalaTypeData> typeArguments) {
         if (declares(declaringElement)) {
             return propertyElement(property);
         }
-        return propertyElements.computeIfAbsent(property, ignored -> new ScalaPropertyElement(declaringElement, this, property, visitorContext));
+        return propertyElements.computeIfAbsent(property, ignored ->
+            new ScalaPropertyElement(declaringElement, this, ScalaTypeSubstitutor.substitute(property, typeArguments), visitorContext));
     }
 
     /**

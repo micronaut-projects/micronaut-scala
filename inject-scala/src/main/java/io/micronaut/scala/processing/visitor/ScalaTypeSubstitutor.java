@@ -43,8 +43,8 @@ final class ScalaTypeSubstitutor {
     /**
      * Resolves a supertype's declared property against that supertype's type arguments, so a
      * property declared as {@code T} on a generic parent is reported with the argument the subclass
-     * supplies. Only the property type is substituted: the accessor methods are re-resolved through
-     * the declaring element, which already substitutes them on the method path.
+     * supplies. As for any method, that is in the generic types of its accessors, whose declared
+     * types stay what the JVM has.
      *
      * @param property The inherited property
      * @param substitutions The supertype's type arguments
@@ -62,8 +62,8 @@ final class ScalaTypeSubstitutor {
         return new ScalaPropertyData(
             property.name(),
             resolvedType,
-            property.readMethod(),
-            property.writeMethod(),
+            property.readMethod() == null ? null : substitute(property.readMethod(), substitutions, memo),
+            property.writeMethod() == null ? null : substitute(property.writeMethod(), substitutions, memo),
             property.field(),
             property.annotations(),
             property.modifiers(),

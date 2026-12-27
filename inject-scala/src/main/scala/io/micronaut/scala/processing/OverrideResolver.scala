@@ -23,6 +23,8 @@ import dotty.tools.dotc.core.Types.{AppliedType, JavaArrayType, MethodType, Poly
 import io.micronaut.scala.processing.SymbolUtils.{className, hasFlag, symbolOf}
 import io.micronaut.scala.processing.visitor.ScalaOverrideResolver
 
+import scala.annotation.tailrec
+
 /**
  * Relates the methods a class inherits by the types the compiler sees them with from that class.
  *
@@ -42,18 +44,29 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       val secondInfo = prefix.memberInfo(second)
       first.allOverriddenSymbols.contains(second)
         || first.targetName == second.targetName && withinBounds(firstInfo, secondInfo) && firstInfo.matches(secondInfo)
-        || isInheritedByJavaClass(site, method, other) && isErasureOf(first, firstInfo, secondInfo)
+        || isInheritedByJavaClass(siteClass, first, second) && isErasureOf(first, firstInfo, secondInfo)
     ).getOrElse(false)
 
-  override def isInheritedByJavaClass(site: Object, method: Object, other: Object): Boolean =
+  override def isResolvedByJava(site: Object, method: Object, other: Object): Boolean =
     given Context = compilerContext()
     (for
       siteClass <- symbolOf(site) if siteClass.isClass
       first <- symbolOf(method) if first.maybeOwner.isClass
       second <- symbolOf(other) if second.maybeOwner.isClass
-    yield siteClass.asClass.baseClasses.exists { base =>
+    yield isResolvedInJava(siteClass, first, second)).getOrElse(false)
+
+  /** The first class which has both methods chooses, and those below it inherit what it chose. */
+  @tailrec
+  private def isResolvedInJava(site: Symbol, first: Symbol, second: Symbol)(using Context): Boolean =
+    site.asClass.parentSyms.headOption match
+      case Some(superClass) if superClass.isClass && superClass.derivesFrom(first.owner) && superClass.derivesFrom(second.owner) =>
+        isResolvedInJava(superClass, first, second)
+      case _ => hasFlag(site, Flags.JavaDefined)
+
+  private def isInheritedByJavaClass(site: Symbol, first: Symbol, second: Symbol)(using Context): Boolean =
+    first.maybeOwner.isClass && second.maybeOwner.isClass && site.asClass.baseClasses.exists { base =>
       hasFlag(base, Flags.JavaDefined) && base.derivesFrom(first.owner) && base.derivesFrom(second.owner)
-    }).getOrElse(false)
+    }
 
   override def position(site: Object, method: Object): Int =
     given Context = compilerContext()
@@ -61,6 +74,35 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
       siteClass <- symbolOf(site) if siteClass.isClass
       declaration <- symbolOf(method)
     yield siteClass.asClass.baseClasses.indexOf(declaration.maybeOwner)).getOrElse(-1)
+
+  override def isMemberInsteadOf(site: Object, name: String, method: Object, other: Object): Boolean =
+    given Context = compilerContext()
+    (for
+      siteClass <- symbolOf(site) if siteClass.isClass
+      first <- methodSymbol(method, name)
+      second <- methodSymbol(other, name)
+    yield
+      if first.maybeOwner.isClass && second.maybeOwner.isClass && isResolvedInJava(siteClass, first, second) then
+        if hasFlag(first.owner, Flags.Trait) == hasFlag(second.owner, Flags.Trait) then
+          // Of two classes, or two interfaces, the one below overrides the method of the other
+          first.owner != second.owner && first.owner.derivesFrom(second.owner) && isInheritedInJava(siteClass, first)
+        // In Java the method of any superclass comes before a default method, wherever the
+        // interface is, if the class inherits it
+        else if hasFlag(first.owner, Flags.Trait) then !isInheritedInJava(siteClass, second)
+        else isInheritedInJava(siteClass, first)
+      else
+        val members = siteClass.thisType.member(first.name).alternatives.map(_.symbol)
+        members.contains(first) && !members.contains(second)
+    ).getOrElse(false)
+
+  /** A package-private method is not inherited through a class of another package. */
+  private def isInheritedInJava(site: Symbol, method: Symbol)(using Context): Boolean =
+    !hasFlag(method, Flags.Private) &&
+      (hasFlag(method, Flags.Protected) || !method.privateWithin.exists ||
+        site.asClass.baseClasses.forall { base =>
+          !hasFlag(base, Flags.JavaDefined) || !base.derivesFrom(method.owner) ||
+            base.enclosingPackageClass == method.owner.enclosingPackageClass
+        })
 
   override def qualifiedName(classType: Object): String | Null =
     given Context = compilerContext()
@@ -133,5 +175,5 @@ private[processing] final class OverrideResolver(compilerContext: () => Context)
   /** The setter of a `var` has the definition of the `var` as its native type. */
   private def methodSymbol(nativeType: Object, name: String)(using Context): Option[Symbol] =
     symbolOf(nativeType).map { symbol =>
-      if name.endsWith("_=") && !symbol.isSetter && symbol.setter.exists then symbol.setter else symbol
+      if (name.endsWith("_=") || name.endsWith("_$eq")) && !symbol.isSetter && symbol.setter.exists then symbol.setter else symbol
     }.filter(symbol => symbol.exists && symbol.isTerm)

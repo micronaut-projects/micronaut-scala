@@ -477,8 +477,8 @@ public class ScalaMethodElement extends AbstractScalaMemberElement implements Me
         Object method = methodData.nativeType();
         Object other = candidate.methodData.nativeType();
         // In Java the method of a superclass also overrides a default method of an interface
-        boolean inheritedByJavaClass = resolver.isInheritedByJavaClass(site, method, other);
-        if (!candidate.isAbstract() && !(inheritedByJavaClass
+        boolean resolvedByJava = resolver.isResolvedByJava(site, method, other);
+        if (!candidate.isAbstract() && !(resolvedByJava
             ? candidate.getDeclaringType().isInterface() && !declaringType.isInterface()
             : resolver.position(site, method) < resolver.position(site, other))) {
             return false;

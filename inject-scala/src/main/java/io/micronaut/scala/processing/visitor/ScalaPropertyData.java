@@ -17,6 +17,8 @@ package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.inject.ast.ElementModifier;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -36,9 +38,9 @@ import java.util.Set;
 public record ScalaPropertyData(
     String name,
     ScalaTypeData type,
-    ScalaMethodData readMethod,
-    ScalaMethodData writeMethod,
-    ScalaFieldData field,
+    @Nullable ScalaMethodData readMethod,
+    @Nullable ScalaMethodData writeMethod,
+    @Nullable ScalaFieldData field,
     List<ScalaAnnotationData> annotations,
     Set<ElementModifier> modifiers,
     Object nativeType

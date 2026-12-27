@@ -36,13 +36,18 @@ public interface ScalaOverrideResolver {
         }
 
         @Override
-        public boolean isInheritedByJavaClass(Object site, Object method, Object other) {
+        public boolean isResolvedByJava(Object site, Object method, Object other) {
             return false;
         }
 
         @Override
         public int position(Object site, Object method) {
             return -1;
+        }
+
+        @Override
+        public boolean isMemberInsteadOf(Object site, String name, Object method, Object other) {
+            return false;
         }
 
         @Override
@@ -64,15 +69,15 @@ public interface ScalaOverrideResolver {
     boolean overrides(Object site, String name, Object method, Object other);
 
     /**
-     * Whether the types declaring two methods first meet in a class written in Java, so that
-     * Java's rules decide whether one overrides the other.
+     * Whether the first class to inherit two methods is written in Java, so that Java's rules
+     * decide which one the class has. Those that extend it inherit that one.
      *
      * @param site The native type of the class inheriting both
      * @param method The native type of a method
      * @param other The native type of the other method
-     * @return Whether the class or one above it is a Java class inheriting both
+     * @return Whether Java's rules decide
      */
-    boolean isInheritedByJavaClass(Object site, Object method, Object other);
+    boolean isResolvedByJava(Object site, Object method, Object other);
 
     /**
      * The position of the type declaring a method in the linearization of a class, which starts
@@ -84,6 +89,19 @@ public interface ScalaOverrideResolver {
      * @return The position, or -1 if the class does not extend the type
      */
     int position(Object site, Object method);
+
+    /**
+     * Whether a call on a Scala class reaches one of two methods it inherits and not the other:
+     * that of the trait mixed in last, for example. Which one a class written in Java calls is
+     * not answered.
+     *
+     * @param site The native type of the class inheriting both
+     * @param name The name of both methods
+     * @param method The native type of a method
+     * @param other The native type of the other method
+     * @return Whether the first is the member of the class
+     */
+    boolean isMemberInsteadOf(Object site, String name, Object method, Object other);
 
     /**
      * The name of a class after the declarations it is nested in, as in {@code Outer.Inner}. The
