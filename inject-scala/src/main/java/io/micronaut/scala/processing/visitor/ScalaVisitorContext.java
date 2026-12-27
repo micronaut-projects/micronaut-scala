@@ -16,6 +16,7 @@
 package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.core.annotation.AnnotationMetadata;
+import io.micronaut.core.annotation.AnnotationUtil;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.convert.ArgumentConversionContext;
 import io.micronaut.core.convert.value.MutableConvertibleValues;
@@ -677,6 +678,11 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
         }
         key.add(type.annotations());
         key.add(type.boundAnnotations());
+        if (type.componentType() != null) {
+            // Which has the arguments and the bounds of the array
+            key.add(typeUseKey(type.componentType()));
+            return key;
+        }
         key.add(type.typeArguments().values().stream().map(ScalaVisitorContext::typeUseKey).toList());
         if (type.wildcard()) {
             // Named for its upper bound, which is `Object` for every `? >: Book`
@@ -721,6 +727,25 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     }
 
     /**
+     * The metadata an array takes from its elements, which it has besides its own: all but
+     * whether they can be null, which does not tell whether the array can.
+     *
+     * @param component The annotations of the type of the elements
+     * @return A copy
+     */
+    MutableAnnotationMetadata withoutNullability(AnnotationMetadata component) {
+        AnnotationMetadata remaining = MutableAnnotationMetadata.of(component);
+        for (String nullability : List.of(AnnotationUtil.NULLABLE, AnnotationUtil.NON_NULL)) {
+            // Annotations such as that of Micronaut Core have it as a stereotype
+            for (String annotation : List.copyOf(remaining.getAnnotationNamesByStereotype(nullability))) {
+                remaining = annotationMetadataBuilder.removeAnnotation(remaining, annotation);
+            }
+            remaining = annotationMetadataBuilder.removeAnnotation(remaining, nullability);
+        }
+        return MutableAnnotationMetadata.of(remaining);
+    }
+
+    /**
      * A copy of the metadata with more annotations. A repeatable annotation is added to those
      * which are there, and any other only when the metadata has none of its type.
      *
@@ -751,7 +776,13 @@ public final class ScalaVisitorContext implements VisitorContext, BeanElementVis
     }
 
     static boolean hasAnnotatedTypeUse(ScalaTypeData type) {
-        return type.annotatedTypeUse() || type.typeArguments().values().stream().anyMatch(ScalaVisitorContext::hasAnnotatedTypeUse);
+        if (type.annotatedTypeUse()) {
+            return true;
+        }
+        // The elements of an array have its arguments: looking at both doubles the work for each level
+        return type.componentType() != null
+            ? hasAnnotatedTypeUse(type.componentType())
+            : type.typeArguments().values().stream().anyMatch(ScalaVisitorContext::hasAnnotatedTypeUse);
     }
 
     /**

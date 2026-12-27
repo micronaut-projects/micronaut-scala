@@ -16,16 +16,22 @@
 package io.micronaut.scala.processing.visitor;
 
 import io.micronaut.core.annotation.AnnotationMetadata;
+import io.micronaut.core.annotation.AnnotationValue;
+import io.micronaut.core.annotation.AnnotationValueBuilder;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.GenericPlaceholderElement;
 import io.micronaut.inject.annotation.MutableAnnotationMetadata;
+import io.micronaut.inject.ast.annotation.ElementAnnotationMetadata;
 import io.micronaut.inject.ast.annotation.MutableAnnotationMetadataDelegate;
 import org.jspecify.annotations.Nullable;
 
+import java.lang.annotation.Annotation;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Scala generic placeholder element backed by compiler symbols.
@@ -113,15 +119,15 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
     }
 
     @Override
-    public ClassElement withArrayDimensions(int arrayDimensions) {
-        if (arrayDimensions == getArrayDimensions()) {
-            return this;
-        }
-        return new ScalaGenericPlaceholderElement(typeData.withArrayDimensions(arrayDimensions), visitorContext, getAnnotationMetadata(), declaringElement);
+    ScalaClassElement newCopy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
+        return new ScalaGenericPlaceholderElement(newTypeData, visitorContext, annotationMetadata, declaringElement);
     }
 
     @Override
     public ClassElement withAnnotationMetadata(AnnotationMetadata annotationMetadata) {
+        if (isArray()) {
+            return super.withAnnotationMetadata(annotationMetadata);
+        }
         return new ScalaGenericPlaceholderElement(typeData, visitorContext, annotationMetadata, declaringElement);
     }
 
@@ -132,12 +138,21 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
      */
     @Override
     ClassElement copy(ScalaTypeData newTypeData, AnnotationMetadata annotationMetadata) {
+        if (newTypeData.arrayDimensions() > 0) {
+            // Its annotations are apart from those of the variable
+            return super.copy(newTypeData, annotationMetadata);
+        }
         return new ScalaGenericPlaceholderElement(newTypeData, visitorContext, annotationMetadata, declaringElement);
     }
 
     @Override
     public MutableAnnotationMetadataDelegate<AnnotationMetadata> getGenericTypeAnnotationMetadata() {
-        return getElementAnnotationMetadata();
+        if (isArray()) {
+            return getTypeAnnotationMetadata();
+        }
+        // The elements of an array have what visitors add to them apart from what was declared
+        return getTypeAnnotationMetadata() == getElementAnnotationMetadata() || getTypeAnnotationMetadata() == MutableAnnotationMetadataDelegate.EMPTY
+            ? getElementAnnotationMetadata() : new UseMetadata();
     }
 
     /**
@@ -160,5 +175,46 @@ final class ScalaGenericPlaceholderElement extends ScalaClassElement implements 
     }
 
     private record PlaceholderKey(String variableName, String erasedName, int arrayDimensions) {
+    }
+
+    /**
+     * The annotations of this element, which are changed where it has its own.
+     */
+    private final class UseMetadata implements ElementAnnotationMetadata {
+
+        @Override
+        public AnnotationMetadata getAnnotationMetadata() {
+            return ScalaGenericPlaceholderElement.this.getAnnotationMetadata();
+        }
+
+        @Override
+        public <T extends Annotation> AnnotationMetadata annotate(String annotationType, Consumer<AnnotationValueBuilder<T>> consumer) {
+            ScalaGenericPlaceholderElement.this.annotate(annotationType, consumer);
+            return getAnnotationMetadata();
+        }
+
+        @Override
+        public <T extends Annotation> AnnotationMetadata annotate(AnnotationValue<T> annotationValue) {
+            ScalaGenericPlaceholderElement.this.annotate(annotationValue);
+            return getAnnotationMetadata();
+        }
+
+        @Override
+        public AnnotationMetadata removeAnnotation(String annotationType) {
+            ScalaGenericPlaceholderElement.this.removeAnnotation(annotationType);
+            return getAnnotationMetadata();
+        }
+
+        @Override
+        public <T extends Annotation> AnnotationMetadata removeAnnotationIf(Predicate<AnnotationValue<T>> predicate) {
+            ScalaGenericPlaceholderElement.this.removeAnnotationIf(predicate);
+            return getAnnotationMetadata();
+        }
+
+        @Override
+        public AnnotationMetadata removeStereotype(String annotationType) {
+            ScalaGenericPlaceholderElement.this.removeStereotype(annotationType);
+            return getAnnotationMetadata();
+        }
     }
 }
