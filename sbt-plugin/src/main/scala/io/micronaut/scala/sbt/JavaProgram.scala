@@ -20,6 +20,7 @@ import sbt.*
 import sbt.Keys.*
 
 import java.io.File.pathSeparator
+import java.util.UUID
 import scala.io.Source
 
 /**
@@ -60,18 +61,20 @@ private[sbt] final case class JavaProgram(
    * @param directory where the class that watches sbt is written
    */
   def ownedBySbt(directory: File): JavaProgram =
-    startedBy(classOf[OwnedProcess], directory, ProcessHandle.current().pid().toString)
+    startedBy(classOf[OwnedProcess], directory, Seq(ProcessHandle.current().pid().toString))
 
   /**
-   * The same program, which `RegisteredProcess.find` finds for as long as it runs.
+   * The same program, for one start. `RegisteredProcess.find` finds it for as long as it runs.
    *
    * @param file the file to find the program by
    * @param directory where the class that registers the program is written
    */
   def registeredIn(file: File, directory: File): JavaProgram =
-    startedBy(classOf[RegisteredProcess], directory, file.getAbsolutePath)
+    val start = UUID.randomUUID().toString
+    IO.write(file, start)
+    startedBy(classOf[RegisteredProcess], directory, Seq(file.getAbsolutePath, start))
 
-  private def startedBy(starter: Class[?], directory: File, argument: String): JavaProgram =
+  private def startedBy(starter: Class[?], directory: File, starterArguments: Seq[String]): JavaProgram =
     val name = starter.getName
     val path = name.replace('.', '/') + ".class"
     val classFile = starter.getClassLoader.getResourceAsStream(path)
@@ -80,7 +83,7 @@ private[sbt] final case class JavaProgram(
     copy(
       classpath = classpath :+ directory,
       mainClass = name,
-      arguments = Seq(argument, mainClass) ++ arguments
+      arguments = (starterArguments :+ mainClass) ++ arguments
     )
 
 private[sbt] object JavaProgram:

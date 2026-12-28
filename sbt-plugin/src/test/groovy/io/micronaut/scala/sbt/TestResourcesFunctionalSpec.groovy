@@ -8,6 +8,7 @@ import spock.util.concurrent.PollingConditions
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @Requires({ Docker.AVAILABLE })
@@ -190,6 +191,33 @@ class TestResourcesFunctionalSpec extends Specification {
         then:
         stopped.status() == 0
         sbt.leftRunning.empty
+    }
+
+    void "a shared server does not start any more after it was stopped"() {
+        given: 'the command of a server that is gone'
+        sbt.run('micronautTestResourcesStart')
+        def arguments = sbt.output('test-resources/shared/arguments')
+        sbt.leftRunning.each {
+            it.destroyForcibly()
+            it.onExit().get()
+        }
+
+        when: 'sbt was killed when it had started the server, and the server has not registered when another sbt stops it'
+        def start = Files.readAllLines(arguments).find { it ==~ /"[0-9a-f-]{36}"/ }.replace('"', '')
+        Files.writeString(sbt.output('test-resources/shared/process'), start)
+        def stopped = sbt.run('micronautTestResourcesStop')
+        def server = new ProcessBuilder(Path.of(System.getProperty('java.home'), 'bin', 'java').toString(), "@$arguments")
+            .redirectErrorStream(true)
+            .start()
+
+        then:
+        stopped.status() == 0
+        server.waitFor(30, TimeUnit.SECONDS)
+        server.exitValue() != 0
+        server.inputReader().text.contains('This start was cancelled')
+
+        cleanup:
+        server?.destroy()
     }
 
     private Path settings() {

@@ -33,8 +33,13 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The program writes its process id to the file and keeps the file locked. The system gives the lock up when the
  * process ends, however it ends, and only then can the id go to another process. So an id counts while the file is
- * locked, and not otherwise. This class is written to a directory of its own and put on the classpath of the program,
- * so running it needs nothing but the JDK.</p>
+ * locked, and not otherwise.</p>
+ *
+ * <p>Until then the file has a text that whoever starts the program chose for this one start. The program only runs
+ * if it finds that text, so it does not start after someone looked for it in vain.</p>
+ *
+ * <p>This class is written to a directory of its own and put on the classpath of the program, so running it needs
+ * nothing but the JDK.</p>
  */
 public final class RegisteredProcess {
 
@@ -50,44 +55,60 @@ public final class RegisteredProcess {
     /**
      * Starts the program.
      *
-     * @param args The file, the main class of the program, and the arguments of the program
+     * @param args The file, the text that it has for this start, the main class of the program, and the arguments of
+     * the program
      * @throws Throwable What the program throws
      */
     public static void main(String[] args) throws Throwable {
         var file = Path.of(args[0]);
-        var channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-        if (channel.tryLock(LOCKED, 1, false) == null) {
-            throw new IllegalStateException("Another process is registered in " + file);
+        var channel = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
+        // before the file is locked too, because it can be there for a later start
+        if (!isFor(args[1], channel) || channel.tryLock(LOCKED, 1, false) == null || !isFor(args[1], channel)) {
+            throw new IllegalStateException("This start was cancelled, or another process is registered in " + file);
         }
         registration = channel;
         channel.truncate(0);
-        channel.write(ByteBuffer.wrap(Long.toString(ProcessHandle.current().pid()).getBytes(StandardCharsets.UTF_8)));
-        var main = Class.forName(args[1]).getMethod("main", String[].class);
+        channel.write(ByteBuffer.wrap(Long.toString(ProcessHandle.current().pid()).getBytes(StandardCharsets.UTF_8)), 0);
+        var main = Class.forName(args[2]).getMethod("main", String[].class);
         try {
-            main.invoke(null, (Object) Arrays.copyOfRange(args, 2, args.length));
+            main.invoke(null, (Object) Arrays.copyOfRange(args, 3, args.length));
         } catch (InvocationTargetException e) {
             throw e.getCause();
         }
     }
 
+    /** Reads through the channel: on Unix, a process loses its lock when it closes the file, however it opened it. */
+    private static boolean isFor(String start, FileChannel channel) throws IOException {
+        var expected = ByteBuffer.wrap(start.getBytes(StandardCharsets.UTF_8));
+        var text = ByteBuffer.allocate(expected.capacity() + 1);
+        channel.read(text, 0);
+        return text.flip().equals(expected);
+    }
+
     /**
-     * Finds the program that is registered in a file. No other process may look into the same file meanwhile.
+     * Finds the program that is registered in a file. If there is none, one that was started and is not registered yet
+     * will not run. So nobody may look for a program while someone else starts it, or looks for it too.
      *
      * @param file The file
      * @return The process of the program, if it runs
-     * @throws IOException If the file cannot be read
+     * @throws IOException If the file cannot be read or written
+     * @throws InterruptedException If the thread is interrupted
      */
-    public static Optional<ProcessHandle> find(Path file) throws IOException {
-        if (!Files.exists(file)) {
-            return Optional.empty();
-        }
-        try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            if (channel.tryLock(LOCKED, 1, false) != null) {
-                return Optional.empty();
+    public static Optional<ProcessHandle> find(Path file) throws IOException, InterruptedException {
+        while (Files.exists(file)) {
+            try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+                if (channel.tryLock(LOCKED, 1, false) != null) {
+                    channel.truncate(0);
+                    return Optional.empty();
+                }
             }
             var id = Files.readString(file);
-            // empty for an instant, when the program has just started
-            return id.isEmpty() ? Optional.empty() : ProcessHandle.of(Long.parseLong(id));
+            if (!id.isEmpty() && id.chars().allMatch(Character::isDigit)) {
+                return ProcessHandle.of(Long.parseLong(id));
+            }
+            // It has the lock, and writes its id next.
+            Thread.sleep(10);
         }
+        return Optional.empty();
     }
 }
