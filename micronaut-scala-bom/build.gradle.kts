@@ -24,6 +24,8 @@ micronautBom {
         scalaLtsCompilerProject,
         scalaLatestCompilerProject,
         "inject-scala-test",
+        "sbt-plugin",
+        "micronaut-sbt-plugin",
         scalaTestCompilerProject,
         "micronaut-inject-scala",
         "micronaut-$scalaCompilerProject",

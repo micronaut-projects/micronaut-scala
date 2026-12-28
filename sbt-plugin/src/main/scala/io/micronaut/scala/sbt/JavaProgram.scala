@@ -1,0 +1,106 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.scala.sbt
+
+import io.micronaut.scala.sbt.process.OwnedProcess
+import sbt.*
+import sbt.Keys.*
+
+import java.io.File.pathSeparator
+import scala.io.Source
+
+/**
+ * A Java program with its own process.
+ *
+ * @param java the executable
+ * @param options the options of the JVM
+ * @param classpath the classpath
+ * @param mainClass the class to start
+ * @param arguments the arguments of the program
+ * @param directory the working directory
+ * @param environment the variables added to sbt's own environment
+ */
+private[sbt] final case class JavaProgram(
+    java: String,
+    options: Seq[String],
+    classpath: Seq[File],
+    mainClass: String,
+    arguments: Seq[String],
+    directory: File,
+    environment: Map[String, String] = Map.empty
+):
+
+  /**
+   * The command that starts the program. Everything but the executable goes into a file, because a classpath can be
+   * longer than what Windows accepts on a command line.
+   *
+   * @param argumentFile the file to write
+   */
+  def command(argumentFile: File): JavaProgram.Command =
+    val all = (options :+ "-cp" :+ classpath.mkString(pathSeparator) :+ mainClass) ++ arguments
+    IO.writeLines(argumentFile, all.map(JavaProgram.quoted))
+    JavaProgram.Command(Seq(java, s"@$argumentFile"), directory, environment)
+
+  /**
+   * The same program, which exits when sbt does, even when sbt is killed.
+   *
+   * @param directory where the class that watches sbt is written
+   */
+  def ownedBySbt(directory: File): JavaProgram =
+    val name = classOf[OwnedProcess].getName
+    val path = name.replace('.', '/') + ".class"
+    val classFile = classOf[OwnedProcess].getClassLoader.getResourceAsStream(path)
+    try IO.transfer(classFile, directory / path)
+    finally classFile.close()
+    copy(
+      classpath = classpath :+ directory,
+      mainClass = name,
+      arguments = Seq(ProcessHandle.current().pid().toString, mainClass) ++ arguments
+    )
+
+private[sbt] object JavaProgram:
+
+  /** How to start a process whose output and errors arrive in one stream. */
+  final case class Command(arguments: Seq[String], directory: File, environment: Map[String, String]):
+
+    def builder: ProcessBuilder =
+      val builder = ProcessBuilder(arguments*).directory(directory).redirectErrorStream(true)
+      environment.foreach(builder.environment().put(_, _))
+      builder
+
+    def start(): Process = builder.start()
+
+    /** Runs the program to its end, and returns its status and what it printed. */
+    def run(): (Int, Seq[String]) =
+      val process = start()
+      process.getOutputStream.close()
+      val lines = Source.fromInputStream(process.getInputStream).getLines().toList
+      (process.waitFor(), lines)
+
+  /** An argument as a line of an argument file. */
+  def quoted(argument: String): String =
+    "\"" + argument.flatMap {
+      case '\\' => "\\\\"
+      case '"'  => "\\\""
+      case '\n' => "\\n"
+      case '\r' => "\\r"
+      case c    => c.toString
+    } + "\""
+
+  /** The `java` of the project's `javaHome`, or of the JVM that runs sbt. */
+  def executable(home: Option[File]): String =
+    val name = if scala.util.Properties.isWin then "java.exe" else "java"
+    (home.getOrElse(file(sys.props("java.home"))) / "bin" / name).getAbsolutePath

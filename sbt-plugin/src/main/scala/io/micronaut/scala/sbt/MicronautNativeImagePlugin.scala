@@ -1,0 +1,123 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.scala.sbt
+
+import io.micronaut.scala.sbt.MicronautPlugin.autoImport.*
+import org.graalvm.reachability.DirectoryConfiguration
+import org.graalvm.reachability.internal.FileSystemRepository
+import sbt.*
+import sbt.Keys.*
+import sbt.internal.util.MessageOnlyException
+import sbtnativeimage.NativeImagePlugin
+import sbtnativeimage.NativeImagePlugin.autoImport.*
+
+import scala.jdk.CollectionConverters.*
+
+/**
+ * Settings for the native executable of a Micronaut application, for a build that enables `NativeImagePlugin` of
+ * sbt-native-image.
+ */
+object MicronautNativeImagePlugin extends AutoPlugin:
+
+  override def requires: Plugins = MicronautPlugin && NativeImagePlugin
+
+  override def trigger: PluginTrigger = allRequirements
+
+  override def projectConfigurations: Seq[Configuration] = Seq(NativeImageSupport.Metadata)
+
+  override def projectSettings: Seq[Setting[?]] =
+    onRuntimeClasspath ++ NativeImageSupport.settings ++ Seq(
+      NativeImage / fullClasspath := (Runtime / fullClasspath).value,
+      nativeImageOptions ++= micronautNativeImageOptions.value,
+      nativeImageOptions := Def.uncached {
+        val metadata = NativeImageSupport.metadata.value
+        nativeImageOptions.value ++ NativeImageSupport.metadataOptions(metadata, metadata.map(_.getDirectory.toString))
+      },
+      nativeImage := Def.uncached(nativeImage.dependsOn(ConfigurationValidation.automatic(Compile)).value)
+    )
+
+  /**
+   * The tasks of sbt-native-image use the compile classpath, which has neither the logging library nor the runtime
+   * support for Scala. Its settings are applied again here with another classpath in its place.
+   */
+  private def onRuntimeClasspath: Seq[Setting[?]] =
+    val tasks = Set(nativeImage, nativeImageRunAgent).map(_.key.label)
+    val classpath: Def.MapScoped = [A] =>
+      (key: Def.ScopedKey[A]) =>
+        if key.key.label == fullClasspath.key.label && key.scope.config == Select(ConfigKey(Compile.name)) then
+          Def.ScopedKey(key.scope.rescope(NativeImage), key.key)
+        else key
+    NativeImagePlugin.projectSettings.collect {
+      case setting if tasks(setting.key.key.label) => setting.mapReferenced(classpath)
+    }
+
+/**
+ * What `native-image` has to know about a Micronaut application, whichever way it is started.
+ */
+private[sbt] object NativeImageSupport:
+
+  /** Holds the repository of metadata that GraalVM's own build plugins use. */
+  val Metadata: Configuration = config("micronautReachabilityMetadata").hide
+
+  private val Repository = "org.graalvm.buildtools" % "graalvm-reachability-metadata" % Versions.reachabilityMetadata
+
+  def settings: Seq[Setting[?]] = Seq(
+    micronautAotRuntime := "native",
+    libraryDependencies += Repository.artifacts(Artifact(Repository.name, "zip", "zip", "repository")).intransitive() %
+      Metadata,
+    // Netty uses shared arenas on the versions of Java that have them.
+    micronautNativeImageOptions := Seq("--no-fallback", "-H:+SharedArenaSupport")
+  )
+
+  /** The metadata of the libraries on the runtime classpath. */
+  def metadata: Def.Initialize[Task[Seq[DirectoryConfiguration]]] = Def.task {
+    val report = update.value
+    val archive = report
+      .configuration(ConfigRef(Metadata.name))
+      .toSeq
+      .flatMap(_.modules)
+      .flatMap(_.artifacts)
+      .collectFirst { case (artifact, file) if artifact.extension == "zip" => file }
+      .getOrElse(throw MessageOnlyException("The reachability metadata was not resolved"))
+    val repository = target.value / "micronaut" / "reachability-metadata"
+    Application.unlessUnchanged(target.value / "micronaut" / "reachability-metadata.version", Seq(archive.toString)) {
+      IO.delete(repository)
+      IO.unzip(archive, repository)
+    }
+    val libraries = Application.modules(report, Runtime).map(m => s"${m.organization}:${m.name}:${m.revision}")
+    FileSystemRepository(repository.toPath)
+      .findConfigurationsFor { query =>
+        query.useLatestConfigWhenVersionIsUntested()
+        query.forArtifacts(libraries*)
+      }
+      .asScala
+      .toSeq
+      .sortBy(_.getDirectory)
+  }
+
+  /**
+   * The options with which `native-image` uses metadata.
+   *
+   * @param metadata the metadata of the libraries
+   * @param directories where `native-image` finds it
+   */
+  def metadataOptions(metadata: Seq[DirectoryConfiguration], directories: Seq[String]): Seq[String] =
+    // The repository replaces what these libraries say about themselves. Netty, for one, initialises everything at build
+    // time, and with it the logging library.
+    val overridden = metadata.filter(_.isOverride).flatMap { library =>
+      Seq("--exclude-config", s".*[^a-zA-Z0-9-]${library.getArtifactId}-[0-9][^/]*[.]jar", "^/META-INF/native-image/.*")
+    }
+    overridden ++ (if directories.isEmpty then Nil else Seq(s"-H:ConfigurationFileDirectories=${directories.mkString(",")}"))

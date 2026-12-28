@@ -31,6 +31,10 @@ projects apply only the `base` plugin and publish nothing.
   codecs (`io.micronaut.scala.convert` and `io.micronaut.scala.serde`) and the validation
   value extractors (`io.micronaut.scala.validation`), published
   as `micronaut-runtime-scala`.
+- `sbt-plugin/` — the sbt 2 plugin (`io.micronaut.scala.sbt`), published as
+  `sbt-micronaut_sbt2_3`. It is compiled against the oldest supported sbt. Its specs in
+  `src/test/groovy` run a real sbt on copies of the applications in `src/test/sbt`, with the
+  plugin and the artifacts of this build taken from `build/repo`.
 - `test-suite-scala/` (and sibling `test-suite-scala-data/`, `test-suite-scala-openapi/`,
   `test-suite-scala-serde/`, `test-suite-scala-validation/`) — the guide's Scala examples and integration specs, sharing
   the `io.micronaut.build.internal.convention-scala-test-suite` convention plugin in
@@ -75,6 +79,9 @@ via IncludeGit (slow the first time; override the branch with
 - The parity suites run only against the primary variant. Each variant's
   `smokeTest` (part of `check`) compiles `inject-scala-test/src/smokeTest` with
   that variant's own compiler and plugin jar, then boots it with runtime-scala.
+- `./gradlew :micronaut-sbt-plugin:functionalTest` (part of `check`) runs the sbt plugin in
+  real builds on the oldest and latest supported sbt. `:micronaut-sbt-plugin:nativeTest`
+  builds native executables; it needs GraalVM, and the GraalVM workflow runs it.
 - `./gradlew publishGuide` (or `pG`) after guide or `toc.yml` changes;
   `./gradlew docs` when Javadoc output matters.
 
@@ -82,9 +89,10 @@ Guide examples live in `test-suite-scala/`, not in a `doc-examples/` module, and
 the guide includes them with `snippet::` rather than pasting them. Adding one
 means adding the source under `src/main/scala`, tagging the region, and covering
 it in `GuideExamplesSpec` — a snippet that compiles but never runs only proves
-the source parses. There are no native or Testcontainers tests. The test harness
-runs `dotty.tools.dotc.Main` in-process; Docker is needed only by the
-vulnerability-audit script.
+the source parses. The test harness
+runs `dotty.tools.dotc.Main` in-process. Docker is needed only by the
+vulnerability-audit script and by the sbt plugin's specs for Test Resources and container
+images, which are skipped without it.
 
 ## Working On The Plugin
 
@@ -108,6 +116,14 @@ vulnerability-audit script.
   the pinned release, not assumed:
   `org.scala-lang:scala3-compiler_3:<scala3>:sources`. Composite `FlagSet`s in
   particular need `isAllOf`, not `isOneOf`.
+
+## Working On The sbt Plugin
+
+- sbt 2 caches what a task returns, by the values it reads and not by the files those name.
+  Wrap a task that writes files, starts something or reads a directory in `Def.uncached`, or
+  mark its key `@transient`, and give it a test that runs it twice.
+- Check claims about sbt against the sources of the pinned releases (`sbt-oldest` and
+  `sbt-latest` in the catalog).
 
 ## Where the reasoning lives
 
