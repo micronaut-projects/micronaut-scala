@@ -42,7 +42,7 @@ error_prone_core = "2.52.0"
 #
 graal = "25.5.5.0.3"
 groovy = "6.0.2"
-sonatype-scan = "4.1.2-01"
+sonatype-scan = "4.2.0-02"
 micronaut-docs = "3.0.0"
 
 [libraries]
