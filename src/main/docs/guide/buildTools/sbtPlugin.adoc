@@ -1,0 +1,193 @@
+The sbt plugin sets up a Micronaut application, as <<buildTools, Build Tools>> shows, and
+adds commands to work on it. It needs sbt 2.1 or later and JDK 25.
+
+[cols="1,2"]
+|===
+|Command |What it does
+
+|`run`
+|Runs the application.
+
+|`test`
+|Runs the tests.
+
+|`micronautValidateConfiguration`
+|Validates the configuration of the application.
+
+|`micronautDev`
+|Runs the application in development mode and reloads it after every change.
+
+|`micronautTest`
+|Runs the tests, and the affected ones again after every change.
+
+|`micronautTestResourcesStart`, `micronautTestResourcesStop`
+|Starts and stops a Test Resources server that outlives sbt.
+
+|`nativeImage`
+|Builds a native executable on this machine, with `NativeImagePlugin`.
+
+|`Docker / publishLocal`
+|Builds a container image, with `JavaAppPackaging`.
+
+|`micronautAot`
+|Generates the classes of Micronaut AOT.
+|===
+
+== Dependencies
+
+`micronautVersion` is the version of the Micronaut platform. The platform supplies the
+version of every dependency that is declared with `"*"`.
+
+Declare annotation processors in the `AnnotationProcessor` configuration, or in
+`TestAnnotationProcessor` when only the tests need them. They stay out of the packaged
+application:
+
+[source,scala]
+----
+libraryDependencies ++= Seq(
+  "io.micronaut.serde" % "micronaut-serde-processor" % "*" % AnnotationProcessor,
+  "io.micronaut.serde" % "micronaut-serde-jackson" % "*"
+)
+----
+
+`micronautScalaVersion` is the version of the compiler plugin and of
+`micronaut-runtime-scala`. By default it is the version of the sbt plugin.
+
+== Configuration Validation
+
+Before the application runs, before its tests and before a native build, the plugin
+compares the configuration with the properties that the application and its libraries
+declare. A misspelt property or a value of the wrong type stops the build, and the
+error names the file and the line. The report is an HTML page as well.
+
+The configuration is not validated again until it, the libraries or the environment
+variables change.
+
+[cols="1,1,2"]
+|===
+|Setting |Default |Description
+
+|`micronautValidationEnabled`
+|`true`
+|Whether other tasks validate the configuration first. `micronautValidateConfiguration` always does.
+
+|`micronautValidationEnvironments`
+|none, `test` for `Test`, `dev` for `MicronautDev`
+|The environments to validate the configuration for.
+
+|`micronautValidationOptions`
+|none
+|Further options of the validator, such as `--fail-on-not-present`.
+|===
+
+== Development Mode
+
+`sbt micronautDev` starts the application and compiles every change. If only the body of
+a method changed, the running application gets the new body. Otherwise the application
+context starts again in the same JVM. A compilation error does not stop the application.
+Press *Enter* to stop it.
+
+Development mode adds Micronaut Control Panel to the application, and refreshes pages in
+the browser after a change. Neither is part of the packaged application.
+
+In a build with several projects, the command runs the one that uses the plugin and that
+no other project depends on. If there are several, switch to one with `project` first. A
+change to a project that the application depends on reloads the application too.
+
+[cols="1,1,2"]
+|===
+|Setting |Default |Description
+
+|`micronautLiveReloadEnabled`
+|`true`
+|Whether the browser refreshes after a change.
+
+|`micronautControlPanelEnabled`
+|`true`
+|Whether to add the control panel.
+
+|`micronautDevSettings`
+|none
+|Further settings of the development runtime, without their `micronaut.dev.` prefix.
+|===
+
+`sbt micronautTest` does the same for the tests. It runs all of them once and then, after
+each change, the ones that depend on what changed.
+
+== Test Resources
+
+link:https://micronaut-projects.github.io/micronaut-test-resources/latest/guide/[Micronaut Test Resources]
+starts what the application needs and the configuration does not name, such as a
+database, in a container. It is off by default:
+
+[source,scala]
+----
+micronautTestResourcesEnabled := true
+----
+
+The tests and development mode then start a server, which stops with its containers when
+they end. To keep a server that they all share while you work, run
+`micronautTestResourcesStart`, and `micronautTestResourcesStop` when you are done.
+
+The dependencies of the application decide which modules the server has. Add others with
+`micronautTestResourcesModules`, for example `Seq("jdbc-postgresql")` for an application
+that uses a data source without Micronaut Data.
+
+== Ahead-of-Time Optimizations
+
+link:https://micronaut-projects.github.io/micronaut-aot/latest/guide/[Micronaut AOT] does
+at build time some of what an application does when it starts. It is off by default:
+
+[source,scala]
+----
+micronautAotEnabled := true
+----
+
+It then changes the JAR of the application, so everything that packages or runs that JAR
+uses the optimized classes. The tests run without them.
+
+`micronautAotSettings` holds the settings of the optimizers. To change one, add it:
+
+[source,scala]
+----
+micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
+----
+
+== Native Executables
+
+Enable `NativeImagePlugin` of link:https://github.com/scalameta/sbt-native-image[sbt-native-image],
+which comes with this plugin, to build an executable with the `nativeImage` task:
+
+[source,scala]
+----
+lazy val root = (project in file("."))
+  .enablePlugins(MicronautPlugin, NativeImagePlugin)
+  .settings(
+    // use the GraalVM in GRAALVM_HOME instead of downloading one
+    nativeImageInstalled := true
+  )
+----
+
+The plugin supplies the options that Micronaut needs and the
+link:https://github.com/oracle/graalvm-reachability-metadata[reachability metadata] of the
+libraries. Add your own options to `nativeImageOptions`.
+
+== Container Images
+
+Enable `JavaAppPackaging` of link:https://sbt-native-packager.readthedocs.io/[sbt-native-packager],
+which comes with this plugin too, and run `Docker / publishLocal`. The image has a Java 25
+runtime and exposes port 8080. The usual settings, such as `dockerBaseImage` and
+`dockerExposedPorts`, change that.
+
+To put a native executable into the image instead, enable `GraalVMNativeImagePlugin` as
+well. It builds the executable in a container, so this works on every system that has
+Docker:
+
+[source,scala]
+----
+lazy val root = (project in file("."))
+  .enablePlugins(MicronautPlugin, JavaAppPackaging, GraalVMNativeImagePlugin)
+  .settings(
+    micronautDockerNative := true
+  )
+----

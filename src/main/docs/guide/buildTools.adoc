@@ -97,7 +97,40 @@ the Scala Maven plugin version and compile executions are configured.
 
 == sbt
 
-The example names the complete artifact ID explicitly:
+Use the sbt plugin, which needs sbt 2.1 or later. Add it to `project/plugins.sbt`:
+
+[source,scala,subs="attributes+"]
+----
+addSbtPlugin("io.micronaut.scala" % "sbt-micronaut" % "{version}")
+----
+
+Then enable it for the application and choose a version of the Micronaut platform, 5.3.0
+or later:
+
+.build.sbt
+[source,scala,subs="attributes+"]
+----
+lazy val root = (project in file("."))
+  .enablePlugins(MicronautPlugin)
+  .settings(
+    scalaVersion := "3.9.0",
+    micronautVersion := "5.3.0",
+    libraryDependencies ++= Seq(
+      "io.micronaut" % "micronaut-http-validation" % "*" % AnnotationProcessor,
+      "io.micronaut" % "micronaut-http-server-netty" % "*",
+      "ch.qos.logback" % "logback-classic" % "*" % Runtime
+    )
+  )
+----
+
+The plugin adds the compiler plugin and the runtime support. It also validates the
+application's configuration, runs the application in development mode, and builds
+native executables and container images. See <<sbtPlugin, The sbt Plugin>>.
+
+=== Without the sbt plugin
+
+An sbt build can also use only the compiler plugin. The example names the complete
+artifact ID explicitly:
 
 [source,scala,subs="attributes+"]
 ----
@@ -111,12 +144,14 @@ libraryDependencies ++= Seq(
 addCompilerPlugin(
   "io.micronaut.scala" % "micronaut-inject-scala_3.9.0" % "{version}"
 )
-
-javacOptions ++= Seq("--add-modules", "java.compiler")
 ----
 
 If you use sbt's `cross` dependency notation instead, select `CrossVersion.full`.
 The default binary-version suffix `_3` does not identify a published plugin.
+
+sbt 2 keeps the result of a test until a class changes that the test refers to. A test
+of a Micronaut application uses beans that it does not refer to, so run such tests with
+`testFull`, which always runs them. With the sbt plugin, `test` is enough.
 
 == Mill
 
@@ -143,6 +178,6 @@ object app extends ScalaModule {
 When using Mill's cross-version notation instead of an explicit suffix, use the
 full-cross `:::` form.
 
-NOTE: The repository tests the Gradle integration. The Maven, sbt and Mill
+NOTE: The repository tests the Gradle integration and the sbt plugin. The Maven and Mill
 fragments are not exercised here. If compilation produces no bean definitions,
 see <<troubleshooting, Troubleshooting>>.
