@@ -46,14 +46,16 @@ private[sbt] final case class JavaProgram(
 
   /**
    * The command that starts the program. Everything but the executable goes into a file, because a classpath can be
-   * longer than what Windows accepts on a command line.
+   * longer than what Windows accepts on a command line. Each command has a file of its own: a program that is slow to
+   * start may outlive the sbt that started it, and must not read what another sbt has written since.
    *
-   * @param argumentFile the file to write
+   * @param directory where the file is written
    */
-  def command(argumentFile: File): JavaProgram.Command =
+  def command(directory: File): JavaProgram.Command =
+    val argumentFile = directory / s"arguments-${UUID.randomUUID()}"
     val all = (options :+ "-cp" :+ classpath.mkString(pathSeparator) :+ mainClass) ++ arguments
     IO.writeLines(argumentFile, all.map(JavaProgram.quoted))
-    JavaProgram.Command(Seq(java, s"@$argumentFile"), directory, environment)
+    JavaProgram.Command(java, argumentFile, this.directory, environment)
 
   /**
    * The same program, which exits when sbt does, even when sbt is killed.
@@ -89,14 +91,17 @@ private[sbt] final case class JavaProgram(
 private[sbt] object JavaProgram:
 
   /** How to start a process whose output and errors arrive in one stream. */
-  final case class Command(arguments: Seq[String], directory: File, environment: Map[String, String]):
+  final case class Command(java: String, argumentFile: File, directory: File, environment: Map[String, String]):
 
     def builder: ProcessBuilder =
-      val builder = ProcessBuilder(arguments*).directory(directory).redirectErrorStream(true)
+      val builder = ProcessBuilder(java, s"@$argumentFile").directory(directory).redirectErrorStream(true)
       environment.foreach(builder.environment().put(_, _))
       builder
 
-    def start(): Process = builder.start()
+    def start(): Process =
+      val process = builder.start()
+      process.onExit().thenRun(() => IO.delete(argumentFile))
+      process
 
     /** Runs the program to its end, and returns its status and what it printed. */
     def run(): (Int, Seq[String]) =

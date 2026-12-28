@@ -124,7 +124,7 @@ private[sbt] object DevMode:
         entries.foreach((name, value) => properties.setProperty(Prefix + name, value))
         IO.write(properties, "Written by sbt-micronaut", manifest)
         IO.touch(launch.trigger)
-        program.ownedBySbt(directory / "owned").command(directory / "arguments")
+        program.ownedBySbt(directory / "owned").command(directory)
       ,
       signal = () => IO.touch(launch.trigger)
     )

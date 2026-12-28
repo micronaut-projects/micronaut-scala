@@ -134,7 +134,7 @@ private[sbt] object Aot:
       val properties = Properties()
       settings.foreach(properties.setProperty(_, _))
       IO.write(properties, null, configuration)
-      val (status, lines) = program.command(directory / "arguments").run()
+      val (status, lines) = program.command(directory).run()
       if status != 0 then
         lines.foreach(streams.value.log.error(_))
         throw MessageOnlyException(s"Micronaut AOT failed with status $status")

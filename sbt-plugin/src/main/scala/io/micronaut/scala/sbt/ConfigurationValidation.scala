@@ -110,7 +110,7 @@ private[sbt] object ConfigurationValidation:
 
   private def validate(program: JavaProgram, report: File, log: Logger): Unit =
     IO.write(report / "logging.properties", "")
-    val (status, lines) = program.command(report / "arguments").run()
+    val (status, lines) = program.command(report).run()
     if status == 0 then lines.foreach(log.debug(_))
     else
       lines.foreach(log.error(_))

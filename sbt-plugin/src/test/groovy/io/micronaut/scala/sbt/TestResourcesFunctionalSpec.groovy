@@ -194,21 +194,12 @@ class TestResourcesFunctionalSpec extends Specification {
     }
 
     void "a shared server does not start any more after it was stopped"() {
-        given: 'the command of a server that is gone'
-        sbt.run('micronautTestResourcesStart')
-        def arguments = sbt.output('test-resources/shared/arguments')
-        sbt.leftRunning.each {
-            it.destroyForcibly()
-            it.onExit().get()
-        }
+        given: 'sbt was killed when it had started the server, and the server has not registered'
+        def delayed = startAndKill()
 
-        when: 'sbt was killed when it had started the server, and the server has not registered when another sbt stops it'
-        def start = Files.readAllLines(arguments).find { it ==~ /"[0-9a-f-]{36}"/ }.replace('"', '')
-        Files.writeString(sbt.output('test-resources/shared/process'), start)
+        when: 'another sbt stops it'
         def stopped = sbt.run('micronautTestResourcesStop')
-        def server = new ProcessBuilder(Path.of(System.getProperty('java.home'), 'bin', 'java').toString(), "@$arguments")
-            .redirectErrorStream(true)
-            .start()
+        def server = java(delayed)
 
         then:
         stopped.status() == 0
@@ -218,6 +209,66 @@ class TestResourcesFunctionalSpec extends Specification {
 
         cleanup:
         server?.destroy()
+    }
+
+    void "a shared server that is slow to start does not take the place of the next one"() {
+        given: 'sbt was killed twice when it had started the server, and neither server has registered'
+        def first = startAndKill()
+        def second = startAndKill()
+        def registration = sbt.output('test-resources/shared/process')
+        def expected = Files.readString(registration)
+
+        when:
+        def delayed = java(first)
+
+        then:
+        delayed.waitFor(30, TimeUnit.SECONDS)
+        delayed.exitValue() != 0
+        Files.readString(registration) == expected
+
+        when:
+        def server = java(second)
+
+        then:
+        eventually.eventually { assert Files.readString(registration) == server.pid().toString() }
+
+        when:
+        def stopped = sbt.run('micronautTestResourcesStop')
+
+        then:
+        stopped.status() == 0
+        !server.alive
+
+        cleanup:
+        delayed?.destroy()
+        server?.destroy()
+    }
+
+    /**
+     * Leaves what an sbt leaves that is killed when it has started the shared server, and before the server registers.
+     *
+     * @return The file with the arguments of the server
+     */
+    private Path startAndKill() {
+        assert sbt.run('micronautTestResourcesStart').status() == 0
+        sbt.leftRunning.each {
+            it.destroyForcibly()
+            it.onExit().get()
+        }
+        def registration = sbt.output('test-resources/shared/process')
+        def arguments = Files.list(registration.parent).withCloseable { files ->
+            files.filter { it.fileName.toString().startsWith('arguments') }.toList()
+        }
+        assert arguments.size() == 1
+        def start = Files.readAllLines(arguments.first()).find { it ==~ /"[0-9a-f-]{36}"/ }
+        Files.writeString(registration, start.replace('"', ''))
+        arguments.first()
+    }
+
+    private static Process java(Path arguments) {
+        new ProcessBuilder(Path.of(System.getProperty('java.home'), 'bin', 'java').toString(), "@$arguments")
+            .redirectErrorStream(true)
+            .start()
     }
 
     private Path settings() {

@@ -277,9 +277,9 @@ private[sbt] final class TestResourcesServer(directory: File):
         val started =
           if directory == shared then
             // A pipe to this sbt would break when it exits.
-            val command = program.registeredIn(sharedProcess, starter).command(directory / "arguments")
+            val command = program.registeredIn(sharedProcess, starter).command(directory)
             command.builder.redirectOutput(log).start()
-          else program.ownedBySbt(starter).command(directory / "arguments").start()
+          else program.ownedBySbt(starter).command(directory).start()
         server = Some(started)
         if directory == own then
           process = server
