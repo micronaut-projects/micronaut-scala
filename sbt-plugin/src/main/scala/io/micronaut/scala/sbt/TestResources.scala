@@ -31,13 +31,13 @@ import sbt.Keys.*
 import sbt.internal.util.MessageOnlyException
 import sbt.librarymanagement.{DependencyResolution, UnresolvedWarningConfiguration, UpdateConfiguration}
 
-import java.io.{File, IOException, PrintWriter}
+import java.io.{File, PrintWriter}
 import java.net.ServerSocket
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import java.time.Duration
 import java.util.UUID
-import java.util.concurrent.{TimeUnit, TimeoutException}
+import java.util.concurrent.{CompletableFuture, ExecutionException, TimeUnit, TimeoutException}
 import scala.io.Source
 import scala.jdk.CollectionConverters.*
 import scala.jdk.OptionConverters.*
@@ -244,8 +244,12 @@ private[sbt] final class TestResourcesServer(directory: File):
   private def stop(server: ProcessHandle, directory: File): Unit =
     if server.isAlive then
       try
-        if settings(directory).isDefined then ServerUtils.stopServer(directory.toPath) else server.destroy()
-      catch case _: IOException => server.destroy()
+        if settings(directory).isDefined then
+          // without a limit of its own, it would wait for a server that hangs
+          val stopped = CompletableFuture.runAsync(() => ServerUtils.stopServer(directory.toPath))
+          stopped.get(AnswerTimeout, TimeUnit.SECONDS)
+        else server.destroy()
+      catch case _: ExecutionException | _: TimeoutException => server.destroy()
       awaitExit(server)
 
   private def awaitExit(server: ProcessHandle): Unit =
@@ -345,4 +349,6 @@ private[sbt] object TestResourcesServer:
   // In seconds. The first question a client asks is only answered once the container runs.
   private val ReadTimeout: Integer = 300
   private val StartTimeout = 120L
+  // The server answers before it stops.
+  private val AnswerTimeout = 5L
   private val StopTimeout = 30L

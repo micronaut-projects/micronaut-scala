@@ -1,6 +1,7 @@
 package io.micronaut.scala.sbt
 
 import spock.lang.AutoCleanup
+import spock.lang.IgnoreIf
 import spock.lang.Requires
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
@@ -191,6 +192,21 @@ class TestResourcesFunctionalSpec extends Specification {
         then:
         stopped.status() == 0
         sbt.leftRunning.empty
+    }
+
+    @IgnoreIf({ os.windows })
+    void "a shared server that hangs is stopped"() {
+        given:
+        sbt.run('micronautTestResourcesStart')
+        def server = sbt.leftRunning.first()
+        assert ['kill', '-STOP', server.pid().toString()].execute().waitFor() == 0
+
+        when:
+        def stopped = sbt.run('micronautTestResourcesStop')
+
+        then:
+        stopped.status() == 0
+        !server.alive
     }
 
     void "a shared server does not start any more after it was stopped"() {

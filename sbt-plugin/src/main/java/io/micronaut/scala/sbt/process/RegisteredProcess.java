@@ -95,20 +95,26 @@ public final class RegisteredProcess {
      * @throws InterruptedException If the thread is interrupted
      */
     public static Optional<ProcessHandle> find(Path file) throws IOException, InterruptedException {
-        while (Files.exists(file)) {
-            try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
-                if (channel.tryLock(LOCKED, 1, false) != null) {
-                    channel.truncate(0);
-                    return Optional.empty();
-                }
-            }
+        while (Files.exists(file) && isRegistered(file)) {
             var id = Files.readString(file);
             if (!id.isEmpty() && id.chars().allMatch(Character::isDigit)) {
-                return ProcessHandle.of(Long.parseLong(id));
+                var process = ProcessHandle.of(Long.parseLong(id));
+                // The program may have ended meanwhile, and another process may have its id.
+                return isRegistered(file) ? process : Optional.empty();
             }
             // It has the lock, and writes its id next.
             Thread.sleep(10);
         }
         return Optional.empty();
+    }
+
+    private static boolean isRegistered(Path file) throws IOException {
+        try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            if (channel.tryLock(LOCKED, 1, false) == null) {
+                return true;
+            }
+            channel.truncate(0);
+            return false;
+        }
     }
 }
