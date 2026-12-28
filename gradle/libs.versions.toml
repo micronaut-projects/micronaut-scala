@@ -40,7 +40,7 @@ error_prone_core = "2.52.0"
 # BOM entry for them overrides the versions Core's own BOM manages for every
 # application that imports this platform.
 #
-graal = "25.5.5.0.3"
+graal = "25.6.5.1"
 groovy = "6.0.2"
 sonatype-scan = "4.1.2-01"
 micronaut-docs = "3.0.0"
