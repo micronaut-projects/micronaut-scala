@@ -15,7 +15,7 @@
  */
 package io.micronaut.scala.sbt
 
-import io.micronaut.scala.sbt.process.OwnedProcess
+import io.micronaut.scala.sbt.process.{OwnedProcess, RegisteredProcess}
 import sbt.*
 import sbt.Keys.*
 
@@ -60,15 +60,27 @@ private[sbt] final case class JavaProgram(
    * @param directory where the class that watches sbt is written
    */
   def ownedBySbt(directory: File): JavaProgram =
-    val name = classOf[OwnedProcess].getName
+    startedBy(classOf[OwnedProcess], directory, ProcessHandle.current().pid().toString)
+
+  /**
+   * The same program, which `RegisteredProcess.find` finds for as long as it runs.
+   *
+   * @param file the file to find the program by
+   * @param directory where the class that registers the program is written
+   */
+  def registeredIn(file: File, directory: File): JavaProgram =
+    startedBy(classOf[RegisteredProcess], directory, file.getAbsolutePath)
+
+  private def startedBy(starter: Class[?], directory: File, argument: String): JavaProgram =
+    val name = starter.getName
     val path = name.replace('.', '/') + ".class"
-    val classFile = classOf[OwnedProcess].getClassLoader.getResourceAsStream(path)
+    val classFile = starter.getClassLoader.getResourceAsStream(path)
     try IO.transfer(classFile, directory / path)
     finally classFile.close()
     copy(
       classpath = classpath :+ directory,
       mainClass = name,
-      arguments = Seq(ProcessHandle.current().pid().toString, mainClass) ++ arguments
+      arguments = Seq(argument, mainClass) ++ arguments
     )
 
 private[sbt] object JavaProgram:

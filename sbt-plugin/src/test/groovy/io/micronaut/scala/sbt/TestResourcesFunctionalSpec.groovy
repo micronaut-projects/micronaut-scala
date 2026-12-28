@@ -6,6 +6,7 @@ import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -114,20 +115,17 @@ class TestResourcesFunctionalSpec extends Specification {
         then:
         stopped.status() == 0
         eventually.eventually { assert !HttpServer.isListening(port) }
-
-        cleanup:
-        sbt.run('micronautTestResourcesStop')
+        sbt.leftRunning.empty
     }
 
     void "every sbt uses one shared server, and nothing else that listens on its port"() {
         when: 'two are asked to start it at the same time'
         sbt.run('update')
         def started = (1..2).collect { CompletableFuture.supplyAsync { sbt.run('micronautTestResourcesStart') } }*.get()
-        def locations = started.collect { location(it.output()) }
-        def servers = sharedServers()
+        def locations = started.collect { location(it) }
+        def servers = sbt.leftRunning
 
         then:
-        started*.status() == [0, 0]
         locations.toSet().size() == 1
         servers.size() == 1
 
@@ -147,44 +145,62 @@ class TestResourcesFunctionalSpec extends Specification {
 
         then: 'that program is not asked anything'
         stopped.status() == 0
-        restarted.status() == 0
-        location(restarted.output()) != locations.first()
+        location(restarted) != locations.first()
         requests.get() == 0
-
-        when: 'a server runs that no sbt can ask anything'
-        def lost = sharedServers()
-        Files.delete(sbt.output('test-resources/shared/test-resources.properties'))
-        sbt.run('micronautTestResourcesStart')
-        def replacement = sharedServers()
-
-        then: 'another one takes its place'
-        lost.size() == 1
-        replacement.size() == 1
-        lost != replacement
 
         when:
         sbt.run('micronautTestResourcesStop')
 
         then:
-        sharedServers().empty
+        sbt.leftRunning.empty
 
         cleanup:
         other?.stop(0)
-        sharedServers()*.destroy()
     }
 
-    private static URI location(String output) {
-        def message = (output =~ /The Test Resources server runs at (\S+) until/)
-        assert message.find(): output
+    void "a shared server whose settings were lost is replaced or stopped"() {
+        given:
+        sbt.run('micronautTestResourcesStart')
+
+        when:
+        def lost = sbt.leftRunning
+        Files.delete(settings())
+        sbt.run('micronautTestResourcesStart')
+        def replacement = sbt.leftRunning
+
+        then:
+        lost.size() == 1
+        replacement.size() == 1
+        lost != replacement
+
+        when: 'sbt was killed before it wrote them'
+        Files.writeString(settings(), '')
+        def started = sbt.run('micronautTestResourcesStart')
+        def second = sbt.leftRunning
+
+        then:
+        started.status() == 0
+        second.size() == 1
+        second != replacement
+
+        when:
+        Files.writeString(settings(), '')
+        def stopped = sbt.run('micronautTestResourcesStop')
+
+        then:
+        stopped.status() == 0
+        sbt.leftRunning.empty
+    }
+
+    private Path settings() {
+        sbt.output('test-resources/shared/test-resources.properties')
+    }
+
+    private static URI location(Sbt.Result started) {
+        assert started.status() == 0
+        def message = (started.output() =~ /The Test Resources server runs at (\S+) until/)
+        assert message.find(): started.output()
         new URI(message.group(1))
-    }
-
-    /** The shared servers of this application, by the file with their arguments. */
-    private List<ProcessHandle> sharedServers() {
-        ProcessHandle.allProcesses().filter {
-            def command = it.info().commandLine().orElse('')
-            command.contains(sbt.directory.toString()) && command.contains('shared')
-        }.toList()
     }
 
     private static int databasePort(String output) {

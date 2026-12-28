@@ -4,6 +4,7 @@ import groovy.transform.CompileStatic
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -24,6 +25,7 @@ class Sbt implements Closeable {
     private Process session
     final StringBuffer output = new StringBuffer()
     private Thread reader
+    private final Set<ProcessHandle> programs = ConcurrentHashMap.newKeySet()
 
     /**
      * @param application The name of the application to copy
@@ -57,8 +59,12 @@ class Sbt implements Closeable {
         process.outputStream.close()
         StringBuilder text = new StringBuilder()
         Thread reader = Thread.start { process.inputReader().eachLine { text.append(it).append('\n') } }
-        if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
-            process.destroyForcibly()
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(TIMEOUT_MINUTES)
+        while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
+            process.descendants().forEach { programs.add(it) }
+            if (System.nanoTime() > deadline) {
+                process.destroyForcibly()
+            }
         }
         reader.join()
         println(text)
@@ -98,6 +104,11 @@ class Sbt implements Closeable {
             Thread.sleep(100)
         }
         throw new AssertionError("sbt did not print '$text' after position $from of:\n$output" as Object)
+    }
+
+    /** What the runs of sbt started and left running. */
+    List<ProcessHandle> getLeftRunning() {
+        programs.findAll { it.alive }.toList()
     }
 
     int position() {
@@ -162,19 +173,22 @@ class Sbt implements Closeable {
 
     @Override
     void close() {
+        List<ProcessHandle> children = leftRunning
+        children.each { it.destroy() }
         if (session?.alive) {
-            List<ProcessHandle> children = session.descendants().toList()
+            // They notice that sbt is gone.
+            children.addAll(session.descendants().toList())
             session.destroy()
             if (!session.waitFor(30, TimeUnit.SECONDS)) {
                 session.destroyForcibly()
             }
-            // They notice that sbt is gone. A Test Resources server that is killed leaves its containers.
-            children.each {
-                try {
-                    it.onExit().get(30, TimeUnit.SECONDS)
-                } catch (TimeoutException ignored) {
-                    it.destroyForcibly()
-                }
+        }
+        // A Test Resources server that is killed leaves its containers.
+        children.each {
+            try {
+                it.onExit().get(30, TimeUnit.SECONDS)
+            } catch (TimeoutException ignored) {
+                it.destroyForcibly()
             }
         }
         directory.toFile().deleteDir()

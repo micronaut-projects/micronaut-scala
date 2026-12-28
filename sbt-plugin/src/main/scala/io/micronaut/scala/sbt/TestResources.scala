@@ -16,10 +16,12 @@
 package io.micronaut.scala.sbt
 
 import io.micronaut.scala.sbt.MicronautPlugin.autoImport.*
+import io.micronaut.scala.sbt.process.RegisteredProcess
 import io.micronaut.testresources.buildtools.{
   MavenDependency,
   ModuleIdentifier,
   ServerFactory,
+  ServerSettings,
   ServerUtils,
   TestResourcesClasspath,
   VersionInfo
@@ -39,7 +41,7 @@ import java.util.concurrent.{TimeUnit, TimeoutException}
 import scala.io.Source
 import scala.jdk.CollectionConverters.*
 import scala.jdk.OptionConverters.*
-import scala.util.Using
+import scala.util.{Try, Using}
 
 /**
  * Runs a Micronaut Test Resources server for the tests and for development mode. The server starts what the application
@@ -174,7 +176,7 @@ private[sbt] final class TestResourcesServer(directory: File):
   private var process: Option[Process] = None
 
   def clientOptions: Seq[String] =
-    val (serverPort, serverToken) = sharedServer.getOrElse((port, token))
+    val (serverPort, serverToken) = alone(sharedServer).getOrElse((port, token))
     Seq(
       s"-Dmicronaut.test.resources.server.uri=http://localhost:$serverPort",
       s"-Dmicronaut.test.resources.server.access.token=$serverToken",
@@ -186,14 +188,15 @@ private[sbt] final class TestResourcesServer(directory: File):
    * its port once it is gone, so what counts is its process.
    */
   private def sharedServer: Option[(Integer, String)] =
-    Option
-      .when(running(sharedProcess).isDefined)(shared.toPath)
-      .flatMap(ServerUtils.readServerSettings(_).toScala)
+    findShared
+      .flatMap(_ => settings(shared))
       .map(server => (Integer.valueOf(server.getPort), server.getAccessToken.orElse("")))
       .filter((port, _) => ServerUtils.isServerStarted(port))
 
+  private def findShared: Option[ProcessHandle] = RegisteredProcess.find(sharedProcess.toPath).toScala
+
   def acquire(user: String, launch: Launch): Unit = synchronized {
-    if sharedServer.isEmpty && !process.exists(_.isAlive) then
+    if alone(sharedServer).isEmpty && !process.exists(_.isAlive) then
       deleteAbandoned()
       start(launch, own, Some(port), token)
       if !process.exists(_.isAlive) then
@@ -212,17 +215,15 @@ private[sbt] final class TestResourcesServer(directory: File):
   /** Starts a server that keeps running when sbt exits. */
   def startShared(launch: Launch): String = alone {
     if sharedServer.isEmpty then
-      // An sbt that was killed can leave one that has not told its port.
-      running(sharedProcess).foreach(stop(_, shared))
-      // with the settings of a server that is gone, which would be asked whether it runs
-      IO.delete(shared)
+      // An sbt that was killed can leave one that no other sbt can reach.
+      findShared.foreach(stop(_, shared))
       start(launch, shared, None, UUID.randomUUID().toString)
     sharedServer.fold("an unknown port")((port, _) => s"http://localhost:$port")
   }
 
-  def stopShared(): Unit = alone(running(sharedProcess).foreach(stop(_, shared)))
+  def stopShared(): Unit = alone(findShared.foreach(stop(_, shared)))
 
-  /** Runs while no other sbt starts or stops the shared server. */
+  /** Runs while no other sbt looks for, starts or stops the shared server. */
   private def alone[A](action: => A): A = synchronized {
     IO.createDirectory(directory)
     val file = (directory / "shared.lock").toPath
@@ -243,13 +244,17 @@ private[sbt] final class TestResourcesServer(directory: File):
   private def stop(server: ProcessHandle, directory: File): Unit =
     if server.isAlive then
       try
-        if ServerUtils.readServerSettings(directory.toPath).isPresent then ServerUtils.stopServer(directory.toPath)
-        else server.destroy()
+        if settings(directory).isDefined then ServerUtils.stopServer(directory.toPath) else server.destroy()
       catch case _: IOException => server.destroy()
-      try server.onExit().get(StopTimeout, TimeUnit.SECONDS)
-      catch case _: TimeoutException => if server.destroyForcibly() then server.onExit().join()
+      awaitExit(server)
+
+  private def awaitExit(server: ProcessHandle): Unit =
+    try server.onExit().get(StopTimeout, TimeUnit.SECONDS)
+    catch case _: TimeoutException => if server.destroyForcibly() then server.onExit().join()
 
   private def start(launch: Launch, directory: File, port: Option[Integer], token: String): Unit =
+    // A server that is gone may have left its settings, and whatever has its port now would be asked for an answer.
+    IO.delete(directory)
     IO.createDirectory(directory)
     val log = directory / "server.log"
     var server = Option.empty[Process]
@@ -268,19 +273,18 @@ private[sbt] final class TestResourcesServer(directory: File):
           arguments = parameters.getArguments.asScala.toSeq,
           directory = launch.directory
         )
+        val starter = directory / "starter"
         val started =
           if directory == shared then
             // A pipe to this sbt would break when it exits.
-            val detached = program.command(directory / "arguments").builder.redirectOutput(log).start()
-            IO.write(sharedProcess, identity(detached.toHandle))
-            detached
-          else
-            val owned = program.ownedBySbt(directory / "owned").command(directory / "arguments").start()
-            mirror(owned, log)
-            process = Some(owned)
-            owned
-        started.getOutputStream.close()
+            val command = program.registeredIn(sharedProcess, starter).command(directory / "arguments")
+            command.builder.redirectOutput(log).start()
+          else program.ownedBySbt(starter).command(directory / "arguments").start()
         server = Some(started)
+        if directory == own then
+          process = server
+          mirror(started, log)
+        started.getOutputStream.close()
         port.foreach { port =>
           val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(StartTimeout)
           while !ServerUtils.isServerStarted(port) && System.nanoTime() < deadline do waitFor(Duration.ofMillis(100))
@@ -304,8 +308,10 @@ private[sbt] final class TestResourcesServer(directory: File):
       )
     catch
       case e: Throwable =>
-        // Nothing knows how to stop it.
-        server.foreach(_.destroy())
+        server.foreach { server =>
+          server.destroy()
+          awaitExit(server.toHandle)
+        }
         throw e
 
   /** Writes what the server prints to a file, and shows it: downloading an image can take minutes. */
@@ -328,23 +334,10 @@ private[sbt] object TestResourcesServer:
 
   private val OwnPrefix = "sbt-"
 
-  // Systems compute when a process started from the time of their clock, which may have been set since.
-  private val ClockTolerance = Duration.ofMinutes(1)
-
-  private def startTime(process: ProcessHandle): Long = process.info().startInstant().toScala.fold(0L)(_.toEpochMilli)
-
-  /** What [[running]] needs to tell a process from a later one with the same id. */
-  private def identity(process: ProcessHandle): String = s"${process.pid()} ${startTime(process)}"
-
-  /** The process that a file identifies, if it runs. */
-  private def running(file: File): Option[ProcessHandle] =
-    val written = if file.isFile then IO.read(file).split(' ').flatMap(_.toLongOption) else Array.empty[Long]
-    written match
-      case Array(pid, started) =>
-        ProcessHandle.of(pid).toScala.filter { process =>
-          process.isAlive && (startTime(process) - started).abs < ClockTolerance.toMillis
-        }
-      case _ => None
+  /** How to reach the server in a directory, if the sbt that started it wrote all of it. */
+  private def settings(directory: File): Option[ServerSettings] =
+    // An empty file cannot be read. The timeout is what comes last.
+    Try(ServerUtils.readServerSettings(directory.toPath).toScala).toOption.flatten.filter(_.getClientTimeout.isPresent)
 
   /** How to start the server. Its classpath is only resolved when it starts. */
   final case class Launch(java: String, directory: File, classpath: () => Seq[File])

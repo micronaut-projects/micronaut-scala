@@ -248,6 +248,21 @@ class DevModeFunctionalSpec extends Specification {
         eventually.eventually { assert hello() == 'Good morning' }
     }
 
+    void "an application of the outer build runs from a project of an included build"() {
+        given:
+        sbt.write('library/build.sbt', 'lazy val root = (project in file(".")).settings(scalaVersion := "3.9.0")')
+        sbt.replace('build.sbt', '.enablePlugins(MicronautPlugin)', '''\
+            .enablePlugins(MicronautPlugin)
+              .dependsOn(ProjectRef(file("library"), "root"))'''.stripIndent())
+
+        when:
+        sbt.open("project {${sbt.file('library').toFile().toURI()}}root", 'micronautDev')
+        sbt.waitFor('Development pages: http://localhost')
+
+        then:
+        hello() == 'Hello'
+    }
+
     void "the control panel is added to development mode only"() {
         when:
         sbt.open('micronautDev')

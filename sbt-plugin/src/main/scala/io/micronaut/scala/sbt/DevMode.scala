@@ -243,9 +243,9 @@ private[sbt] object DevMode:
   private def watch(name: String, description: String, task: TaskKey[Unit]): Command =
     Command.command(name, description, description) { state =>
       val extracted = Project.extract(state)
-      // A build can include others, which may have a project with the same name.
+      // sbt looks for a name in the build of the current project. Another build can have a project with the same one.
       def name(project: ProjectRef) =
-        if project.build == extracted.structure.root then project.project else s"{${project.build}}${project.project}"
+        if project.build == extracted.currentRef.build then project.project else s"{${project.build}}${project.project}"
       // by the task, which only the plugin defines: a build can have its settings for all projects
       val micronaut = extracted.structure.allProjectRefs.filter(project => (project / task).get(extracted.structure.data).isDefined)
       // The root of a build with several projects usually is not an application itself, and a project that another one
