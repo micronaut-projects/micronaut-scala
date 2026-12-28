@@ -5,6 +5,7 @@ import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.zip.ZipFile
 
 class AotFunctionalSpec extends Specification {
@@ -81,6 +82,14 @@ class AotFunctionalSpec extends Specification {
         result.status() == 0
         result.output().count('Optimising the application') == 1
 
+        when: 'a generated class is gone'
+        Files.delete(sbt.output("aot/output/classes/${GENERATED.replace('.', '/')}.class"))
+        result = sbt.run('stage')
+
+        then:
+        result.status() == 0
+        result.output().count('Optimising the application') == 1
+
         when: 'it is packaged for another environment'
         environment.MICRONAUT_ENVIRONMENTS = 'prod'
         result = sbt.run('stage')
@@ -91,10 +100,14 @@ class AotFunctionalSpec extends Specification {
 
         when:
         def loaded = sbt.file('loaded.txt')
-        def program = new ProcessBuilder(sbt.output('stage/bin/application').toString(), "-Dmicronaut.server.port=$server.port")
-            .redirectErrorStream(true)
-        program.environment().putAll(JAVA_HOME: System.getProperty('java.home'), JAVA_OPTS: "-Xlog:class+load:file=$loaded".toString())
-        def process = program.start()
+        def libraries = sbt.output('stage/lib/example.application-0.1.jar').parent
+        def process = new ProcessBuilder(
+            Path.of(System.getProperty('java.home'), 'bin', 'java').toString(),
+            '-Xlog:class+load:file=loaded.txt',
+            "-Dmicronaut.server.port=$server.port",
+            '-cp', "$libraries/*",
+            'example.Application'
+        ).directory(sbt.directory.toFile()).redirectErrorStream(true).start()
         def text = new StringBuffer()
         process.consumeProcessOutputStream(text)
 

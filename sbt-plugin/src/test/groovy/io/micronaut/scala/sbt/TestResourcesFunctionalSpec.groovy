@@ -5,6 +5,10 @@ import spock.lang.Requires
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
+import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicInteger
+
 @Requires({ Docker.AVAILABLE })
 class TestResourcesFunctionalSpec extends Specification {
 
@@ -78,8 +82,7 @@ class TestResourcesFunctionalSpec extends Specification {
         sbt.kill()
 
         then:
-        eventually.eventually { assert !HttpServer.isListening(port) }
-        !server.listening
+        eventually.eventually { assert !HttpServer.isListening(port) && !server.listening }
     }
 
     void "the database stays while the build is asked to keep it"() {
@@ -114,6 +117,74 @@ class TestResourcesFunctionalSpec extends Specification {
 
         cleanup:
         sbt.run('micronautTestResourcesStop')
+    }
+
+    void "every sbt uses one shared server, and nothing else that listens on its port"() {
+        when: 'two are asked to start it at the same time'
+        sbt.run('update')
+        def started = (1..2).collect { CompletableFuture.supplyAsync { sbt.run('micronautTestResourcesStart') } }*.get()
+        def locations = started.collect { location(it.output()) }
+        def servers = sharedServers()
+
+        then:
+        started*.status() == [0, 0]
+        locations.toSet().size() == 1
+        servers.size() == 1
+
+        when: 'the server is killed, and its port goes to another program'
+        servers.first().destroyForcibly()
+        servers.first().onExit().get()
+        def requests = new AtomicInteger()
+        def other = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('localhost', locations.first().port), 0)
+        other.createContext('/') { exchange ->
+            requests.incrementAndGet()
+            exchange.sendResponseHeaders(200, -1)
+            exchange.close()
+        }
+        other.start()
+        def stopped = sbt.run('micronautTestResourcesStop')
+        def restarted = sbt.run('micronautTestResourcesStart')
+
+        then: 'that program is not asked anything'
+        stopped.status() == 0
+        restarted.status() == 0
+        location(restarted.output()) != locations.first()
+        requests.get() == 0
+
+        when: 'a server runs that no sbt can ask anything'
+        def lost = sharedServers()
+        Files.delete(sbt.output('test-resources/shared/test-resources.properties'))
+        sbt.run('micronautTestResourcesStart')
+        def replacement = sharedServers()
+
+        then: 'another one takes its place'
+        lost.size() == 1
+        replacement.size() == 1
+        lost != replacement
+
+        when:
+        sbt.run('micronautTestResourcesStop')
+
+        then:
+        sharedServers().empty
+
+        cleanup:
+        other?.stop(0)
+        sharedServers()*.destroy()
+    }
+
+    private static URI location(String output) {
+        def message = (output =~ /The Test Resources server runs at (\S+) until/)
+        assert message.find(): output
+        new URI(message.group(1))
+    }
+
+    /** The shared servers of this application, by the file with their arguments. */
+    private List<ProcessHandle> sharedServers() {
+        ProcessHandle.allProcesses().filter {
+            def command = it.info().commandLine().orElse('')
+            command.contains(sbt.directory.toString()) && command.contains('shared')
+        }.toList()
     }
 
     private static int databasePort(String output) {

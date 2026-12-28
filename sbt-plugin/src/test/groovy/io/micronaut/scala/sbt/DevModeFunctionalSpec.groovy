@@ -3,6 +3,7 @@ package io.micronaut.scala.sbt
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.file.Files
 
 import spock.lang.AutoCleanup
 import spock.lang.Specification
@@ -157,6 +158,94 @@ class DevModeFunctionalSpec extends Specification {
 
         then: 'the tests see the other project too'
         sbt.run('app/test').output().contains('expected: <Hello> but was: <Good morning>')
+    }
+
+    void "a file takes the place of a directory, and what the user asked for next runs afterwards"() {
+        given:
+        sbt.write('src/main/resources/greeting/text', 'Hello')
+        sbt.replace(GREETING, 'def text: String = "Hello"', """\
+            def text: String =
+                String(getClass.getResourceAsStream("/greeting/text").readAllBytes)""".stripIndent())
+
+        when:
+        sbt.open('micronautDev', '~Test/compile', 'print version')
+        sbt.waitFor('Development pages: http://localhost')
+
+        then:
+        hello() == 'Hello'
+
+        when:
+        sbt.file('src/main/resources/greeting').toFile().deleteDir()
+        sbt.write('src/main/resources/greeting', 'Good morning')
+        sbt.replace(GREETING, '/greeting/text', '/greeting')
+
+        then:
+        eventually.eventually { assert hello() == 'Good morning' }
+
+        when:
+        int position = sbt.position()
+        sbt.type('\n')
+        sbt.waitFor('Monitoring source files for root/Test/compile', position)
+
+        then:
+        !server.listening
+
+        when:
+        sbt.type('\n')
+
+        then:
+        sbt.waitForExit() == 0
+        sbt.output.toString().readLines().contains('0.1')
+    }
+
+    void "a changed build is loaded again, and the application starts once for it"() {
+        given:
+        sbt.write('reload.sbt', 'Global / onChangedBuildSource := ReloadOnSourceChanges')
+
+        when:
+        sbt.open('micronautDev', 'print version')
+        int position = sbt.waitFor('Development pages: http://localhost')
+        sbt.replace('build.sbt', 'version := "0.1"', 'version := "0.2"')
+        sbt.waitFor('Development pages: http://localhost', position)
+
+        then:
+        eventually.eventually { assert hello() == 'Hello' }
+
+        when:
+        sbt.type('\n')
+
+        then:
+        sbt.waitForExit() == 0
+        sbt.output.toString().readLines().contains('0.2')
+        sbt.output.toString().count('Development pages: http://localhost') == 2
+        sbt.output.toString().count('welcome to sbt') == 2
+        !server.listening
+    }
+
+    void "an application of an included build runs, whatever the projects are called"() {
+        given:
+        sbt.move('src', 'service/src')
+        sbt.move('build.sbt', 'service/build.sbt')
+        Files.createDirectories(sbt.file('service/project'))
+        Files.copy(sbt.file('project/plugins.sbt'), sbt.file('service/project/plugins.sbt'))
+        sbt.write('build.sbt', '''\
+            lazy val root = (project in file("."))
+              .dependsOn(ProjectRef(file("service"), "root") % Test)
+              .settings(scalaVersion := "3.9.0")
+            '''.stripIndent())
+
+        when:
+        sbt.open('micronautDev')
+        sbt.waitFor('Development pages: http://localhost')
+
+        then:
+        hello() == 'Hello'
+
+        when:
+        sbt.replace("service/$GREETING", '"Hello"', '"Good morning"')
+
+        then:
+        eventually.eventually { assert hello() == 'Good morning' }
     }
 
     void "the control panel is added to development mode only"() {

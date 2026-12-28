@@ -10,8 +10,13 @@ class HttpServer {
 
     final int port
 
-    HttpServer(int port = new ServerSocket(0).withCloseable { it.localPort }) {
+    HttpServer(int port = unusedPort()) {
         this.port = port
+    }
+
+    /** A port below those that the system gives to any program that asks for one before the application starts. */
+    private static int unusedPort() {
+        new Random().ints(20_000, 32_000).filter { !isListening(it) }.findFirst().asInt
     }
 
     /** What the server answers, or the reason why it does not. */

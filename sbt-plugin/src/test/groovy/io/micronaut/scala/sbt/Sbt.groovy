@@ -5,6 +5,7 @@ import groovy.transform.CompileStatic
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * A copy of one of the applications in {@code src/test/sbt}, built by a real sbt.
@@ -65,10 +66,10 @@ class Sbt implements Closeable {
     }
 
     /**
-     * Starts sbt and leaves it running a command.
+     * Starts sbt and leaves it running, with a first command that waits for the user.
      */
-    void open(String command) {
-        session = start([command])
+    void open(String... commands) {
+        session = start(commands.toList())
         reader = Thread.start {
             session.inputReader().eachLine {
                 println(it)
@@ -167,8 +168,14 @@ class Sbt implements Closeable {
             if (!session.waitFor(30, TimeUnit.SECONDS)) {
                 session.destroyForcibly()
             }
-            children.findAll { it.alive }.each { it.destroyForcibly() }
-            children.each { it.onExit().get(30, TimeUnit.SECONDS) }
+            // They notice that sbt is gone. A Test Resources server that is killed leaves its containers.
+            children.each {
+                try {
+                    it.onExit().get(30, TimeUnit.SECONDS)
+                } catch (TimeoutException ignored) {
+                    it.destroyForcibly()
+                }
+            }
         }
         directory.toFile().deleteDir()
     }

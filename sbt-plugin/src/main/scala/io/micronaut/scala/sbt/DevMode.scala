@@ -72,12 +72,12 @@ private[sbt] object DevMode:
     micronautDevReload := Def.uncached {
       ConfigurationValidation.automatic(MicronautDev).value
       TestResources.acquire(Dev).value
-      reload(DevProcess.Key(thisProject.value.id, Dev), application.value)
+      reload(DevProcess.Key(thisProjectRef.value, Dev), application.value)
     },
     micronautTestReload := Def.uncached {
       ConfigurationValidation.automatic(Test).value
       TestResources.acquire(ContinuousTests).value
-      reload(DevProcess.Key(thisProject.value.id, ContinuousTests), tests.value)
+      reload(DevProcess.Key(thisProjectRef.value, ContinuousTests), tests.value)
     },
     micronautDevReload / watchOnTermination := stop(Dev).value,
     micronautTestReload / watchOnTermination := stop(ContinuousTests).value
@@ -130,12 +130,11 @@ private[sbt] object DevMode:
     )
 
   private def copyWithoutTasty(from: File, to: File): Unit =
-    def files(directory: File) =
-      directory.allPaths.get().filter(file => file.isFile && file.ext != "tasty").map(IO.relativize(directory, _).get)
+    def paths(directory: File) = directory.allPaths.get().flatMap(IO.relativize(directory, _)).filter(_.nonEmpty)
     IO.createDirectory(to)
-    val compiled = files(from).toSet
-    files(to).filterNot(compiled).foreach(path => IO.delete(to / path))
-    for path <- compiled do
+    // Directories too, because a file can take the place of one.
+    for path <- paths(to) if (from / path).isFile != (to / path).isFile || !(from / path).exists do IO.delete(to / path)
+    for path <- paths(from) if (from / path).isFile && !path.endsWith(".tasty") do
       val contents = Files.readAllBytes((from / path).toPath)
       val reloadable = if path.endsWith(".class") then ClassFiles.withoutTasty(contents) else contents
       val target = to / path
@@ -228,28 +227,25 @@ private[sbt] object DevMode:
 
   private def paths(directories: Seq[File]): String = directories.distinct.mkString(pathSeparator)
 
-  /** Ends what runs once sbt stops watching, and then leaves sbt in the state it would have without this plugin. */
+  /** Ends what runs once sbt stops watching, and then goes on as sbt does, but keeps every command that is still to run. */
   private def stop(mode: String): Def.Initialize[(Watch.Action, String, Int, State) => State] = Def.setting {
-    val key = DevProcess.Key(thisProject.value.id, mode)
+    val key = DevProcess.Key(thisProjectRef.value, mode)
     val releaseTestResources = TestResources.release(mode).value
-    (action, command, count, state) =>
+    (action, _, _, state) =>
       DevProcess.stop(key)
       releaseTestResources()
-      val remaining = state.remainingCommands.filterNot { next =>
-        val line = next.commandLine.trim
-        line.startsWith("~") || line.startsWith("watch")
-      }
-      val rest = state.copy(remainingCommands = remaining)
       action match
-        case run: Watch.Run       => run.commands.toList.reverse.foldLeft(rest)((next, line) => line :: next)
-        case Watch.Reload         => "reload" :: s"~ $command" :: rest
-        case _: Watch.HandleError => rest.fail
-        case _                    => rest
+        case _: Watch.HandleError => state.fail
+        // Before a reload, sbt has queued the reload and this watch.
+        case _                    => state
   }
 
   private def watch(name: String, description: String, task: TaskKey[Unit]): Command =
     Command.command(name, description, description) { state =>
       val extracted = Project.extract(state)
+      // A build can include others, which may have a project with the same name.
+      def name(project: ProjectRef) =
+        if project.build == extracted.structure.root then project.project else s"{${project.build}}${project.project}"
       // by the task, which only the plugin defines: a build can have its settings for all projects
       val micronaut = extracted.structure.allProjectRefs.filter(project => (project / task).get(extracted.structure.data).isDefined)
       // The root of a build with several projects usually is not an application itself, and a project that another one
@@ -259,9 +255,9 @@ private[sbt] object DevMode:
         case Nil     => micronaut.filterNot(parts)
         case current => current
       applications match
-        case Seq(project) => s"~${project.project}/${task.key.label}" :: state
+        case Seq(project) => s"~${name(project)}/${task.key.label}" :: state
         case Nil          => throw MessageOnlyException("No project of this build enables MicronautPlugin")
         case several      =>
-          val names = several.map(project => s"project ${project.project}").mkString(", ")
+          val names = several.map(project => s"project ${name(project)}").mkString(", ")
           throw MessageOnlyException(s"This build has several Micronaut applications. Choose one first: $names")
     }

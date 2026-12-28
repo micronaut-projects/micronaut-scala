@@ -15,6 +15,8 @@
  */
 package io.micronaut.scala.sbt
 
+import sbt.ProjectRef
+
 import java.io.File
 import java.util.concurrent.TimeUnit
 import scala.collection.mutable
@@ -78,7 +80,7 @@ private[sbt] final class DevProcess(name: String, val description: Any, command:
 private[sbt] object DevProcess:
 
   /** The project and what runs for it. */
-  final case class Key(project: String, mode: String)
+  final case class Key(project: ProjectRef, mode: String)
 
   /** The status with which the runtime asks to be started again, in a new JVM. */
   private val Relaunch = 3
@@ -100,7 +102,7 @@ private[sbt] object DevProcess:
       case Some(process) if process.isRunning && process.description == description => signal()
       case previous =>
         previous.foreach(_.stop())
-        processes(key) = DevProcess(s"${key.project} (${key.mode})", description, command)
+        processes(key) = DevProcess(s"${key.project.project} (${key.mode})", description, command)
   }
 
   def stop(key: Key): Unit = synchronized(processes.remove(key)).foreach(_.stop())

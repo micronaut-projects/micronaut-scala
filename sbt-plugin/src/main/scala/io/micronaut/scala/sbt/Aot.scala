@@ -128,7 +128,7 @@ private[sbt] object Aot:
     // The optimizers deduce the environments and look for properties in the variables.
     val inputs = (optimizers ++ libraries).map(_.data.contentHashStr) ++ Application.contents(classes)(_ => true) ++
       program.arguments ++ settings.map(_ + "=" + _) ++ Application.environment
-    Application.unlessUnchanged(directory / "generated", inputs) {
+    Application.unlessUnchanged(directory / "generated", inputs, Some(output)) {
       streams.value.log.info(s"Optimising the application for the ${micronautAotRuntime.value} runtime ...")
       IO.delete(output)
       val properties = Properties()

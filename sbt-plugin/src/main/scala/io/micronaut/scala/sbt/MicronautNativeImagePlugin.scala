@@ -93,7 +93,8 @@ private[sbt] object NativeImageSupport:
       .collectFirst { case (artifact, file) if artifact.extension == "zip" => file }
       .getOrElse(throw MessageOnlyException("The reachability metadata was not resolved"))
     val repository = target.value / "micronaut" / "reachability-metadata"
-    Application.unlessUnchanged(target.value / "micronaut" / "reachability-metadata.version", Seq(archive.toString)) {
+    val stamp = target.value / "micronaut" / "reachability-metadata.version"
+    Application.unlessUnchanged(stamp, Seq(archive.toString), Some(repository)) {
       IO.delete(repository)
       IO.unzip(archive, repository)
     }

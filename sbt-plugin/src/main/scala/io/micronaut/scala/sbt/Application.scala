@@ -87,13 +87,18 @@ private[sbt] object Application:
   def environment: Seq[String] = sys.env.toSeq.sorted.map(_ + "=" + _)
 
   /**
-   * Runs an action unless it succeeded before with the same inputs. sbt's own cache does not fit an action that writes
-   * a report or a directory: it only restores the result of the task.
+   * Runs an action unless it succeeded before with the same inputs, and what it made is still there. sbt's own cache does
+   * not fit an action that writes a report or a directory: it only restores the result of the task.
    *
-   * @param stamp the file that remembers the inputs
+   * @param stamp the file that remembers the inputs and the outputs
+   * @param output the directory that the action fills, if a later task needs it
    */
-  def unlessUnchanged(stamp: File, inputs: Seq[String])(action: => Unit): Unit =
-    val fingerprint = Hash.toHex(Hash(inputs.mkString("\n")))
+  def unlessUnchanged(stamp: File, inputs: Seq[String], output: Option[File] = None)(action: => Unit): Unit =
+    // Names and sizes are enough to notice that files are missing.
+    def made = output.toSeq.flatMap { directory =>
+      directory.allPaths.get().filter(_.isFile).map(file => s"${IO.relativize(directory, file).get}=${file.length}").sorted
+    }
+    def fingerprint = Seq(inputs, made).map(lines => Hash.toHex(Hash(lines.mkString("\n")))).mkString("\n")
     if !stamp.isFile || IO.read(stamp) != fingerprint then
       IO.delete(stamp)
       action
