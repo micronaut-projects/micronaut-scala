@@ -20,6 +20,7 @@ import sbt.*
 import sbt.Keys.*
 
 import java.io.File.pathSeparator
+import java.lang.ProcessBuilder.Redirect
 import java.util.UUID
 import scala.io.Source
 
@@ -93,13 +94,15 @@ private[sbt] object JavaProgram:
   /** How to start a process whose output and errors arrive in one stream. */
   final case class Command(java: String, argumentFile: File, directory: File, environment: Map[String, String]):
 
-    def builder: ProcessBuilder =
-      val builder = ProcessBuilder(java, s"@$argumentFile").directory(directory).redirectErrorStream(true)
+    def start(output: Redirect = Redirect.PIPE): Process =
+      val builder = ProcessBuilder(java, s"@$argumentFile").directory(directory).redirectErrorStream(true).redirectOutput(output)
       environment.foreach(builder.environment().put(_, _))
-      builder
-
-    def start(): Process =
-      val process = builder.start()
+      val process =
+        try builder.start()
+        catch
+          case e: Throwable =>
+            IO.delete(argumentFile)
+            throw e
       process.onExit().thenRun(() => IO.delete(argumentFile))
       process
 

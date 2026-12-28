@@ -151,10 +151,12 @@ class TestResourcesFunctionalSpec extends Specification {
         requests.get() == 0
 
         when:
+        def settings = settings()
         sbt.run('micronautTestResourcesStop')
 
         then:
         sbt.leftRunning.empty
+        !Files.exists(settings)
 
         cleanup:
         other?.stop(0)
@@ -185,28 +187,55 @@ class TestResourcesFunctionalSpec extends Specification {
         second.size() == 1
         second != replacement
 
-        when:
-        Files.writeString(settings(), '')
+        when: 'they have a port that does not exist'
+        def settings = settings()
+        def damaged = Files.readString(settings).replaceFirst(/localhost\\:\d+/, 'localhost\\\\:99999')
+        Files.writeString(settings, damaged)
         def stopped = sbt.run('micronautTestResourcesStop')
 
         then:
+        damaged.contains('localhost\\:99999')
         stopped.status() == 0
         sbt.leftRunning.empty
+        !Files.exists(settings)
     }
 
     @IgnoreIf({ os.windows })
-    void "a shared server that hangs is stopped"() {
+    void "a shared server that hangs is stopped, and the next one is not"() {
         given:
         sbt.run('micronautTestResourcesStart')
         def server = sbt.leftRunning.first()
         assert ['kill', '-STOP', server.pid().toString()].execute().waitFor() == 0
 
         when:
-        def stopped = sbt.run('micronautTestResourcesStop')
+        def restarted = sbt.run('micronautTestResourcesStop', 'micronautTestResourcesStart')
+        def next = sbt.leftRunning
 
         then:
-        stopped.status() == 0
         !server.alive
+        next.size() == 1
+
+        when:
+        def again = sbt.run('micronautTestResourcesStart')
+
+        then:
+        location(again) == location(restarted)
+        sbt.leftRunning == next
+    }
+
+    void "a server that cannot be started leaves no arguments"() {
+        given:
+        sbt.write('java.sbt', 'javaHome := Some(file("no-java"))')
+
+        when:
+        def started = sbt.run('micronautTestResourcesStart')
+
+        then:
+        started.status() == 1
+        started.output().contains('Cannot run program')
+        Files.walk(sbt.file('target/')).withCloseable { files ->
+            files.noneMatch { it.fileName.toString().startsWith('arguments') }
+        }
     }
 
     void "a shared server does not start any more after it was stopped"() {

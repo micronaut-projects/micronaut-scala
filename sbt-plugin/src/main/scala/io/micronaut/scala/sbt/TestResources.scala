@@ -32,12 +32,13 @@ import sbt.internal.util.MessageOnlyException
 import sbt.librarymanagement.{DependencyResolution, UnresolvedWarningConfiguration, UpdateConfiguration}
 
 import java.io.{File, PrintWriter}
-import java.net.ServerSocket
+import java.lang.ProcessBuilder.Redirect
+import java.net.{HttpURLConnection, ServerSocket, URI}
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import java.time.Duration
 import java.util.UUID
-import java.util.concurrent.{CompletableFuture, ExecutionException, TimeUnit, TimeoutException}
+import java.util.concurrent.{TimeUnit, TimeoutException}
 import scala.io.Source
 import scala.jdk.CollectionConverters.*
 import scala.jdk.OptionConverters.*
@@ -243,14 +244,27 @@ private[sbt] final class TestResourcesServer(directory: File):
   /** Asks a server to stop, which stops its containers first, and ends it if it does not. */
   private def stop(server: ProcessHandle, directory: File): Unit =
     if server.isAlive then
-      try
-        if settings(directory).isDefined then
-          // without a limit of its own, it would wait for a server that hangs
-          val stopped = CompletableFuture.runAsync(() => ServerUtils.stopServer(directory.toPath))
-          stopped.get(AnswerTimeout, TimeUnit.SECONDS)
-        else server.destroy()
-      catch case _: ExecutionException | _: TimeoutException => server.destroy()
+      val stops = Try(settings(directory).exists(requestStop)).getOrElse(false)
+      if !stops then server.destroy()
       awaitExit(server)
+    IO.delete(directory / ServerUtils.PROPERTIES_FILE_NAME)
+
+  /** Does what `ServerUtils.stopServer` does, which would wait forever for a server that hangs. */
+  private def requestStop(server: ServerSettings): Boolean =
+    URI(s"http://localhost:${server.getPort}/stop").toURL.openConnection() match
+      case connection: HttpURLConnection =>
+        try
+          connection.setConnectTimeout(AnswerTimeout)
+          connection.setReadTimeout(AnswerTimeout)
+          connection.setRequestMethod("POST")
+          connection.setRequestProperty("Content-Type", MediaType)
+          connection.setRequestProperty("Accept", MediaType)
+          server.getAccessToken.ifPresent(connection.setRequestProperty("Access-Token", _))
+          connection.setFixedLengthStreamingMode(0)
+          connection.setDoOutput(true)
+          connection.getOutputStream.close()
+          connection.getResponseCode == HttpURLConnection.HTTP_OK
+        finally connection.disconnect()
 
   private def awaitExit(server: ProcessHandle): Unit =
     try server.onExit().get(StopTimeout, TimeUnit.SECONDS)
@@ -281,8 +295,7 @@ private[sbt] final class TestResourcesServer(directory: File):
         val started =
           if directory == shared then
             // A pipe to this sbt would break when it exits.
-            val command = program.registeredIn(sharedProcess, starter).command(directory)
-            command.builder.redirectOutput(log).start()
+            program.registeredIn(sharedProcess, starter).command(directory).start(Redirect.to(log))
           else program.ownedBySbt(starter).command(directory).start()
         server = Some(started)
         if directory == own then
@@ -341,14 +354,17 @@ private[sbt] object TestResourcesServer:
   /** How to reach the server in a directory, if the sbt that started it wrote all of it. */
   private def settings(directory: File): Option[ServerSettings] =
     // An empty file cannot be read. The timeout is what comes last.
-    Try(ServerUtils.readServerSettings(directory.toPath).toScala).toOption.flatten.filter(_.getClientTimeout.isPresent)
+    Try(ServerUtils.readServerSettings(directory.toPath).toScala).toOption.flatten
+      .filter(server => server.getClientTimeout.isPresent && Ports.contains(server.getPort))
 
   /** How to start the server. Its classpath is only resolved when it starts. */
   final case class Launch(java: String, directory: File, classpath: () => Seq[File])
 
+  private val Ports = 1 to 65535
   // In seconds. The first question a client asks is only answered once the container runs.
   private val ReadTimeout: Integer = 300
   private val StartTimeout = 120L
-  // The server answers before it stops.
-  private val AnswerTimeout = 5L
+  // In milliseconds. The server answers before it stops.
+  private val AnswerTimeout = 5000
+  private val MediaType = "application/x-test-resources+binary"
   private val StopTimeout = 30L
