@@ -201,6 +201,24 @@ class SharedTestResourcesFunctionalSpec extends Specification {
         server?.destroy()
     }
 
+    void "cleaning abandoned Test Resources directories leaves directories without the sbt prefix"() {
+        given:
+        assert sbt.run('micronautTestResourcesStart', 'micronautTestResourcesStop').status() == 0
+        def base = Files.walk(sbt.file('target')).withCloseable { paths ->
+            paths.filter { it.fileName.toString() == 'shared.lock' }.findFirst().orElseThrow().parent
+        }
+        def foreign = Files.createDirectories(base.resolve('999999999'))
+        def abandoned = Files.createDirectories(base.resolve('sbt-999999999'))
+
+        when:
+        def result = sbt.run('test')
+
+        then:
+        result.status() == 0
+        Files.isDirectory(foreign)
+        !Files.exists(abandoned)
+    }
+
     /**
      * Leaves what an sbt leaves that is killed when it has started the shared server, and before the server registers.
      *

@@ -21,6 +21,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import scala.collection.mutable
 import scala.io.Source
+import scala.util.Using
 
 /**
  * The development runtime of one project, which runs until sbt stops watching the project.
@@ -68,8 +69,7 @@ private[sbt] final class DevProcess(name: String, val description: Any, command:
   private def await(): Int =
     val running = synchronized(process)
     // Not inheritIO: when the user runs sbt's client, the output of the server is not on the user's terminal.
-    val output = Source.fromInputStream(running.getInputStream)
-    output.getLines().foreach(DevProcess.say)
+    Using.resource(Source.fromInputStream(running.getInputStream))(_.getLines().foreach(DevProcess.say))
     running.waitFor()
 
   private def start(): Process =

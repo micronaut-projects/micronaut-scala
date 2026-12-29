@@ -147,6 +147,74 @@ class NativeImageFunctionalSpec extends Specification {
         resources(directories.last()) == ['application.properties', 'logback.xml']
     }
 
+    void "native-image uses the AOT-optimised JAR and its resources when AOT is enabled"() {
+        given:
+        script('native-image', "printf '%s\\n' \"\$@\" > '${sbt.file('native-image.txt')}'")
+        sbt.enable('NativeImagePlugin')
+        sbt.settings("""\
+            nativeImageCommand := Seq("${sbt.file('native-image')}")
+            micronautAotEnabled := true
+            micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
+            """.stripIndent())
+
+        when:
+        def result = sbt.run('nativeImage')
+        def arguments = Files.readAllLines(sbt.file('native-image.txt'))
+        def applicationJar = classpath(arguments).find { it.fileName.toString().startsWith('application_') }
+
+        then:
+        result.status() == 0
+        result.output().contains('Optimising the application for the native runtime')
+        applicationJar != null
+        new JarFile(applicationJar.toFile()).withCloseable { jar ->
+            assert jar.getEntry('io/micronaut/aot/generated/AOTApplicationContextConfigurer.class') != null
+            assert jar.getEntry('logback.xml') == null
+            true
+        }
+        def included = resources(Path.of(metadata(arguments).last()))
+        included.contains('application.properties')
+        !included.contains('logback.xml')
+    }
+
+    void "container image plugins optimise for jit unless micronautDockerNative is enabled"() {
+        given:
+        script('docker', """\
+            [ "\$1" = run ] || exit 1
+            for argument in "\$@"; do
+              echo "\$argument" >> '${sbt.file('docker.txt')}'
+              case "\$argument" in *:/opt/graalvm) echo native > "\${argument%%:*}/application";; esac
+            done
+            """.stripIndent())
+        sbt.enable('JavaAppPackaging, GraalVMNativeImagePlugin')
+        sbt.settings("""\
+            dockerExecCommand := Seq("${sbt.file('docker')}")
+            dockerApiVersion := Some(com.typesafe.sbt.packager.docker.DockerApiVersion(1, 40))
+            micronautAotEnabled := true
+            micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
+            """.stripIndent())
+
+        when:
+        def jvm = sbt.run('Docker / stage')
+
+        then:
+        jvm.status() == 0
+        jvm.output().contains('Optimising the application for the jit runtime')
+        !jvm.output().contains('Optimising the application for the native runtime')
+
+        when:
+        Files.writeString(sbt.file('settings.sbt'), Files.readString(sbt.file('settings.sbt')) + '\nmicronautDockerNative := true\n')
+        def nativeResult = sbt.run('Docker / stage')
+        def options = sbt.output('graalvm-native-image/micronaut-metadata.args')
+        def fromFile = Files.readAllLines(options).collect { it[1..-2].replace('\\\\', '\\') }
+        def included = resources(options.resolveSibling(metadata(fromFile).last()))
+
+        then:
+        nativeResult.status() == 0
+        nativeResult.output().contains('Optimising the application for the native runtime')
+        included.contains('application.properties')
+        !included.contains('logback.xml')
+    }
+
     private void script(String name, String text) {
         sbt.write(name, "#!/bin/sh\n$text\n")
         assert sbt.file(name).toFile().setExecutable(true)
@@ -172,7 +240,11 @@ class NativeImageFunctionalSpec extends Specification {
 
     private static boolean replacesMetadataOf(List<String> arguments, String library) {
         arguments.findIndexValues { it == '--exclude-config' }.any { index ->
-            "/libraries/$library-4.2.0.Final.jar" ==~ arguments[index.intValue() + 1]
+            def pattern = arguments[index.intValue() + 1]
+            "/libraries/$library-4.2.0.Final.jar" ==~ pattern &&
+                "C:\\libraries\\$library-4.2.0.Final.jar" ==~ pattern &&
+                "$library-4.2.0.Final.jar" ==~ pattern &&
+                !("/libraries/other-$library-4.2.0.Final.jar" ==~ pattern)
         }
     }
 

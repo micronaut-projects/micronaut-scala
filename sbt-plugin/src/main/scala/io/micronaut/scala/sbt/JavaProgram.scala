@@ -23,6 +23,7 @@ import java.io.File.pathSeparator
 import java.lang.ProcessBuilder.Redirect
 import java.util.UUID
 import scala.io.Source
+import scala.util.Using
 
 /**
  * A Java program with its own process.
@@ -115,7 +116,7 @@ private[sbt] object JavaProgram:
     def run(): (Int, Seq[String]) =
       val process = start()
       process.getOutputStream.close()
-      val lines = Source.fromInputStream(process.getInputStream).getLines().toList
+      val lines = Using.resource(Source.fromInputStream(process.getInputStream))(_.getLines().toList)
       (process.waitFor(), lines)
 
   /** An argument as a line of an argument file. */

@@ -21,6 +21,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
@@ -68,6 +69,7 @@ public final class RegisteredProcess {
         var channel = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
         // before the file is locked too, because it can be there for a later start
         if (!isFor(args[1], channel) || channel.tryLock(LOCKED, 1, false) == null || !isFor(args[1], channel)) {
+            channel.close();
             throw new IllegalStateException("This start was cancelled, or another process is registered in " + file);
         }
         registration = channel;
@@ -105,7 +107,12 @@ public final class RegisteredProcess {
     static Optional<ProcessHandle> find(Path file, Duration timeout) throws IOException, InterruptedException {
         var start = System.nanoTime();
         while (Files.exists(file) && isRegistered(file)) {
-            var id = Files.readString(file);
+            String id;
+            try {
+                id = Files.readString(file);
+            } catch (NoSuchFileException e) {
+                return Optional.empty();
+            }
             if (!id.isEmpty() && id.chars().allMatch(Character::isDigit)) {
                 var process = ProcessHandle.of(Long.parseLong(id));
                 // The program may have ended meanwhile, and another process may have its id.
@@ -127,6 +134,8 @@ public final class RegisteredProcess {
                 return true;
             }
             channel.truncate(0);
+            return false;
+        } catch (NoSuchFileException e) {
             return false;
         }
     }

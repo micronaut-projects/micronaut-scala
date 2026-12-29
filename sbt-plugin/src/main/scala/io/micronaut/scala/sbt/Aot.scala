@@ -21,7 +21,7 @@ import sbt.Keys.*
 import sbt.internal.util.MessageOnlyException
 
 import java.io.File.pathSeparator
-import java.util.Properties
+import java.util.{Locale, Properties}
 import scala.jdk.CollectionConverters.*
 
 /**
@@ -69,7 +69,7 @@ private[sbt] object Aot:
       else Nil
     },
     micronautAotSettings := Map(
-      "graalvm.config.enabled" -> (micronautAotRuntime.value == "native").toString,
+      "graalvm.config.enabled" -> micronautAotRuntime.value.equalsIgnoreCase("native").toString,
       "cached.environment.enabled" -> "true",
       "precompute.environment.properties.enabled" -> "true",
       "deduce.environment.enabled" -> "true",
@@ -114,7 +114,7 @@ private[sbt] object Aot:
         "--classpath",
         (optimizer ++ classes ++ Application.files(libraries, converter)).mkString(pathSeparator),
         "--runtime",
-        micronautAotRuntime.value.toUpperCase,
+        micronautAotRuntime.value.toUpperCase(Locale.ROOT),
         "--package",
         micronautAotPackage.value,
         "--config",

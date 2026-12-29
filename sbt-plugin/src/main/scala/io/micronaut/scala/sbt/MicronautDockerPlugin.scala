@@ -54,6 +54,7 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
 
   override def projectSettings: Seq[Setting[?]] = NativeImageSupport.settings ++ Seq(
     micronautDockerNative := false,
+    micronautAotRuntime := (if micronautDockerNative.value then "native" else micronautAotRuntime.value),
     // sbt-native-packager builds an image with a tool that GraalVM no longer has.
     GraalVMNativeImage / containerBuildImage := Some("ghcr.io/graalvm/native-image-community:25"),
     graalVMNativeImageOptions ++= micronautNativeImageOptions.value :+ s"@$MetadataOptions",

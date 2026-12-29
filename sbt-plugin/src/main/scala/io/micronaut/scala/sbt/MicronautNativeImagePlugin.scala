@@ -44,9 +44,10 @@ object MicronautNativeImagePlugin extends AutoPlugin:
 
   override def projectSettings: Seq[Setting[?]] =
     onRuntimeClasspath ++ NativeImageSupport.settings ++ Seq(
+      micronautAotRuntime := "native",
       NativeImage / fullClasspath := Def.uncached {
         val copies = target.value / "micronaut" / "native-image-classpath"
-        withoutLinks((Runtime / fullClasspath).value, copies, fileConverter.value)
+        withoutLinks(runtimeClasspath.value, copies, fileConverter.value)
       },
       nativeImageOptions ++= micronautNativeImageOptions.value,
       nativeImageOptions := Def.uncached {
@@ -56,6 +57,12 @@ object MicronautNativeImagePlugin extends AutoPlugin:
       },
       nativeImage := Def.uncached(nativeImage.dependsOn(ConfigurationValidation.automatic(Compile)).value)
     )
+
+  private def runtimeClasspath: Def.Initialize[Task[Classpath]] = Def.taskDyn {
+    if micronautAotEnabled.value then
+      Def.task(Attributed.blank((Compile / packageBin).value) +: (Runtime / dependencyClasspath).value)
+    else Def.task((Runtime / fullClasspath).value)
+  }
 
   /**
    * The same classpath without symbolic links. `native-image` reads both a link and what it leads to, so the executable
@@ -106,7 +113,6 @@ private[sbt] object NativeImageSupport:
   private val Repository = "org.graalvm.buildtools" % "graalvm-reachability-metadata" % Versions.reachabilityMetadata
 
   def settings: Seq[Setting[?]] = Seq(
-    micronautAotRuntime := "native",
     libraryDependencies += Repository.artifacts(Artifact(Repository.name, "zip", "zip", "repository")).intransitive() %
       Metadata,
     // Netty uses shared arenas on the versions of Java that have them.
@@ -157,12 +163,20 @@ private[sbt] object NativeImageSupport:
     "(.*/)?package[.]html"
   ).map(_.r)
 
+  private def projectProducts: Def.Initialize[Task[Classpath]] = Def.taskDyn {
+    if micronautAotEnabled.value then
+      Def.task(Attributed.blank((Compile / packageBin).value) +: (Runtime / internalDependencyClasspath).value)
+    else Def.task(((Runtime / exportedProducts).value ++ (Runtime / internalDependencyClasspath).value).distinct)
+  }
+
   /**
    * A directory with metadata for the resources of the application, such as its configuration and that of the logging
    * library. An executable has no resources that nothing names.
    */
   def resources: Def.Initialize[Task[File]] = Def.task {
-    val names = Application.resources(Runtime).value.filterNot(name => NotResources.exists(_.matches(name)))
+    val names = Application
+      .resources(projectProducts.value, fileConverter.value)
+      .filterNot(name => NotResources.exists(_.matches(name)))
     val directory = target.value / "micronaut" / "native-image-resources"
     val includes = names.map(name => Map("pattern" -> Pattern.quote(name)))
     val metadata = Converter.toJsonUnsafe(Map("resources" -> Map("includes" -> includes)))
@@ -180,6 +194,10 @@ private[sbt] object NativeImageSupport:
     // The repository replaces what these libraries say about themselves. Netty, for one, initialises everything at build
     // time, and with it the logging library.
     val overridden = metadata.filter(_.isOverride).flatMap { library =>
-      Seq("--exclude-config", s".*[^a-zA-Z0-9-]${library.getArtifactId}-[0-9][^/]*[.]jar", "^/META-INF/native-image/.*")
+      Seq(
+        "--exclude-config",
+        s"(^|.*[^a-zA-Z0-9-])${Pattern.quote(library.getArtifactId)}-[0-9][^/\\\\]*[.]jar",
+        "^/META-INF/native-image/.*"
+      )
     }
     overridden ++ (if directories.isEmpty then Nil else Seq(s"-H:ConfigurationFileDirectories=${directories.mkString(",")}"))

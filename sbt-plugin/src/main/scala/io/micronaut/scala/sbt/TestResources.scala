@@ -241,6 +241,7 @@ private[sbt] final class TestResourcesServer(directory: File):
   private def deleteAbandoned(): Unit =
     for
       directory <- IO.listFiles(directory)
+      if directory.getName.startsWith(OwnPrefix)
       pid <- directory.getName.stripPrefix(OwnPrefix).toLongOption
       if ProcessHandle.of(pid).isEmpty
     do IO.delete(directory)
@@ -343,8 +344,8 @@ private[sbt] final class TestResourcesServer(directory: File):
   private def mirror(server: Process, log: File): Unit =
     val thread = Thread(
       () =>
-        Using.resource(PrintWriter(log)) { out =>
-          Source.fromInputStream(server.getInputStream).getLines().foreach { line =>
+        Using.resources(PrintWriter(log), Source.fromInputStream(server.getInputStream)) { (out, input) =>
+          input.getLines().foreach { line =>
             out.println(line)
             out.flush()
             System.out.println(s"[test-resources] $line")

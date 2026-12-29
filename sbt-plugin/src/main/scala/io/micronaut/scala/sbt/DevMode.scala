@@ -70,19 +70,27 @@ private[sbt] object DevMode:
     allDependencies ++= {
       if micronautControlPanelEnabled.value then ControlPanel.modules(allDependencies.value) else Nil
     },
-    micronautDevReload := Def.uncached {
-      ConfigurationValidation.automatic(MicronautDev).value
-      TestResources.acquire(Dev).value
-      reload(DevProcess.Key(thisProjectRef.value, Dev), application.value)
-    },
-    micronautTestReload := Def.uncached {
-      ConfigurationValidation.automatic(Test).value
-      TestResources.acquire(ContinuousTests).value
-      reload(DevProcess.Key(thisProjectRef.value, ContinuousTests), tests.value)
-    },
+    micronautDevReload := Def.uncached(reloadAfter(MicronautDev, Dev, application).value),
+    micronautTestReload := Def.uncached(reloadAfter(Test, ContinuousTests, tests).value),
     micronautDevReload / watchOnTermination := stop(Dev).value,
     micronautTestReload / watchOnTermination := stop(ContinuousTests).value
   )
+
+  /**
+   * Validates the configuration, acquires Test Resources, and starts or signals the development runtime in order,
+   * so that invalid configuration does not start a Test Resources server and the launcher sees the acquired server.
+   */
+  private def reloadAfter(
+      configuration: Configuration,
+      mode: String,
+      launch: Def.Initialize[Task[Launch]]
+  ): Def.Initialize[Task[Unit]] = Def.taskDyn {
+    ConfigurationValidation.automatic(configuration).value
+    Def.taskDyn {
+      TestResources.acquire(mode).value
+      Def.task(reload(DevProcess.Key(thisProjectRef.value, mode), launch.value))
+    }
+  }
 
   /**
    * How to start the runtime.

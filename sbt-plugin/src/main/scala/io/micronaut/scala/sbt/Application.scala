@@ -51,11 +51,9 @@ private[sbt] object Application:
     existing(projects(c).value.flatMap(scope => (scope / key).get(data)).flatten)
   }
 
-  /** The names of what the application has besides classes, in all of its projects, as they are on the classpath. */
-  def resources(c: Configuration): Def.Initialize[Task[Seq[String]]] = Def.task {
-    val projects = ((c / exportedProducts).value ++ (c / internalDependencyClasspath).value).distinct
-    files(projects, fileConverter.value).flatMap(entries).filterNot(name => Compiled.exists(name.endsWith)).distinct.sorted
-  }
+  /** The names of what the application has besides classes, in the given project products. */
+  def resources(products: Classpath, converter: xsbti.FileConverter): Seq[String] =
+    files(products, converter).flatMap(entries).filterNot(name => Compiled.exists(name.endsWith)).distinct.sorted
 
   private val Compiled = Seq(".class", ".tasty")
 

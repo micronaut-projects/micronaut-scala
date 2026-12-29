@@ -285,6 +285,22 @@ class DevModeFunctionalSpec extends Specification {
         !classpath.contains('micronaut-dev')
     }
 
+    void "invalid configuration stops development mode before starting Test Resources"() {
+        given:
+        sbt.settings('micronautTestResourcesEnabled := true')
+        sbt.write('src/main/resources/application.properties', 'micronaut.server.prot=8080\n')
+
+        when:
+        def result = sbt.run('micronautDevReload')
+
+        then:
+        result.status() != 0
+        result.output().contains('micronaut.server.prot')
+        Files.walk(sbt.file('target')).withCloseable { paths ->
+            paths.noneMatch { it.fileName.toString().startsWith('sbt-') && it.parent?.fileName?.toString() == 'test-resources' }
+        }
+    }
+
     /** Follows the link as a browser does, which keeps the cookie that the link sets. */
     private static String browse(String link) {
         HttpClient.newBuilder()
