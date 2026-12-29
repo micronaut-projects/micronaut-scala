@@ -91,8 +91,8 @@ means adding the source under `src/main/scala`, tagging the region, and covering
 it in `GuideExamplesSpec` — a snippet that compiles but never runs only proves
 the source parses. The test harness
 runs `dotty.tools.dotc.Main` in-process. Docker is needed only by the
-vulnerability-audit script and by the sbt plugin's specs for Test Resources and container
-images, which are skipped without it.
+vulnerability-audit script and by the sbt plugin's specs that get a database from Test
+Resources or build container images, which are skipped without it.
 
 ## Working On The Plugin
 

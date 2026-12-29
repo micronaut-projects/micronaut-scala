@@ -53,7 +53,7 @@ private[sbt] final case class JavaProgram(
    * @param directory where the file is written
    */
   def command(directory: File): JavaProgram.Command =
-    val argumentFile = directory / s"arguments-${UUID.randomUUID()}"
+    val argumentFile = directory / s"${JavaProgram.ArgumentFile}${UUID.randomUUID()}"
     val all = (options :+ "-cp" :+ classpath.mkString(pathSeparator) :+ mainClass) ++ arguments
     IO.writeLines(argumentFile, all.map(JavaProgram.quoted))
     JavaProgram.Command(java, argumentFile, this.directory, environment)
@@ -90,6 +90,11 @@ private[sbt] final case class JavaProgram(
     )
 
 private[sbt] object JavaProgram:
+
+  private val ArgumentFile = "arguments-"
+
+  /** Deletes the argument files that are left in a directory. */
+  def deleteArguments(directory: File): Unit = IO.delete(IO.listFiles(directory, GlobFilter(s"$ArgumentFile*")))
 
   /** How to start a process whose output and errors arrive in one stream. */
   final case class Command(java: String, argumentFile: File, directory: File, environment: Map[String, String]):

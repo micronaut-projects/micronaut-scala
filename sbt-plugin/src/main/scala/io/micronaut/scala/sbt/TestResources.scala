@@ -211,6 +211,7 @@ private[sbt] final class TestResourcesServer(directory: File):
     if used && users.isEmpty then
       process.foreach(server => stop(server.toHandle, own))
       process = None
+      forget(own)
   }
 
   /** Starts a server that keeps running when sbt exits. */
@@ -222,7 +223,10 @@ private[sbt] final class TestResourcesServer(directory: File):
     sharedServer.fold("an unknown port")((port, _) => s"http://localhost:$port")
   }
 
-  def stopShared(): Unit = alone(findShared.foreach(stop(_, shared)))
+  def stopShared(): Unit = alone {
+    findShared.foreach(stop(_, shared))
+    forget(shared)
+  }
 
   /** Runs while no other sbt looks for, starts or stops the shared server. */
   private def alone[A](action: => A): A = synchronized {
@@ -247,7 +251,11 @@ private[sbt] final class TestResourcesServer(directory: File):
       val stops = Try(settings(directory).exists(requestStop)).getOrElse(false)
       if !stops then server.destroy()
       awaitExit(server)
+
+  /** Deletes the files that have the token of a server that is gone. The sbt that started it may be gone as well. */
+  private def forget(directory: File): Unit =
     IO.delete(directory / ServerUtils.PROPERTIES_FILE_NAME)
+    JavaProgram.deleteArguments(directory)
 
   /** Does what `ServerUtils.stopServer` does, which would wait forever for a server that hangs. */
   private def requestStop(server: ServerSettings): Boolean =
