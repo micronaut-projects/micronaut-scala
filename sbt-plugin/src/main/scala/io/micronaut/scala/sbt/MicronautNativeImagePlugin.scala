@@ -58,7 +58,7 @@ object MicronautNativeImagePlugin extends AutoPlugin:
     )
 
   private def runtimeClasspath: Def.Initialize[Task[Classpath]] = Def.taskDyn {
-    if micronautAotEnabled.value then NativeImageSupport.optimizedClasspath
+    if micronautAotEnabled.value then NativeImageSupport.optimized(Runtime / fullClasspath)
     else Def.task((Runtime / fullClasspath).value)
   }
 
@@ -161,20 +161,19 @@ private[sbt] object NativeImageSupport:
     "(.*/)?package[.]html"
   ).map(_.r)
 
-  /** The application with the classes that Micronaut AOT generates for an executable, and the projects it depends on. */
-  private def optimizedProducts: Def.Initialize[Task[Classpath]] = Def.task {
-    Attributed.blank(Aot.micronautAotNativeJar.value) +: Application.otherProjects.value
+  /**
+   * A runtime classpath with the JAR that Micronaut AOT optimises for an executable, in the place of what this project
+   * has on it. All else stays, because the build may have added to the classpath. This also makes the JAR that is
+   * replaced, and optimises it for the JVM. That takes a moment, and sbt has no classpath without it.
+   */
+  def optimized(classpath: Def.Initialize[Task[Classpath]]): Def.Initialize[Task[Classpath]] = Def.task {
+    val own = ((Runtime / exportedProductsVersioned).value ++ (Compile / exportedProductsVersioned).value).map(_.data.id).toSet
+    val (before, after) = classpath.value.span(entry => !own(entry.data.id))
+    (before :+ Attributed.blank(Aot.micronautAotNativeJar.value)) ++ after.filterNot(entry => own(entry.data.id))
   }
 
-  /**
-   * The runtime classpath with those classes, the JAR that has them first. It does without the JAR that the build
-   * packages, which would be optimised for the JVM only to be left out.
-   */
-  def optimizedClasspath: Def.Initialize[Task[Classpath]] =
-    Def.task(optimizedProducts.value ++ (Runtime / externalDependencyClasspath).value)
-
   private def projectProducts: Def.Initialize[Task[Classpath]] = Def.taskDyn {
-    if micronautAotEnabled.value then optimizedProducts
+    if micronautAotEnabled.value then optimized(Runtime / internalDependencyClasspath)
     else Def.task(((Runtime / exportedProducts).value ++ (Runtime / internalDependencyClasspath).value).distinct)
   }
 

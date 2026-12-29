@@ -51,15 +51,6 @@ private[sbt] object Application:
     existing(projects(c).value.flatMap(scope => (scope / key).get(data)).flatten)
   }
 
-  /** The JARs of the other projects on the runtime classpath. sbt's own classpath of them has this project too. */
-  def otherProjects: Def.Initialize[Task[Classpath]] = Def.taskDyn {
-    val own = Select(thisProjectRef.value)
-    val data = settingsData.value
-    val others = projects(Runtime).value.filterNot(_.project == own)
-    val products = others.flatMap(scope => (scope / exportedProductJarsVersioned).get(data))
-    Def.value(products.join.map(_.flatten.distinct))
-  }
-
   /** The names of what the application has besides classes, in the given project products. */
   def resources(products: Classpath, converter: xsbti.FileConverter): Seq[String] =
     files(products, converter).flatMap(entries).filterNot(name => Compiled.exists(name.endsWith)).distinct.sorted
