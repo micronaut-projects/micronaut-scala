@@ -1,6 +1,6 @@
 [versions]
 asm = "9.11.1"
-caffeine = "3.2.4"
+caffeine = "3.3.1"
 scala3 = "3.9.0"
 # The previous Scala 3 LTS. Published as a second compiler-plugin variant from the same
 # sources; see the `scala-compiler-variant` convention plugin. Named to avoid nesting under
@@ -18,19 +18,19 @@ junit-platform="6.1.3"
 micronaut-test = "5.2.0"
 micronaut-validation = "5.2.1"
 micronaut-serde = "3.2.6"
-micronaut-openapi = "7.3.2"
-micronaut-json-schema = "2.4.0"
+micronaut-openapi = "7.3.3"
+micronaut-json-schema = "2.5.0"
 micronaut-data = "5.2.5"
 micronaut-sql = "7.2.1"
-h2 = "2.5.252"
-jackson = "3.2.2"
+h2 = "2.6.260"
+jackson = "3.3.1"
 native-gradle-plugin = "1.1.21"
 slf4j = "2.0.20"
 spock = "2.5-groovy-6.0"
 tomlj="2.2.0"
-errorprone-gradle-plugin = "5.1.1"
+errorprone-gradle-plugin = "5.2.0"
 nullaway = "0.14.4"
-error_prone_core = "2.52.0"
+error_prone_core = "2.54.0"
 
 #
 # Versions which start with managed- are managed by Micronaut in the sense
@@ -40,9 +40,9 @@ error_prone_core = "2.52.0"
 # BOM entry for them overrides the versions Core's own BOM manages for every
 # application that imports this platform.
 #
-graal = "25.5.5.0.3"
+graal = "25.6.5.1"
 groovy = "6.0.2"
-sonatype-scan = "4.1.2-01"
+sonatype-scan = "4.2.0-02"
 micronaut-docs = "3.0.0"
 
 [libraries]
