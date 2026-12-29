@@ -165,16 +165,21 @@ class SharedTestResourcesFunctionalSpec extends Specification {
     void "a shared server that is slow to start does not take the place of the next one"() {
         given: 'sbt was killed twice when it had started the server, and neither server has registered'
         def first = startAndKill()
+        def firstRead = Files.copy(first, sbt.file('delayed'))
         def second = startAndKill()
         def registration = sbt.output('test-resources/shared/process')
         def expected = Files.readString(registration)
 
-        when:
-        def delayed = java(first)
+        when: 'the first server goes on, whether it has read its arguments by then or not'
+        def unread = java(first)
+        def read = java(firstRead)
 
         then:
-        delayed.waitFor(30, TimeUnit.SECONDS)
-        delayed.exitValue() != 0
+        unread.waitFor(30, TimeUnit.SECONDS)
+        unread.exitValue() != 0
+        read.waitFor(30, TimeUnit.SECONDS)
+        read.exitValue() != 0
+        read.inputReader().text.contains('This start was cancelled')
         Files.readString(registration) == expected
 
         when:
@@ -191,7 +196,8 @@ class SharedTestResourcesFunctionalSpec extends Specification {
         !server.alive
 
         cleanup:
-        delayed?.destroy()
+        unread?.destroy()
+        read?.destroy()
         server?.destroy()
     }
 
