@@ -58,8 +58,7 @@ object MicronautNativeImagePlugin extends AutoPlugin:
     )
 
   private def runtimeClasspath: Def.Initialize[Task[Classpath]] = Def.taskDyn {
-    if micronautAotEnabled.value then
-      Def.task(NativeImageSupport.optimizedProducts.value ++ (Runtime / externalDependencyClasspath).value)
+    if micronautAotEnabled.value then NativeImageSupport.optimizedClasspath
     else Def.task((Runtime / fullClasspath).value)
   }
 
@@ -163,9 +162,16 @@ private[sbt] object NativeImageSupport:
   ).map(_.r)
 
   /** The application with the classes that Micronaut AOT generates for an executable, and the projects it depends on. */
-  def optimizedProducts: Def.Initialize[Task[Classpath]] = Def.task {
+  private def optimizedProducts: Def.Initialize[Task[Classpath]] = Def.task {
     Attributed.blank(Aot.micronautAotNativeJar.value) +: Application.otherProjects.value
   }
+
+  /**
+   * The runtime classpath with those classes, the JAR that has them first. It does without the JAR that the build
+   * packages, which would be optimised for the JVM only to be left out.
+   */
+  def optimizedClasspath: Def.Initialize[Task[Classpath]] =
+    Def.task(optimizedProducts.value ++ (Runtime / externalDependencyClasspath).value)
 
   private def projectProducts: Def.Initialize[Task[Classpath]] = Def.taskDyn {
     if micronautAotEnabled.value then optimizedProducts

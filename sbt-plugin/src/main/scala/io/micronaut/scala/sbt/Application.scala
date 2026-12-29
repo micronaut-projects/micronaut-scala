@@ -51,12 +51,12 @@ private[sbt] object Application:
     existing(projects(c).value.flatMap(scope => (scope / key).get(data)).flatten)
   }
 
-  /** What the other projects add to the runtime classpath. sbt's own classpath of them has this project too. */
+  /** The JARs of the other projects on the runtime classpath. sbt's own classpath of them has this project too. */
   def otherProjects: Def.Initialize[Task[Classpath]] = Def.taskDyn {
     val own = Select(thisProjectRef.value)
     val data = settingsData.value
     val others = projects(Runtime).value.filterNot(_.project == own)
-    val products = others.flatMap(scope => (scope / exportedProductsVersioned).get(data))
+    val products = others.flatMap(scope => (scope / exportedProductJarsVersioned).get(data))
     Def.value(products.join.map(_.flatten.distinct))
   }
 

@@ -197,6 +197,12 @@ class NativeImageFunctionalSpec extends Specification {
             done
             """.stripIndent())
         sbt.enable('JavaAppPackaging, GraalVMNativeImagePlugin')
+        sbt.replace('build.sbt', 'lazy val root = (project in file("."))', '''\
+            lazy val pages = project.settings(scalaVersion := "3.9.0", version := "1.0", exportJars := false)
+
+            lazy val root = (project in file("."))
+              .dependsOn(pages)'''.stripIndent())
+        sbt.write('pages/src/main/resources/public/start.html', '<h1>Hello</h1>')
         sbt.settings("""\
             dockerExecCommand := Seq("${sbt.file('docker')}")
 
@@ -204,25 +210,41 @@ class NativeImageFunctionalSpec extends Specification {
 
             micronautAotEnabled := true
 
-            micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
+            LocalRootProject / micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
             """.stripIndent())
         def nativeJar = 'graalvm-native-image/stage/lib/example.application-0.1.jar'
 
-        when: 'the executable is built, and an image that does not have it'
-        def result = sbt.run('GraalVMNativeImage / packageBin', 'Docker / stage')
+        when:
+        def result = sbt.run('GraalVMNativeImage / packageBin')
+        def nativeNames = libraries(sbt.output(nativeJar).parent)
 
-        then:
+        then: 'nothing is optimised for the JVM, which does not run here'
         result.status() == 0
+        result.output().count('Optimising the application for the native runtime') == 1
+        !result.output().contains('Optimising the application for the jit runtime')
         isOptimised(sbt.output(nativeJar), 'native')
-        isOptimised(imageFiles().find { it.endsWith('lib/example.application-0.1.jar') }, 'jit')
+
+        when: 'an image that does not have the executable'
+        result = sbt.run('Docker / stage')
+        def jvmJar = imageFiles().find { it.endsWith('lib/example.application-0.1.jar') }
+        def jvmNames = imageFiles().findAll { it.parent.endsWith('lib') }*.fileName*.toString().toSorted()
+
+        then: 'it has the same libraries, with the same names'
+        result.status() == 0
+        result.output().count('Optimising the application') == 1
+        isOptimised(jvmJar, 'jit')
+        isOptimised(sbt.output(nativeJar), 'native')
+        nativeNames.contains('pages.pages-1.0.jar')
+        nativeNames == jvmNames
 
         and:
         def options = sbt.output('graalvm-native-image/micronaut-metadata.args')
         def fromFile = Files.readAllLines(options).collect { it[1..-2].replace('\\\\', '\\') }
-        resources(options.resolveSibling(metadata(fromFile).last())) == ['application.properties']
+        resources(options.resolveSibling(metadata(fromFile).last())) == ['application.properties', 'public/start.html']
 
         when: 'the image has the executable'
         Files.delete(sbt.output(nativeJar))
+        Files.delete(sbt.output('aot/generated'))
         Files.writeString(sbt.file('settings.sbt'), Files.readString(sbt.file('settings.sbt')) + '\nmicronautDockerNative := true\n')
         result = sbt.run('Docker / stage')
 
@@ -230,6 +252,7 @@ class NativeImageFunctionalSpec extends Specification {
         result.status() == 0
         isOptimised(sbt.output(nativeJar), 'native')
         imageFiles()*.fileName*.toString() == ['application']
+        !result.output().contains('Optimising the application for the jit runtime')
 
         when: 'the application is packaged for the JVM in the same build'
         result = sbt.run('stage')
@@ -237,6 +260,10 @@ class NativeImageFunctionalSpec extends Specification {
         then:
         result.status() == 0
         isOptimised(sbt.output('universal/stage/lib/example.application-0.1.jar'), 'jit')
+    }
+
+    private static List<String> libraries(Path directory) {
+        Files.list(directory).withCloseable { files -> files.map { it.fileName.toString() }.sorted().toList() }
     }
 
     /** Whether a JAR has generated classes that take the place of its logback.xml, for one runtime and not the other. */

@@ -22,6 +22,7 @@ import com.typesafe.sbt.packager.Keys.{
   executableScriptName,
   scriptClasspathOrdering
 }
+import com.typesafe.sbt.packager.archetypes.JavaAppPackaging
 import com.typesafe.sbt.packager.docker.DockerPlugin
 import com.typesafe.sbt.packager.docker.DockerPlugin.autoImport.*
 import com.typesafe.sbt.packager.graalvmnativeimage.GraalVMNativeImagePlugin
@@ -30,6 +31,7 @@ import com.typesafe.sbt.packager.universal.UniversalPlugin.autoImport.containerB
 import io.micronaut.scala.sbt.MicronautPlugin.autoImport.*
 import sbt.*
 import sbt.Keys.*
+import sbtcompat.PluginCompat
 
 /**
  * Settings for the image of a Micronaut application, for a build that enables `JavaAppPackaging` or `DockerPlugin` of
@@ -69,17 +71,28 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
     }
   ) ++ nativeDockerImage
 
-  /** The classpath of the application, with the JAR that is optimised for executables. */
+  /** The classpath of the executable, with the names that sbt-native-packager gives the same JARs in other packages. */
   private def nativeClasspath: Def.Initialize[Task[Seq[(xsbti.HashedVirtualFileRef, String)]]] = Def.taskDyn {
-    val classpath = scriptClasspathOrdering.value
     if micronautAotEnabled.value then
       Def.task {
-        val packaged = (Compile / packageBin).value
-        val optimized = Aot.micronautAotNativeJar.value
-        classpath.map((jar, name) => (if jar.id == packaged.id then optimized else jar) -> name)
+        val converter = fileConverter.value
+        val classpath = NativeImageSupport.optimizedClasspath.value
+        val application = jarName(projectID.value, (Compile / packageBin / artifact).value)
+        val names = application +: classpath.tail.map { jar =>
+          val known =
+            for
+              module <- jar.metadata.get(PluginCompat.moduleIDStr).map(PluginCompat.parseModuleIDStrAttribute)
+              artifact <- jar.metadata.get(PluginCompat.artifactStr).map(PluginCompat.parseArtifactStrAttribute)
+            yield jarName(module, artifact)
+          known.getOrElse(converter.toPath(jar.data).getFileName.toString)
+        }
+        classpath.map(_.data).zip(names.map("lib/" + _)).distinct
       }
-    else Def.task(classpath)
+    else Def.task(scriptClasspathOrdering.value)
   }
+
+  private def jarName(module: ModuleID, artifact: Artifact): String =
+    JavaAppPackaging.makeJarName(module.organization, module.name, module.revision, artifact.name, artifact.classifier)
 
   // What depends on the metadata goes into a file, because the options of sbt-native-packager are a setting.
   private val MetadataOptions = "micronaut-metadata.args"
@@ -117,5 +130,15 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
       Docker / mappings := Def.taskIf {
         if micronautDockerNative.value then Seq((GraalVMNativeImage / packageBin).value -> executable.value)
         else (Docker / mappings).value
-      }.value
+      }.value,
+      // The packager looks for the JARs that the build packages, and makes all of them for that. This image has none.
+      Docker / dockerGroupLayers := Def.uncached(Def.taskIf {
+        if micronautDockerNative.value then executableLayer(executable.value)
+        else (Docker / dockerGroupLayers).value
+      }.value)
     )
+
+  /** Puts the executable into the layer that has the start script of an application on the JVM. */
+  private def executableLayer(executable: String): PartialFunction[(xsbti.HashedVirtualFileRef, String), Int] = {
+    case (_, path) if path == executable => 4
+  }
