@@ -51,8 +51,11 @@ class NativeImageNativeSpec extends Specification {
         process.consumeProcessOutputStream(text)
 
         then:
-        new PollingConditions(timeout: 30, delay: 0.1).eventually { assert server.get('/hello') == 'Hello' : text }
+        new PollingConditions(timeout: 30, delay: 0.1).eventually { assert server.get('/hello') == 'Hello' : "running: $process.alive\n$text" }
         server.get('/names?names=Joe&names=Ann&last=Bob') == 'Ann, Joe, Bob'
+
+        and: 'it logs in the format of logback.xml'
+        text.contains('\nINFO  io.micronaut.runtime.Micronaut - Startup completed')
 
         cleanup:
         process?.destroy()

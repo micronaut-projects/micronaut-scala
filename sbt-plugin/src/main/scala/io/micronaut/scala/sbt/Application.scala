@@ -18,6 +18,10 @@ package io.micronaut.scala.sbt
 import sbt.*
 import sbt.Keys.*
 
+import java.util.zip.ZipFile
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
+
 /**
  * The classes, sources and libraries of the application, which may span several projects of the build.
  */
@@ -46,6 +50,19 @@ private[sbt] object Application:
     val data = settingsData.value
     existing(projects(c).value.flatMap(scope => (scope / key).get(data)).flatten)
   }
+
+  /** The names of what the application has besides classes, in all of its projects, as they are on the classpath. */
+  def resources(c: Configuration): Def.Initialize[Task[Seq[String]]] = Def.task {
+    val projects = ((c / exportedProducts).value ++ (c / internalDependencyClasspath).value).distinct
+    files(projects, fileConverter.value).flatMap(entries).filterNot(name => Compiled.exists(name.endsWith)).distinct.sorted
+  }
+
+  private val Compiled = Seq(".class", ".tasty")
+
+  private def entries(classes: File): Seq[String] =
+    if classes.isDirectory then
+      classes.allPaths.get().filter(_.isFile).map(file => IO.relativize(classes, file).get.replace('\\', '/'))
+    else Using.resource(ZipFile(classes))(_.entries.asScala.filterNot(_.isDirectory).map(_.getName).toList)
 
   /** What a classpath consists of besides libraries: this project and those it depends on, each in a configuration. */
   private def projects(c: Configuration): Def.Initialize[Task[Seq[Scope]]] = Def.task {

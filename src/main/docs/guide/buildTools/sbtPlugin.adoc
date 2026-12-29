@@ -170,7 +170,8 @@ lazy val root = (project in file("."))
 
 The plugin supplies the options that Micronaut needs and the
 link:https://github.com/oracle/graalvm-reachability-metadata[reachability metadata] of the
-libraries. Add your own options to `nativeImageOptions`.
+libraries. It also puts the resources of the application into the executable, such as
+`application.yml` and `logback.xml`. Add your own options to `nativeImageOptions`.
 
 == Container Images
 

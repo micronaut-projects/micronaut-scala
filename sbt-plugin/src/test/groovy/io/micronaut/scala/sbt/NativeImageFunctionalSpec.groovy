@@ -23,6 +23,12 @@ class NativeImageFunctionalSpec extends Specification {
         script('native-image', "printf '%s\\n' \"\$@\" > '${sbt.file('native-image.txt')}'")
         sbt.enable('NativeImagePlugin')
         sbt.settings("nativeImageCommand := Seq(\"${sbt.file('native-image')}\")")
+        sbt.replace('build.sbt', 'lazy val root = (project in file("."))', '''\
+            lazy val pages = project.settings(scalaVersion := "3.9.0")
+
+            lazy val root = (project in file("."))
+              .dependsOn(pages)'''.stripIndent())
+        sbt.write('pages/src/main/resources/public/start page.html', '<h1>Hello</h1>')
 
         when:
         def result = sbt.run('nativeImage')
@@ -38,7 +44,19 @@ class NativeImageFunctionalSpec extends Specification {
         replacesMetadataOf(arguments, 'netty-buffer')
         def directories = metadata(arguments).collect { Path.of(it) }
         directories.any { it.toString().contains('logback-classic') }
-        directories.every { hasMetadata(it) }
+        directories.init().every { hasMetadata(it) }
+
+        and: 'an executable only has the resources that something names'
+        resources(directories.last()) == ['application.properties', 'logback.xml', 'public/start page.html']
+
+        when:
+        Files.delete(sbt.file('src/main/resources/logback.xml'))
+        sbt.write('src/main/resources/application-prod.yml', 'greeting: Hello')
+        def next = sbt.run('nativeImage')
+
+        then:
+        next.status() == 0
+        resources(directories.last()) == ['application-prod.yml', 'application.properties', 'public/start page.html']
     }
 
     void "a container builds the executable, and the image has nothing but that"() {
@@ -96,8 +114,9 @@ class NativeImageFunctionalSpec extends Specification {
         arguments.containsAll('--no-fallback', '-H:+SharedArenaSupport', '@micronaut-metadata.args')
         replacesMetadataOf(fromFile, 'netty-buffer')
         def directories = metadata(fromFile).collect { options.resolveSibling(it) }
-        directories.size() > 1
-        directories.every { hasMetadata(it) }
+        directories.size() > 2
+        directories.init().every { hasMetadata(it) }
+        resources(directories.last()) == ['application.properties', 'logback.xml']
     }
 
     private void script(String name, String text) {
@@ -135,5 +154,12 @@ class NativeImageFunctionalSpec extends Specification {
 
     private static boolean hasMetadata(Path directory) {
         Files.exists(directory.resolve('reachability-metadata.json'))
+    }
+
+    /** The files of the application that the metadata in a directory names, besides its bean definitions. */
+    private static List<String> resources(Path directory) {
+        def metadata = Files.readString(directory.resolve('resource-config.json'))
+        def names = metadata.findAll(/\{"pattern":"\\\\Q(.+?)\\\\E"}/) { it[1] }
+        names.findAll { !it.startsWith('META-INF/micronaut/') }
     }
 }

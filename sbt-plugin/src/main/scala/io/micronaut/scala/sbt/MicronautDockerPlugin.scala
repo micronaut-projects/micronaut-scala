@@ -73,7 +73,8 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
     val directory = (GraalVMNativeImage / target).value
     val metadata = NativeImageSupport.metadata.value
     IO.delete(directory / "micronaut-metadata")
-    val copies = NativeImageSupport.directories(metadata).zipWithIndex.map { (original, index) =>
+    val directories = NativeImageSupport.directories(metadata) :+ NativeImageSupport.resources.value
+    val copies = directories.zipWithIndex.map { (original, index) =>
       val copy = s"micronaut-metadata/$index"
       IO.copyDirectory(original, directory / copy)
       copy

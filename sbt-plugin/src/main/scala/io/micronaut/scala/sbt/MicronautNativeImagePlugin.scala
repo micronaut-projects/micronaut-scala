@@ -23,7 +23,10 @@ import sbt.Keys.*
 import sbt.internal.util.MessageOnlyException
 import sbtnativeimage.NativeImagePlugin
 import sbtnativeimage.NativeImagePlugin.autoImport.*
+import sjsonnew.BasicJsonProtocol.*
+import sjsonnew.support.scalajson.unsafe.{CompactPrinter, Converter}
 
+import java.util.regex.Pattern
 import scala.jdk.CollectionConverters.*
 
 /**
@@ -44,8 +47,8 @@ object MicronautNativeImagePlugin extends AutoPlugin:
       nativeImageOptions ++= micronautNativeImageOptions.value,
       nativeImageOptions := Def.uncached {
         val metadata = NativeImageSupport.metadata.value
-        nativeImageOptions.value ++
-          NativeImageSupport.metadataOptions(metadata, NativeImageSupport.directories(metadata).map(_.toString))
+        val directories = NativeImageSupport.directories(metadata) :+ NativeImageSupport.resources.value
+        nativeImageOptions.value ++ NativeImageSupport.metadataOptions(metadata, directories.map(_.toString))
       },
       nativeImage := Def.uncached(nativeImage.dependsOn(ConfigurationValidation.automatic(Compile)).value)
     )
@@ -113,6 +116,32 @@ private[sbt] object NativeImageSupport:
   /** The directories that have the metadata. Some libraries have none there, so that only what they bring is left out. */
   def directories(metadata: Seq[DirectoryConfiguration]): Seq[File] =
     metadata.map(_.getDirectory.toFile).filter(_.isDirectory)
+
+  // Those that GraalVM's own build plugins leave out.
+  private val NotResources = Seq(
+    "META-INF/services/.*",
+    "META-INF/native-image/.*",
+    "META-INF/maven/.*",
+    "META-INF/MANIFEST[.]MF",
+    "META-INF/LICENSE.*",
+    "META-INF/NOTICE.*",
+    "META-INF/.*[.](md|adoc)",
+    "META-INF/INDEX[.]LIST",
+    "(.*/)?package[.]html"
+  ).map(_.r)
+
+  /**
+   * A directory with metadata for the resources of the application, such as its configuration and that of the logging
+   * library. An executable has no resources that nothing names.
+   */
+  def resources: Def.Initialize[Task[File]] = Def.task {
+    val names = Application.resources(Runtime).value.filterNot(name => NotResources.exists(_.matches(name)))
+    val directory = target.value / "micronaut" / "native-image-resources"
+    val includes = names.map(name => Map("pattern" -> Pattern.quote(name)))
+    val metadata = Converter.toJsonUnsafe(Map("resources" -> Map("includes" -> includes)))
+    IO.write(directory / "resource-config.json", CompactPrinter(metadata))
+    directory
+  }
 
   /**
    * The options with which `native-image` uses metadata.
