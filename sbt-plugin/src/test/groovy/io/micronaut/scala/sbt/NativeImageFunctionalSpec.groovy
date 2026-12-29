@@ -298,6 +298,52 @@ class NativeImageFunctionalSpec extends Specification {
         isOptimised(sbt.output('universal/stage/lib/example.application-0.1.jar'), 'jit')
     }
 
+    void "the JAR of each builder is optimised for the classpath that it has"() {
+        given:
+        script('native-image', "printf '%s\\n' \"\$@\" > '${sbt.file('native-image.txt')}'")
+        script('docker', """\
+            [ "\$1" = run ] || exit 1
+            for argument in "\$@"; do
+              case "\$argument" in *:/opt/graalvm) echo native > "\${argument%%:*}/application";; esac
+            done
+            """.stripIndent())
+        sbt.enable('JavaAppPackaging, NativeImagePlugin, GraalVMNativeImagePlugin')
+        sbt.settings("""\
+            nativeImageCommand := Seq("${sbt.file('native-image')}")
+
+            dockerExecCommand := Seq("${sbt.file('docker')}")
+
+            dockerApiVersion := Some(com.typesafe.sbt.packager.docker.DockerApiVersion(1, 40))
+
+            micronautAotEnabled := true
+
+            Runtime / fullClasspath := Def.uncached {
+              val local = fileConverter.value.toVirtualFile(file("${sbt.file('local.jar')}").toPath)
+              (Runtime / fullClasspath).value :+ Attributed.blank[xsbti.HashedVirtualFileRef](local)
+            }
+
+            scriptClasspathOrdering +=
+              fileConverter.value.toVirtualFile(file("${sbt.file('container.jar')}").toPath) -> "lib/container.jar"
+            """.stripIndent())
+        jarWith(sbt.file('local.jar'), 'io.reactivex.Single')
+        jarWith(sbt.file('container.jar'), OPTIONAL_TYPE)
+
+        when: 'both run at the same time'
+        def result = sbt.run('all nativeImage GraalVMNativeImage/packageBin')
+        def arguments = Files.readAllLines(sbt.file('native-image.txt'))
+        def local = classpath(arguments).find { it.fileName.toString().startsWith('application_') }
+        def container = sbt.output('graalvm-native-image/stage/lib/example.application-0.1.jar')
+
+        then:
+        result.status() == 0
+        saysMissing(local, OPTIONAL_TYPE)
+        !saysMissing(local, 'io.reactivex.Single')
+
+        and:
+        !saysMissing(container, OPTIONAL_TYPE)
+        saysMissing(container, 'io.reactivex.Single')
+    }
+
     private static List<String> libraries(Path directory) {
         Files.list(directory).withCloseable { files -> files.map { it.fileName.toString() }.sorted().toList() }
     }

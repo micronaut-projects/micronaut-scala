@@ -58,19 +58,19 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
 
   override def projectConfigurations: Seq[Configuration] = Seq(NativeImageSupport.Metadata)
 
-  override def projectSettings: Seq[Setting[?]] = NativeImageSupport.settings ++ Seq(
+  override def projectSettings: Seq[Setting[?]] = NativeImageSupport.settings ++ aotSettings ++ Seq(
     micronautDockerNative := false,
     // sbt-native-packager builds an image with a tool that GraalVM no longer has.
     GraalVMNativeImage / containerBuildImage := Some("ghcr.io/graalvm/native-image-community:25"),
     graalVMNativeImageOptions ++= micronautNativeImageOptions.value :+ s"@$MetadataOptions",
-    Aot.micronautAotNativeClasspath := Def.uncached(
-      Aot.micronautAotNativeClasspath.value ++ scriptClasspathOrdering.value.map(_._1)
-    ),
     GraalVMNativeImage / scriptClasspathOrdering := Def.uncached(nativeClasspath.value),
     GraalVMNativeImage / packageBin := Def.uncached {
       (GraalVMNativeImage / packageBin).dependsOn(ConfigurationValidation.automatic(Compile), writeMetadataOptions).value
     }
   ) ++ nativeDockerImage
+
+  private def aotSettings: Seq[Setting[?]] =
+    Aot.nativeSettings(GraalVMNativeImage, Def.task(scriptClasspathOrdering.value.map(_._1)))
 
   /** The classpath that the build gives the application in every package, with the JAR that is optimised for executables. */
   private def nativeClasspath: Def.Initialize[Task[Seq[(xsbti.HashedVirtualFileRef, String)]]] = Def.taskDyn {
@@ -78,7 +78,7 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
     if micronautAotEnabled.value then
       Def.task {
         val packaged = (Compile / packageBin).value
-        val optimized = Aot.micronautAotNativeJar.value
+        val optimized = (GraalVMNativeImage / Aot.micronautAotNativeJar).value
         classpath.map((jar, name) => (if jar.id == packaged.id then optimized else jar) -> name)
       }
     else Def.task(classpath)
@@ -93,9 +93,9 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
    */
   private def writeMetadataOptions: Def.Initialize[Task[Unit]] = Def.task {
     val directory = (GraalVMNativeImage / target).value
-    val metadata = NativeImageSupport.metadata.value
+    val metadata = NativeImageSupport.micronautLibraryMetadata.value
     IO.delete(directory / "micronaut-metadata")
-    val directories = NativeImageSupport.directories(metadata) :+ NativeImageSupport.resources.value
+    val directories = NativeImageSupport.directories(metadata) :+ NativeImageSupport.resources(GraalVMNativeImage).value
     val copies = directories.zipWithIndex.map { (original, index) =>
       val copy = s"micronaut-metadata/$index"
       IO.copyDirectory(original, directory / copy)

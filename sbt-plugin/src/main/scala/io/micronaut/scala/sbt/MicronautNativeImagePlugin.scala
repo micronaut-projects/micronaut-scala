@@ -43,25 +43,23 @@ object MicronautNativeImagePlugin extends AutoPlugin:
   override def projectConfigurations: Seq[Configuration] = Seq(NativeImageSupport.Metadata)
 
   override def projectSettings: Seq[Setting[?]] =
-    onRuntimeClasspath ++ NativeImageSupport.settings ++ Seq(
-      Aot.micronautAotNativeClasspath := Def.uncached(
-        Aot.micronautAotNativeClasspath.value ++ (Runtime / fullClasspath).value.map(_.data)
-      ),
+    val classpath = Def.task((Runtime / fullClasspath).value.map(_.data))
+    onRuntimeClasspath ++ NativeImageSupport.settings ++ Aot.nativeSettings(NativeImage, classpath) ++ Seq(
       NativeImage / fullClasspath := Def.uncached {
         val copies = target.value / "micronaut" / "native-image-classpath"
         withoutLinks(runtimeClasspath.value, copies, fileConverter.value)
       },
       nativeImageOptions ++= micronautNativeImageOptions.value,
       nativeImageOptions := Def.uncached {
-        val metadata = NativeImageSupport.metadata.value
-        val directories = NativeImageSupport.directories(metadata) :+ NativeImageSupport.resources.value
+        val metadata = NativeImageSupport.micronautLibraryMetadata.value
+        val directories = NativeImageSupport.directories(metadata) :+ NativeImageSupport.resources(NativeImage).value
         nativeImageOptions.value ++ NativeImageSupport.metadataOptions(metadata, directories.map(_.toString))
       },
       nativeImage := Def.uncached(nativeImage.dependsOn(ConfigurationValidation.automatic(Compile)).value)
     )
 
   private def runtimeClasspath: Def.Initialize[Task[Classpath]] = Def.taskDyn {
-    if micronautAotEnabled.value then NativeImageSupport.optimized(Runtime / fullClasspath)
+    if micronautAotEnabled.value then NativeImageSupport.optimized(NativeImage, Runtime / fullClasspath)
     else Def.task((Runtime / fullClasspath).value)
   }
 
@@ -111,17 +109,22 @@ private[sbt] object NativeImageSupport:
   /** Holds the repository of metadata that GraalVM's own build plugins use. */
   val Metadata: Configuration = config("micronautReachabilityMetadata").hide
 
+  /** The metadata of the libraries on the runtime classpath. */
+  val micronautLibraryMetadata: TaskKey[Seq[DirectoryConfiguration]] =
+    taskKey[Seq[DirectoryConfiguration]]("The metadata that native-image needs for the libraries of the application.")
+
   private val Repository = "org.graalvm.buildtools" % "graalvm-reachability-metadata" % Versions.reachabilityMetadata
 
   def settings: Seq[Setting[?]] = Seq(
     libraryDependencies += Repository.artifacts(Artifact(Repository.name, "zip", "zip", "repository")).intransitive() %
       Metadata,
     // Netty uses shared arenas on the versions of Java that have them.
-    micronautNativeImageOptions := Seq("--no-fallback", "-H:+SharedArenaSupport")
+    micronautNativeImageOptions := Seq("--no-fallback", "-H:+SharedArenaSupport"),
+    // A task of its own, because two builders that run at the same time would both unpack the repository.
+    micronautLibraryMetadata := Def.uncached(metadata.value)
   )
 
-  /** The metadata of the libraries on the runtime classpath. */
-  def metadata: Def.Initialize[Task[Seq[DirectoryConfiguration]]] = Def.task {
+  private def metadata: Def.Initialize[Task[Seq[DirectoryConfiguration]]] = Def.task {
     val report = update.value
     val archive = report
       .configuration(ConfigRef(Metadata.name))
@@ -168,27 +171,34 @@ private[sbt] object NativeImageSupport:
    * A runtime classpath with the JAR that Micronaut AOT optimises for an executable, in the place of what this project
    * has on it. All else stays, because the build may have added to the classpath. This also makes the JAR that is
    * replaced, and optimises it for the JVM. That takes a moment, and sbt has no classpath without it.
+   *
+   * @param builder the configuration that builds the executable
    */
-  def optimized(classpath: Def.Initialize[Task[Classpath]]): Def.Initialize[Task[Classpath]] = Def.task {
+  def optimized(
+      builder: Configuration,
+      classpath: Def.Initialize[Task[Classpath]]
+  ): Def.Initialize[Task[Classpath]] = Def.task {
     val own = ((Runtime / exportedProductsVersioned).value ++ (Compile / exportedProductsVersioned).value).map(_.data.id).toSet
     val (before, after) = classpath.value.span(entry => !own(entry.data.id))
-    (before :+ Attributed.blank(Aot.micronautAotNativeJar.value)) ++ after.filterNot(entry => own(entry.data.id))
+    (before :+ Attributed.blank((builder / Aot.micronautAotNativeJar).value)) ++ after.filterNot(entry => own(entry.data.id))
   }
 
-  private def projectProducts: Def.Initialize[Task[Classpath]] = Def.taskDyn {
-    if micronautAotEnabled.value then optimized(Runtime / internalDependencyClasspath)
+  private def projectProducts(builder: Configuration): Def.Initialize[Task[Classpath]] = Def.taskDyn {
+    if micronautAotEnabled.value then optimized(builder, Runtime / internalDependencyClasspath)
     else Def.task(((Runtime / exportedProducts).value ++ (Runtime / internalDependencyClasspath).value).distinct)
   }
 
   /**
    * A directory with metadata for the resources of the application, such as its configuration and that of the logging
    * library. An executable has no resources that nothing names.
+   *
+   * @param builder the configuration that builds the executable
    */
-  def resources: Def.Initialize[Task[File]] = Def.task {
+  def resources(builder: Configuration): Def.Initialize[Task[File]] = Def.task {
     val names = Application
-      .resources(projectProducts.value, fileConverter.value)
+      .resources(projectProducts(builder).value, fileConverter.value)
       .filterNot(name => NotResources.exists(_.matches(name)))
-    val directory = target.value / "micronaut" / "native-image-resources"
+    val directory = target.value / "micronaut" / s"${builder.name}-resources"
     val includes = names.map(name => Map("pattern" -> Pattern.quote(name)))
     val metadata = Converter.toJsonUnsafe(Map("resources" -> Map("includes" -> includes)))
     IO.write(directory / "resource-config.json", CompactPrinter(metadata))

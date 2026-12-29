@@ -33,15 +33,12 @@ private[sbt] object Aot:
   val Optimizer: Configuration = config("micronautOptimizer").hide
 
   /**
-   * The application for a native executable. It is not the JAR that the build packages, because one build can make an
-   * executable and also run the application on the JVM.
+   * The application for the native executable of a builder, which is the configuration that this is in. It is not the JAR
+   * that the build packages, because one build can make an executable and also run the application on the JVM. Nor do two
+   * builders share it, because the build may have added something to the classpath of only one.
    */
   val micronautAotNativeJar: TaskKey[xsbti.HashedVirtualFileRef] =
     taskKey[xsbti.HashedVirtualFileRef]("The JAR of the application that Micronaut AOT optimises for native executables.")
-
-  /** What the executables that the build makes run with. The build may have added to it, so it can be more than the libraries. */
-  val micronautAotNativeClasspath: TaskKey[Seq[xsbti.HashedVirtualFileRef]] =
-    taskKey[Seq[xsbti.HashedVirtualFileRef]]("The classpath that Micronaut AOT optimises native executables for.")
 
   private val MainClass = "io.micronaut.aot.cli.Main"
   private val Services = "META-INF/services/"
@@ -92,38 +89,55 @@ private[sbt] object Aot:
     micronautAot := Def.uncached(
       generate(micronautAotRuntime, "aot", Def.task(Application.libraries(Runtime).value.map(_.data))).value
     ),
-    micronautAotNativeClasspath := Def.uncached(Nil),
     // Not the mappings: the tests run against the application as it was compiled, in a JAR that sbt makes from them too.
     Compile / packageBin / packageConfiguration := Def.taskDyn {
       val plain = (Compile / packageBin / packageConfiguration).value
       if micronautAotEnabled.value then
         Def.task(optimized(plain, plain.jar, micronautAot.value, fileConverter.value))
       else Def.task(plain)
-    }.value,
-    micronautAotNativeJar := Def.uncached(packageNative.value)
+    }.value
   )
 
-  private def packageNative: Def.Initialize[Task[xsbti.HashedVirtualFileRef]] = Def.task {
+  /**
+   * Settings for something that builds a native executable.
+   *
+   * @param builder its configuration
+   * @param classpath what the executable runs with, which is more than the libraries if the build added something
+   */
+  def nativeSettings(
+      builder: Configuration,
+      classpath: Def.Initialize[Task[Seq[xsbti.HashedVirtualFileRef]]]
+  ): Seq[Setting[?]] = Seq(
+    builder / micronautAotNativeJar := Def.uncached(packageNative(s"aot-${builder.name}", nativeLibraries(classpath)).value)
+  )
+
+  private def packageNative(
+      directoryName: String,
+      dependencies: Def.Initialize[Task[Seq[xsbti.HashedVirtualFileRef]]]
+  ): Def.Initialize[Task[xsbti.HashedVirtualFileRef]] = Def.task {
     val converter = fileConverter.value
-    val generated = generate(Def.setting("native"), "aot-native", nativeLibraries).value
+    val generated = generate(Def.setting("native"), directoryName, dependencies).value
     val plain = Pkg.Configuration(
       (Compile / packageBin / mappings).value,
       (Compile / packageBin / artifactPath).value,
       (Compile / packageBin / packageOptions).value
     )
-    val jar = target.value / "micronaut" / "aot-native" / converter.toPath(plain.jar).getFileName.toString
+    val jar = target.value / "micronaut" / directoryName / converter.toPath(plain.jar).getFileName.toString
     Pkg(optimized(plain, converter.toVirtualFile(jar.toPath), generated, converter), converter, streams.value.log)
   }
 
-  private def nativeLibraries: Def.Initialize[Task[Seq[xsbti.HashedVirtualFileRef]]] = Def.task {
+  /** The classpath without what the build itself compiles. */
+  private def nativeLibraries(
+      classpath: Def.Initialize[Task[Seq[xsbti.HashedVirtualFileRef]]]
+  ): Def.Initialize[Task[Seq[xsbti.HashedVirtualFileRef]]] = Def.task {
     val products = Application.productIds(Runtime).value
-    micronautAotNativeClasspath.value.filterNot(entry => products(entry.id)).distinctBy(_.id)
+    classpath.value.filterNot(entry => products(entry.id)).distinctBy(_.id)
   }
 
   /**
    * Generates classes for a runtime.
    *
-   * @param directoryName the name of the directory for them, which no other runtime may use
+   * @param directoryName the name of the directory for them, which nothing else may use
    * @param dependencies what the application runs with, besides what the build compiles
    */
   private def generate(
