@@ -110,7 +110,7 @@ public final class RegisteredProcess {
             String id;
             try {
                 id = Files.readString(file);
-            } catch (NoSuchFileException e) {
+            } catch (NoSuchFileException _) {
                 return Optional.empty();
             }
             if (!id.isEmpty() && id.chars().allMatch(Character::isDigit)) {
@@ -135,7 +135,7 @@ public final class RegisteredProcess {
             }
             channel.truncate(0);
             return false;
-        } catch (NoSuchFileException e) {
+        } catch (NoSuchFileException _) {
             return false;
         }
     }
