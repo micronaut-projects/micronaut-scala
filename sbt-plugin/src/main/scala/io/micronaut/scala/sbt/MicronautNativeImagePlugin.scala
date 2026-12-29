@@ -26,6 +26,7 @@ import sbtnativeimage.NativeImagePlugin.autoImport.*
 import sjsonnew.BasicJsonProtocol.*
 import sjsonnew.support.scalajson.unsafe.{CompactPrinter, Converter}
 
+import java.nio.file.Files
 import java.util.regex.Pattern
 import scala.jdk.CollectionConverters.*
 
@@ -43,7 +44,10 @@ object MicronautNativeImagePlugin extends AutoPlugin:
 
   override def projectSettings: Seq[Setting[?]] =
     onRuntimeClasspath ++ NativeImageSupport.settings ++ Seq(
-      NativeImage / fullClasspath := (Runtime / fullClasspath).value,
+      NativeImage / fullClasspath := Def.uncached {
+        val copies = target.value / "micronaut" / "native-image-classpath"
+        withoutLinks((Runtime / fullClasspath).value, copies, fileConverter.value)
+      },
       nativeImageOptions ++= micronautNativeImageOptions.value,
       nativeImageOptions := Def.uncached {
         val metadata = NativeImageSupport.metadata.value
@@ -52,6 +56,28 @@ object MicronautNativeImagePlugin extends AutoPlugin:
       },
       nativeImage := Def.uncached(nativeImage.dependsOn(ConfigurationValidation.automatic(Compile)).value)
     )
+
+  /**
+   * The same classpath without symbolic links. `native-image` reads both a link and what it leads to, so the executable
+   * would have every resource twice, and Micronaut does not start with two copies of its configuration. On Linux, sbt
+   * makes the JAR of a project a link to its cache, where the name of the file does not end in `.jar`.
+   *
+   * @param directory where to put the JARs that need their names back
+   */
+  private def withoutLinks(classpath: Classpath, directory: File, converter: xsbti.FileConverter): Classpath =
+    IO.delete(directory)
+    classpath.zipWithIndex.map { (entry, index) =>
+      val path = converter.toPath(entry.data)
+      val real = if Files.exists(path) then path.toRealPath() else path
+      if real == path then entry
+      else if Files.isDirectory(real) || real.toString.endsWith(".jar") then entry.map(_ => converter.toVirtualFile(real))
+      else
+        val parent = directory / index.toString
+        IO.createDirectory(parent)
+        val copy = parent.toPath.toRealPath().resolve(path.getFileName)
+        IO.copyFile(real.toFile, copy.toFile)
+        entry.map(_ => converter.toVirtualFile(copy))
+    }
 
   /**
    * The tasks of sbt-native-image use the compile classpath, which has neither the logging library nor the runtime

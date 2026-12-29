@@ -38,7 +38,8 @@ class NativeImageFunctionalSpec extends Specification {
         result.status() == 0
         result.output().contains('The compile configuration is valid')
         arguments.containsAll('--no-fallback', '-H:+SharedArenaSupport')
-        classpath(arguments).contains('logback-classic')
+        classpath(arguments).any { it.toString().contains('logback-classic') }
+        classpath(arguments).every { it == it.toRealPath() }
 
         and:
         replacesMetadataOf(arguments, 'netty-buffer')
@@ -49,7 +50,16 @@ class NativeImageFunctionalSpec extends Specification {
         and: 'an executable only has the resources that something names'
         resources(directories.last()) == ['application.properties', 'logback.xml', 'public/start page.html']
 
-        when:
+        when: 'a JAR is a link to the cache of sbt, as on Linux'
+        def name = classpath(arguments)*.fileName.find { it.toString().startsWith('pages_') }
+        def jar = sbt.output("pages/$name")
+        if (!Files.isSymbolicLink(jar)) {
+            def cached = sbt.file('target/sha256-pages')
+            Files.move(jar, cached)
+            Files.createSymbolicLink(jar, cached)
+        }
+
+        and:
         Files.delete(sbt.file('src/main/resources/logback.xml'))
         sbt.write('src/main/resources/application-prod.yml', 'greeting: Hello')
         def next = sbt.run('nativeImage')
@@ -57,6 +67,9 @@ class NativeImageFunctionalSpec extends Specification {
         then:
         next.status() == 0
         resources(directories.last()) == ['application-prod.yml', 'application.properties', 'public/start page.html']
+        Files.isSymbolicLink(jar)
+        classpath(arguments).count { it.fileName == name } == 1
+        classpath(arguments).every { it == it.toRealPath() }
     }
 
     void "a container builds the executable, and the image has nothing but that"() {
@@ -136,9 +149,10 @@ class NativeImageFunctionalSpec extends Specification {
     }
 
     /** The JAR that the arguments name lists the libraries in its manifest. */
-    private static String classpath(List<String> arguments) {
+    private static List<Path> classpath(List<String> arguments) {
         def jar = arguments[arguments.findIndexOf { it in ['-cp', '--class-path'] } + 1]
-        new JarFile(jar).withCloseable { it.manifest.mainAttributes.getValue('Class-Path') }
+        def entries = new JarFile(jar).withCloseable { it.manifest.mainAttributes.getValue('Class-Path') }
+        entries.split(' ').collect { Path.of(URI.create("file:$it")) }
     }
 
     private static boolean replacesMetadataOf(List<String> arguments, String library) {
