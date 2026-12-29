@@ -47,7 +47,7 @@ class NativeImageFunctionalSpec extends Specification {
             [ "\$1" = run ] || exit 1
             for argument in "\$@"; do
               echo "\$argument" >> '${sbt.file('docker.txt')}'
-              case "\$argument" in *:/opt/graalvm) touch "\${argument%%:*}/application";; esac
+              case "\$argument" in *:/opt/graalvm) echo native > "\${argument%%:*}/application";; esac
             done
             """.stripIndent())
         sbt.enable('JavaAppPackaging, GraalVMNativeImagePlugin')
@@ -60,17 +60,20 @@ class NativeImageFunctionalSpec extends Specification {
         when:
         def jvm = sbt.run('Docker / stage')
         def jvmImage = dockerfile()
+        def jvmFiles = imageFiles()
 
         then: 'the native executable is not built unless the build asks for it'
         jvm.status() == 0
         jvmImage.contains('FROM eclipse-temurin:25-jre')
         jvmImage.contains('EXPOSE 8080')
+        jvmFiles.any { it.toString().endsWith('.jar') }
         !Files.exists(sbt.file('docker.txt'))
 
         when:
         Files.writeString(sbt.file('settings.sbt'), Files.readString(sbt.file('settings.sbt')) + '\nmicronautDockerNative := true\n')
         def result = sbt.run('Docker / stage')
         def image = dockerfile()
+        def files = imageFiles()
 
         then:
         result.status() == 0
@@ -78,8 +81,10 @@ class NativeImageFunctionalSpec extends Specification {
         image.contains('FROM cgr.dev/chainguard/wolfi-base:latest')
         image.contains('USER 65532')
         image.contains('ENTRYPOINT ["/opt/docker/bin/application"]')
-        sbt.output('opt/docker/bin/application')
         !image.contains('eclipse-temurin')
+        files.size() == 1
+        files.first().endsWith('opt/docker/bin/application')
+        Files.readString(files.first()) == 'native\n'
 
         when:
         def arguments = Files.readAllLines(sbt.file('docker.txt'))
@@ -102,6 +107,13 @@ class NativeImageFunctionalSpec extends Specification {
 
     private String dockerfile() {
         Files.readString(sbt.output('docker/stage/Dockerfile'))
+    }
+
+    private List<Path> imageFiles() {
+        def dockerfile = sbt.output('docker/stage/Dockerfile')
+        Files.walk(dockerfile.parent).withCloseable { files ->
+            files.filter { Files.isRegularFile(it) && it != dockerfile }.toList()
+        }
     }
 
     /** The JAR that the arguments name lists the libraries in its manifest. */
