@@ -35,6 +35,7 @@ import java.util.{Arrays, Properties}
  */
 private[sbt] object DevMode:
 
+  private val Micronaut = "io.micronaut"
   private val MainClass = "io.micronaut.dev.MicronautDevMain"
   private val Prefix = "micronaut.dev."
   private val TestLiveReloadPort = "35730"
@@ -61,8 +62,8 @@ private[sbt] object DevMode:
         "micronaut-dev" +:
           (if scala.util.Properties.isMac then Seq("micronaut-runtime-osx") else Nil) ++:
           (if micronautLiveReloadEnabled.value then Seq("micronaut-dev-livereload") else Nil)
-      launcher.map("io.micronaut" % _ % "*" % MicronautDev) ++
-        (launcher :+ "micronaut-dev-test-report").map("io.micronaut" % _ % "*" % MicronautDevTest) :+
+      launcher.map(Micronaut % _ % "*" % MicronautDev) ++
+        (launcher :+ "micronaut-dev-test-report").map(Micronaut % _ % "*" % MicronautDevTest) :+
         "org.junit.platform" % "junit-platform-launcher" % "*" % MicronautDevTest
     },
     // Not libraryDependencies: what the build adds to those is only known once every setting has been evaluated.
@@ -205,7 +206,7 @@ private[sbt] object DevMode:
   private def launcher(c: Configuration): Def.Initialize[Task[JavaProgram]] = Def.task {
     val libraries = Application.files(Application.libraries(c).value, fileConverter.value)
     val agent = Application
-      .jar(update.value, c, "io.micronaut", "micronaut-dev")
+      .jar(update.value, c, Micronaut, "micronaut-dev")
       .getOrElse(throw MessageOnlyException("Development mode needs Micronaut 5.3 or later"))
     // The options of the tests already lead to the Test Resources server.
     val applicationOptions = TestResources.clientOptions.value ++ (Compile / run / javaOptions).value

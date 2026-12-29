@@ -43,7 +43,7 @@ public final class OwnedProcess {
             return;
         }
         // on a thread of its own: exiting runs the shutdown hooks of the program
-        var unused = owner.get().onExit().thenRunAsync(() -> System.exit(1));
+        var _ = owner.get().onExit().thenRunAsync(() -> System.exit(1));
         var main = Class.forName(args[1]).getMethod("main", String[].class);
         try {
             main.invoke(null, (Object) Arrays.copyOfRange(args, 2, args.length));

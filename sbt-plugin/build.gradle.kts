@@ -1,6 +1,7 @@
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.api.tasks.scala.ScalaCompile
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 
 plugins {
     id("io.micronaut.build.internal.convention-library")
@@ -88,7 +89,6 @@ tasks.processTestResources {
 
 // Runs real builds, with the plugin and what it adds to an application taken from a repository.
 fun Test.runsSbt() {
-    group = "verification"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     val publications = listOf(project, project(":micronaut-inject-scala-compiler"), project(":micronaut-runtime-scala"))
@@ -113,15 +113,25 @@ fun Test.runsSbt() {
 }
 
 val functionalTest = tasks.register<Test>("functionalTest") {
+    group = "verification"
     description = "Runs the plugin in sbt builds"
     filter {
         includeTestsMatching("*FunctionalSpec")
     }
     runsSbt()
+    doFirst {
+        // The plugin runs in sbt, and part of it in what sbt starts. Gradle only gives the agent to the tests.
+        val coverage = extensions.getByType<JacocoTaskExtension>()
+        if (coverage.isEnabled) {
+            val agent = coverage.asJvmArg.substringBefore('=')
+            systemProperty("sbt.java.options", "$agent=destfile=${coverage.destinationFile},includes=io.micronaut.scala.sbt.*")
+        }
+    }
 }
 
 // The GraalVM workflow runs every task of this name, on GraalVM. Each of these tests builds a native executable.
 tasks.register<Test>("nativeTest") {
+    group = "verification"
     description = "Builds native executables with the plugin in sbt builds"
     filter {
         includeTestsMatching("*NativeSpec")
@@ -139,6 +149,13 @@ tasks.test {
 
 tasks.check {
     dependsOn(functionalTest)
+}
+
+// The report of the whole build only asks for the coverage of the task `test`.
+configurations.named("coverageDataElementsForTest") {
+    outgoing.artifact(functionalTest.map { it.the<JacocoTaskExtension>().destinationFile!! }) {
+        type = ArtifactTypeDefinition.BINARY_DATA_TYPE
+    }
 }
 
 tasks.named<Jar>("jar") {

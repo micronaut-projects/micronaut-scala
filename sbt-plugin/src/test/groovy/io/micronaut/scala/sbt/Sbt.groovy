@@ -219,6 +219,11 @@ class Sbt implements Closeable {
         ] + commands
         ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true)
         builder.environment().putAll(environment)
+        // for sbt and every JVM that it starts
+        String options = System.getProperty('sbt.java.options')
+        if (options != null) {
+            builder.environment().merge('JAVA_TOOL_OPTIONS', "\"$options\"".toString()) { before, added -> "$before $added".toString() }
+        }
         builder.start()
     }
 
