@@ -70,7 +70,9 @@ trait MicronautKeys:
 
   val micronautAotEnabled = settingKey[Boolean]("Whether the packaged application is optimised by Micronaut AOT.")
   val micronautAot = taskKey[File]("Generates the classes of Micronaut AOT, and returns the directory they are in.")
-  val micronautAotRuntime = settingKey[String]("What the application is optimised for: jit or native.")
+  val micronautAotRuntime = settingKey[String](
+    "What the packaged application is optimised for: jit or native. The executables that this build makes are always optimised for native."
+  )
   val micronautAotPackage = settingKey[String]("The package of the generated classes.")
   val micronautAotSettings = settingKey[Map[String, String]]("The configuration of Micronaut AOT.")
 

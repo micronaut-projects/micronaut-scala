@@ -67,11 +67,7 @@ public final class RegisteredProcess {
     public static void main(String[] args) throws Throwable {
         var file = Path.of(args[0]);
         var channel = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
-        // before the file is locked too, because it can be there for a later start
-        if (!isFor(args[1], channel) || channel.tryLock(LOCKED, 1, false) == null || !isFor(args[1], channel)) {
-            channel.close();
-            throw new IllegalStateException("This start was cancelled, or another process is registered in " + file);
-        }
+        lock(file, args[1], channel);
         registration = channel;
         channel.truncate(0);
         channel.write(ByteBuffer.wrap(Long.toString(ProcessHandle.current().pid()).getBytes(StandardCharsets.UTF_8)), 0);
@@ -80,6 +76,15 @@ public final class RegisteredProcess {
             main.invoke(null, (Object) Arrays.copyOfRange(args, 3, args.length));
         } catch (InvocationTargetException e) {
             throw e.getCause();
+        }
+    }
+
+    /** Locks the file for a start, or closes the channel if the file is not there for this start. */
+    static void lock(Path file, String start, FileChannel channel) throws IOException {
+        // before the file is locked too, because it can be there for a later start
+        if (!isFor(start, channel) || channel.tryLock(LOCKED, 1, false) == null || !isFor(start, channel)) {
+            channel.close();
+            throw new IllegalStateException("This start was cancelled, or another process is registered in " + file);
         }
     }
 

@@ -15,7 +15,13 @@
  */
 package io.micronaut.scala.sbt
 
-import com.typesafe.sbt.packager.Keys.{daemonUser, daemonUserUid, defaultLinuxInstallLocation, executableScriptName}
+import com.typesafe.sbt.packager.Keys.{
+  daemonUser,
+  daemonUserUid,
+  defaultLinuxInstallLocation,
+  executableScriptName,
+  scriptClasspathOrdering
+}
 import com.typesafe.sbt.packager.docker.DockerPlugin
 import com.typesafe.sbt.packager.docker.DockerPlugin.autoImport.*
 import com.typesafe.sbt.packager.graalvmnativeimage.GraalVMNativeImagePlugin
@@ -54,14 +60,26 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
 
   override def projectSettings: Seq[Setting[?]] = NativeImageSupport.settings ++ Seq(
     micronautDockerNative := false,
-    micronautAotRuntime := (if micronautDockerNative.value then "native" else micronautAotRuntime.value),
     // sbt-native-packager builds an image with a tool that GraalVM no longer has.
     GraalVMNativeImage / containerBuildImage := Some("ghcr.io/graalvm/native-image-community:25"),
     graalVMNativeImageOptions ++= micronautNativeImageOptions.value :+ s"@$MetadataOptions",
+    GraalVMNativeImage / scriptClasspathOrdering := Def.uncached(nativeClasspath.value),
     GraalVMNativeImage / packageBin := Def.uncached {
       (GraalVMNativeImage / packageBin).dependsOn(ConfigurationValidation.automatic(Compile), writeMetadataOptions).value
     }
   ) ++ nativeDockerImage
+
+  /** The classpath of the application, with the JAR that is optimised for executables. */
+  private def nativeClasspath: Def.Initialize[Task[Seq[(xsbti.HashedVirtualFileRef, String)]]] = Def.taskDyn {
+    val classpath = scriptClasspathOrdering.value
+    if micronautAotEnabled.value then
+      Def.task {
+        val packaged = (Compile / packageBin).value
+        val optimized = Aot.micronautAotNativeJar.value
+        classpath.map((jar, name) => (if jar.id == packaged.id then optimized else jar) -> name)
+      }
+    else Def.task(classpath)
+  }
 
   // What depends on the metadata goes into a file, because the options of sbt-native-packager are a setting.
   private val MetadataOptions = "micronaut-metadata.args"

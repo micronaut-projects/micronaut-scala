@@ -32,6 +32,13 @@ private[sbt] object Aot:
 
   val Optimizer: Configuration = config("micronautOptimizer").hide
 
+  /**
+   * The application for a native executable. It is not the JAR that the build packages, because one build can make an
+   * executable and also run the application on the JVM.
+   */
+  val micronautAotNativeJar: TaskKey[xsbti.HashedVirtualFileRef] =
+    taskKey[xsbti.HashedVirtualFileRef]("The JAR of the application that Micronaut AOT optimises for native executables.")
+
   private val MainClass = "io.micronaut.aot.cli.Main"
   private val Services = "META-INF/services/"
 
@@ -69,7 +76,6 @@ private[sbt] object Aot:
       else Nil
     },
     micronautAotSettings := Map(
-      "graalvm.config.enabled" -> micronautAotRuntime.value.equalsIgnoreCase("native").toString,
       "cached.environment.enabled" -> "true",
       "precompute.environment.properties.enabled" -> "true",
       "deduce.environment.enabled" -> "true",
@@ -78,33 +84,48 @@ private[sbt] object Aot:
       "known.missing.types.enabled" -> "true",
       "known.missing.types.list" -> optionalTypes.mkString(",")
     ),
-    micronautAot := Def.uncached(generate.value),
-    Compile / packageBin / mappings := Def.taskDyn {
-      val plain = (Compile / packageBin / mappings).value
+    micronautAot := Def.uncached(generate(micronautAotRuntime, "aot").value),
+    // Not the mappings: the tests run against the application as it was compiled, in a JAR that sbt makes from them too.
+    Compile / packageBin / packageConfiguration := Def.taskDyn {
+      val plain = (Compile / packageBin / packageConfiguration).value
       if micronautAotEnabled.value then
-        Def.task(optimized(plain, micronautAot.value, target.value / "micronaut" / "aot-services", fileConverter.value))
+        Def.task(optimized(plain, plain.jar, micronautAot.value, fileConverter.value))
       else Def.task(plain)
-    }.value
-  ) ++ inConfig(Compile)(
-    // The tests run against the application as it was compiled, and so do the projects that depend on it. sbt gives them
-    // a JAR of their own, but with the contents of the one that it packages.
-    packageInternal / mappings := {
-      if micronautAotEnabled.value then Defaults.packageBinMappings.value else (packageInternal / mappings).value
-    }
+    }.value,
+    micronautAotNativeJar := Def.uncached(packageNative.value)
   )
 
-  private def generate: Def.Initialize[Task[File]] = Def.task {
+  private def packageNative: Def.Initialize[Task[xsbti.HashedVirtualFileRef]] = Def.task {
+    val converter = fileConverter.value
+    val generated = generate(Def.setting("native"), "aot-native").value
+    val plain = Pkg.Configuration(
+      (Compile / packageBin / mappings).value,
+      (Compile / packageBin / artifactPath).value,
+      (Compile / packageBin / packageOptions).value
+    )
+    val jar = target.value / "micronaut" / "aot-native" / converter.toPath(plain.jar).getFileName.toString
+    Pkg(optimized(plain, converter.toVirtualFile(jar.toPath), generated, converter), converter, streams.value.log)
+  }
+
+  /**
+   * Generates classes for a runtime.
+   *
+   * @param directoryName the name of the directory for them, which no other runtime may use
+   */
+  private def generate(runtime: Def.Initialize[String], directoryName: String): Def.Initialize[Task[File]] = Def.task {
     if !micronautAotEnabled.value then
       throw MessageOnlyException("Micronaut AOT is off. To use it, set micronautAotEnabled := true")
+    val name = runtime.value
     val converter = fileConverter.value
     val classes = Application.classDirectories(Runtime).value
     val libraries = Application.libraries(Runtime).value
     val optimizers = Application.managedJars(Optimizer).value
     val optimizer = Application.files(optimizers, converter)
-    val directory = target.value / "micronaut" / "aot"
+    val directory = target.value / "micronaut" / directoryName
     val output = directory / "output"
     val configuration = directory / "aot.properties"
-    val settings = micronautAotSettings.value.toSeq.sorted
+    val forRuntime = Map("graalvm.config.enabled" -> name.equalsIgnoreCase("native").toString)
+    val settings = (forRuntime ++ micronautAotSettings.value).toSeq.sorted
     val program = JavaProgram(
       java = JavaProgram.executable(javaHome.value),
       options = Nil,
@@ -114,7 +135,7 @@ private[sbt] object Aot:
         "--classpath",
         (optimizer ++ classes ++ Application.files(libraries, converter)).mkString(pathSeparator),
         "--runtime",
-        micronautAotRuntime.value.toUpperCase(Locale.ROOT),
+        name.toUpperCase(Locale.ROOT),
         "--package",
         micronautAotPackage.value,
         "--config",
@@ -129,7 +150,7 @@ private[sbt] object Aot:
     val inputs = (optimizers ++ libraries).map(_.data.contentHashStr) ++ Application.contents(classes)(_ => true) ++
       program.arguments ++ settings.map(_ + "=" + _) ++ Application.environment
     Application.unlessUnchanged(directory / "generated", inputs, Some(output)) {
-      streams.value.log.info(s"Optimising the application for the ${micronautAotRuntime.value} runtime ...")
+      streams.value.log.info(s"Optimising the application for the $name runtime ...")
       IO.delete(output)
       val properties = Properties()
       settings.foreach(properties.setProperty(_, _))
@@ -144,14 +165,18 @@ private[sbt] object Aot:
   }
 
   /**
-   * The contents of the optimised JAR: the generated classes, and the application without the resources they replace.
+   * The optimised JAR: the generated classes, and the application without the resources they replace.
+   *
+   * @param application the JAR without them
+   * @param jar where to put the optimised one
    */
   private def optimized(
-      application: Seq[(xsbti.HashedVirtualFileRef, String)],
+      application: Pkg.Configuration,
+      jar: xsbti.VirtualFileRef,
       generated: File,
-      services: File,
       converter: xsbti.FileConverter
-  ): Seq[(xsbti.HashedVirtualFileRef, String)] =
+  ): Pkg.Configuration =
+    val services = generated.getParentFile.getParentFile / "services"
     def reference(file: File): xsbti.HashedVirtualFileRef = converter.toVirtualFile(file.toPath)
     val added = generated.allPaths.get().filter(_.isFile).map { file =>
       reference(file) -> IO.relativize(generated, file).get.replace('\\', '/')
@@ -159,7 +184,7 @@ private[sbt] object Aot:
     val replaced =
       val list = generated.getParentFile / "logs" / "resource-filter.txt"
       if list.isFile then IO.readLines(list).map(_.replace('\\', '/')).toSet else Set.empty
-    val kept = application.filterNot((_, path) => replaced(path))
+    val kept = application.sources.filterNot((_, path) => replaced(path))
     // Both may name implementations of the same service.
     val (serviceFiles, others) = (added ++ kept).partition(_._2.startsWith(Services))
     val merged = serviceFiles.groupBy(_._2).toSeq.sortBy(_._1).map {
@@ -169,4 +194,4 @@ private[sbt] object Aot:
         IO.writeLines(file, files.flatMap((part, _) => IO.readLines(converter.toPath(part).toFile)).distinct)
         reference(file) -> path
     }
-    merged ++ others.distinctBy(_._2)
+    Pkg.Configuration((merged ++ others.distinctBy(_._2)).sortBy(_._2), jar, application.options)

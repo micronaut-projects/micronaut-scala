@@ -44,7 +44,6 @@ object MicronautNativeImagePlugin extends AutoPlugin:
 
   override def projectSettings: Seq[Setting[?]] =
     onRuntimeClasspath ++ NativeImageSupport.settings ++ Seq(
-      micronautAotRuntime := "native",
       NativeImage / fullClasspath := Def.uncached {
         val copies = target.value / "micronaut" / "native-image-classpath"
         withoutLinks(runtimeClasspath.value, copies, fileConverter.value)
@@ -60,7 +59,7 @@ object MicronautNativeImagePlugin extends AutoPlugin:
 
   private def runtimeClasspath: Def.Initialize[Task[Classpath]] = Def.taskDyn {
     if micronautAotEnabled.value then
-      Def.task(Attributed.blank((Compile / packageBin).value) +: (Runtime / dependencyClasspath).value)
+      Def.task(NativeImageSupport.optimizedProducts.value ++ (Runtime / externalDependencyClasspath).value)
     else Def.task((Runtime / fullClasspath).value)
   }
 
@@ -163,9 +162,13 @@ private[sbt] object NativeImageSupport:
     "(.*/)?package[.]html"
   ).map(_.r)
 
+  /** The application with the classes that Micronaut AOT generates for an executable, and the projects it depends on. */
+  def optimizedProducts: Def.Initialize[Task[Classpath]] = Def.task {
+    Attributed.blank(Aot.micronautAotNativeJar.value) +: Application.otherProjects.value
+  }
+
   private def projectProducts: Def.Initialize[Task[Classpath]] = Def.taskDyn {
-    if micronautAotEnabled.value then
-      Def.task(Attributed.blank((Compile / packageBin).value) +: (Runtime / internalDependencyClasspath).value)
+    if micronautAotEnabled.value then optimizedProducts
     else Def.task(((Runtime / exportedProducts).value ++ (Runtime / internalDependencyClasspath).value).distinct)
   }
 

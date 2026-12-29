@@ -109,26 +109,28 @@ class RegisteredProcessSpec extends Specification {
         RegisteredProcess.find(file).empty
     }
 
-    void "a rejected start closes its channel without holding the file lock"() {
+    void "a start that is refused closes its channel"() {
         given:
         def file = Files.writeString(directory.resolve('process'), 'expected')
+        def channel = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE)
 
         when:
-        RegisteredProcess.main([file.toString(), 'wrong', Waiting.name] as String[])
+        RegisteredProcess.lock(file, 'wrong', channel)
 
         then:
         def e = thrown(IllegalStateException)
         e.message.contains('This start was cancelled')
+        !channel.open
 
-        and:
-        FileChannel.open(file, StandardOpenOption.WRITE).withCloseable { channel ->
-            def lock = channel.tryLock(RegisteredProcess.LOCKED, 1, false)
-            assert lock != null
-            lock.release()
-            true
-        }
-        Files.deleteIfExists(file)
-        RegisteredProcess.find(file).empty
+        when: 'the text is the one for this start'
+        channel = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE)
+        RegisteredProcess.lock(file, 'expected', channel)
+
+        then:
+        channel.open
+
+        cleanup:
+        channel.close()
     }
 
     /** Waits for a program that ends before its main class is reached. */

@@ -147,72 +147,104 @@ class NativeImageFunctionalSpec extends Specification {
         resources(directories.last()) == ['application.properties', 'logback.xml']
     }
 
-    void "native-image uses the AOT-optimised JAR and its resources when AOT is enabled"() {
+    void "native-image gets a JAR that is optimised for it, and the image for the JVM another one"() {
         given:
         script('native-image', "printf '%s\\n' \"\$@\" > '${sbt.file('native-image.txt')}'")
-        sbt.enable('NativeImagePlugin')
+        sbt.enable('JavaAppPackaging, NativeImagePlugin')
+        sbt.replace('build.sbt', 'lazy val root = (project in file("."))', '''\
+            lazy val pages = project.settings(scalaVersion := "3.9.0")
+
+            lazy val root = (project in file("."))
+              .dependsOn(pages)'''.stripIndent())
+        sbt.write('pages/src/main/resources/public/start.html', '<h1>Hello</h1>')
         sbt.settings("""\
             nativeImageCommand := Seq("${sbt.file('native-image')}")
+
+            dockerApiVersion := Some(com.typesafe.sbt.packager.docker.DockerApiVersion(1, 40))
+
             micronautAotEnabled := true
-            micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
+
+            LocalRootProject / micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
             """.stripIndent())
 
         when:
-        def result = sbt.run('nativeImage')
+        def result = sbt.run('nativeImage', 'Docker / stage', 'nativeImage')
         def arguments = Files.readAllLines(sbt.file('native-image.txt'))
-        def applicationJar = classpath(arguments).find { it.fileName.toString().startsWith('application_') }
+        def jars = classpath(arguments).findAll { it.fileName.toString().startsWith('application_') }
 
-        then:
+        then: 'each once, however often it is used'
         result.status() == 0
-        result.output().contains('Optimising the application for the native runtime')
-        applicationJar != null
-        new JarFile(applicationJar.toFile()).withCloseable { jar ->
-            assert jar.getEntry('io/micronaut/aot/generated/AOTApplicationContextConfigurer.class') != null
-            assert jar.getEntry('logback.xml') == null
-            true
-        }
+        result.output().count('Optimising the application for the native runtime') == 1
+        result.output().count('Optimising the application for the jit runtime') == 1
+
+        and:
+        jars.size() == 1
+        classpath(arguments).any { it.fileName.toString().startsWith('pages_') }
+        isOptimised(jars.first(), 'native')
+        isOptimised(imageFiles().find { it.endsWith('lib/example.application-0.1.jar') }, 'jit')
+
+        and: 'an executable does not get the resources that the generated classes replace'
         def included = resources(Path.of(metadata(arguments).last()))
-        included.contains('application.properties')
-        !included.contains('logback.xml')
+        included == ['application.properties', 'public/start.html']
     }
 
-    void "container image plugins optimise for jit unless micronautDockerNative is enabled"() {
+    void "a container gets a JAR that is optimised for native-image, whatever the image has"() {
         given:
         script('docker', """\
             [ "\$1" = run ] || exit 1
             for argument in "\$@"; do
-              echo "\$argument" >> '${sbt.file('docker.txt')}'
               case "\$argument" in *:/opt/graalvm) echo native > "\${argument%%:*}/application";; esac
             done
             """.stripIndent())
         sbt.enable('JavaAppPackaging, GraalVMNativeImagePlugin')
         sbt.settings("""\
             dockerExecCommand := Seq("${sbt.file('docker')}")
+
             dockerApiVersion := Some(com.typesafe.sbt.packager.docker.DockerApiVersion(1, 40))
+
             micronautAotEnabled := true
+
             micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
             """.stripIndent())
+        def nativeJar = 'graalvm-native-image/stage/lib/example.application-0.1.jar'
 
-        when:
-        def jvm = sbt.run('Docker / stage')
+        when: 'the executable is built, and an image that does not have it'
+        def result = sbt.run('GraalVMNativeImage / packageBin', 'Docker / stage')
 
         then:
-        jvm.status() == 0
-        jvm.output().contains('Optimising the application for the jit runtime')
-        !jvm.output().contains('Optimising the application for the native runtime')
+        result.status() == 0
+        isOptimised(sbt.output(nativeJar), 'native')
+        isOptimised(imageFiles().find { it.endsWith('lib/example.application-0.1.jar') }, 'jit')
 
-        when:
-        Files.writeString(sbt.file('settings.sbt'), Files.readString(sbt.file('settings.sbt')) + '\nmicronautDockerNative := true\n')
-        def nativeResult = sbt.run('Docker / stage')
+        and:
         def options = sbt.output('graalvm-native-image/micronaut-metadata.args')
         def fromFile = Files.readAllLines(options).collect { it[1..-2].replace('\\\\', '\\') }
-        def included = resources(options.resolveSibling(metadata(fromFile).last()))
+        resources(options.resolveSibling(metadata(fromFile).last())) == ['application.properties']
+
+        when: 'the image has the executable'
+        Files.delete(sbt.output(nativeJar))
+        Files.writeString(sbt.file('settings.sbt'), Files.readString(sbt.file('settings.sbt')) + '\nmicronautDockerNative := true\n')
+        result = sbt.run('Docker / stage')
 
         then:
-        nativeResult.status() == 0
-        nativeResult.output().contains('Optimising the application for the native runtime')
-        included.contains('application.properties')
-        !included.contains('logback.xml')
+        result.status() == 0
+        isOptimised(sbt.output(nativeJar), 'native')
+        imageFiles()*.fileName*.toString() == ['application']
+
+        when: 'the application is packaged for the JVM in the same build'
+        result = sbt.run('stage')
+
+        then:
+        result.status() == 0
+        isOptimised(sbt.output('universal/stage/lib/example.application-0.1.jar'), 'jit')
+    }
+
+    /** Whether a JAR has generated classes that take the place of its logback.xml, for one runtime and not the other. */
+    private static boolean isOptimised(Path file, String runtime) {
+        def names = new JarFile(file.toFile()).withCloseable { it.entries()*.name }
+        assert names.contains('io/micronaut/aot/generated/AOTApplicationContextConfigurer.class')
+        assert !names.contains('logback.xml')
+        names.any { it.startsWith('META-INF/native-image/') } == (runtime == 'native')
     }
 
     private void script(String name, String text) {

@@ -144,7 +144,9 @@ micronautAotEnabled := true
 ----
 
 It then changes the JAR of the application, so everything that packages or runs that JAR
-uses the optimized classes. The tests run without them.
+uses the optimized classes. The tests run without them. A native executable gets a JAR of
+its own, because its optimizations are different, so the same build can also make an image
+for the JVM.
 
 `micronautAotSettings` holds the settings of the optimizers. To change one, add it:
 
