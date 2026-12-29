@@ -60,9 +60,10 @@ object MicronautNativeImagePlugin extends AutoPlugin:
   /**
    * The same classpath without symbolic links. `native-image` reads both a link and what it leads to, so the executable
    * would have every resource twice, and Micronaut does not start with two copies of its configuration. On Linux, sbt
-   * makes the JAR of a project a link to its cache, where the name of the file does not end in `.jar`.
+   * makes the JAR of a project a link to its cache, where the file has another name.
    *
-   * @param directory where to put the JARs that need their names back
+   * @param directory where to put a JAR that needs its name back: `native-image` only reads what ends in `.jar`, and the
+   *   options for the metadata of a library look for its name
    */
   private def withoutLinks(classpath: Classpath, directory: File, converter: xsbti.FileConverter): Classpath =
     IO.delete(directory)
@@ -70,7 +71,7 @@ object MicronautNativeImagePlugin extends AutoPlugin:
       val path = converter.toPath(entry.data)
       val real = if Files.exists(path) then path.toRealPath() else path
       if real == path then entry
-      else if Files.isDirectory(real) || real.toString.endsWith(".jar") then entry.map(_ => converter.toVirtualFile(real))
+      else if Files.isDirectory(real) || real.getFileName == path.getFileName then entry.map(_ => converter.toVirtualFile(real))
       else
         val parent = directory / index.toString
         IO.createDirectory(parent)

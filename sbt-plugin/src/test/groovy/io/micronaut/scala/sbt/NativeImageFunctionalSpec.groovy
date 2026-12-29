@@ -7,6 +7,8 @@ import spock.lang.Specification
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.jar.JarFile
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
 
 /**
  * What the plugin passes to {@code native-image}, and to Docker, with a script in the place of each. So these tests need
@@ -59,17 +61,30 @@ class NativeImageFunctionalSpec extends Specification {
             Files.createSymbolicLink(jar, cached)
         }
 
+        and: 'another one is a link to a JAR with another name'
+        def library = sbt.file('target/library.jar')
+        new JarOutputStream(Files.newOutputStream(library), new Manifest()).close()
+        Files.createSymbolicLink(Files.createDirectory(sbt.file('lib')).resolve('library-1.0.jar'), library)
+
         and:
         Files.delete(sbt.file('src/main/resources/logback.xml'))
+        Files.delete(sbt.file('native-image.txt'))
         sbt.write('src/main/resources/application-prod.yml', 'greeting: Hello')
         def next = sbt.run('nativeImage')
+        def nextArguments = Files.readAllLines(sbt.file('native-image.txt'))
+        def names = classpath(nextArguments)*.fileName*.toString()
 
         then:
         next.status() == 0
-        resources(directories.last()) == ['application-prod.yml', 'application.properties', 'public/start page.html']
+        resources(Path.of(metadata(nextArguments).last())) ==
+            ['application-prod.yml', 'application.properties', 'public/start page.html']
+
+        and: 'the names stay, because the metadata of a library applies to a JAR with its name'
         Files.isSymbolicLink(jar)
-        classpath(arguments).count { it.fileName == name } == 1
-        classpath(arguments).every { it == it.toRealPath() }
+        names.count(name.toString()) == 1
+        names.count('library-1.0.jar') == 1
+        !names.contains('library.jar')
+        classpath(nextArguments).every { it == it.toRealPath() }
     }
 
     void "a container builds the executable, and the image has nothing but that"() {
