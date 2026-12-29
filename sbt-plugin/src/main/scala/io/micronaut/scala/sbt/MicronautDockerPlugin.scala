@@ -73,9 +73,9 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
     val directory = (GraalVMNativeImage / target).value
     val metadata = NativeImageSupport.metadata.value
     IO.delete(directory / "micronaut-metadata")
-    val copies = metadata.zipWithIndex.map { (library, index) =>
+    val copies = NativeImageSupport.directories(metadata).zipWithIndex.map { (original, index) =>
       val copy = s"micronaut-metadata/$index"
-      IO.copyDirectory(library.getDirectory.toFile, directory / copy)
+      IO.copyDirectory(original, directory / copy)
       copy
     }
     val options = NativeImageSupport.metadataOptions(metadata, copies)
@@ -93,8 +93,9 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
       Docker / daemonUser := (if micronautDockerNative.value then "65532" else (Docker / daemonUser).value),
       Docker / daemonUserUid := (if micronautDockerNative.value then None else (Docker / daemonUserUid).value),
       dockerEntrypoint := (if micronautDockerNative.value then Seq(executable.value) else dockerEntrypoint.value),
-      Docker / mappings := Def.taskDyn {
-        if micronautDockerNative.value then Def.task(Seq((GraalVMNativeImage / packageBin).value -> executable.value))
-        else Def.task((Docker / mappings).value)
+      // Only builds the executable if it is asked for.
+      Docker / mappings := Def.taskIf {
+        if micronautDockerNative.value then Seq((GraalVMNativeImage / packageBin).value -> executable.value)
+        else (Docker / mappings).value
       }.value
     )

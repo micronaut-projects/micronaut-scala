@@ -44,7 +44,8 @@ object MicronautNativeImagePlugin extends AutoPlugin:
       nativeImageOptions ++= micronautNativeImageOptions.value,
       nativeImageOptions := Def.uncached {
         val metadata = NativeImageSupport.metadata.value
-        nativeImageOptions.value ++ NativeImageSupport.metadataOptions(metadata, metadata.map(_.getDirectory.toString))
+        nativeImageOptions.value ++
+          NativeImageSupport.metadataOptions(metadata, NativeImageSupport.directories(metadata).map(_.toString))
       },
       nativeImage := Def.uncached(nativeImage.dependsOn(ConfigurationValidation.automatic(Compile)).value)
     )
@@ -108,6 +109,10 @@ private[sbt] object NativeImageSupport:
       .toSeq
       .sortBy(_.getDirectory)
   }
+
+  /** The directories that have the metadata. Some libraries have none there, so that only what they bring is left out. */
+  def directories(metadata: Seq[DirectoryConfiguration]): Seq[File] =
+    metadata.map(_.getDirectory.toFile).filter(_.isDirectory)
 
   /**
    * The options with which `native-image` uses metadata.

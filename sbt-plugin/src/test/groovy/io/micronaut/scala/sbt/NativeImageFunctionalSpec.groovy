@@ -1,0 +1,127 @@
+package io.micronaut.scala.sbt
+
+import spock.lang.AutoCleanup
+import spock.lang.IgnoreIf
+import spock.lang.Specification
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.jar.JarFile
+
+/**
+ * What the plugin passes to {@code native-image}, and to Docker, with a script in the place of each. So these tests need
+ * neither. The ones that build executables are in {@link NativeImageNativeSpec} and {@link ContainerNativeImageNativeSpec}.
+ */
+@IgnoreIf({ os.windows })
+class NativeImageFunctionalSpec extends Specification {
+
+    @AutoCleanup
+    Sbt sbt = new Sbt('application')
+
+    void "native-image gets the runtime classpath and the metadata of its libraries"() {
+        given:
+        script('native-image', "printf '%s\\n' \"\$@\" > '${sbt.file('native-image.txt')}'")
+        sbt.enable('NativeImagePlugin')
+        sbt.settings("nativeImageCommand := Seq(\"${sbt.file('native-image')}\")")
+
+        when:
+        def result = sbt.run('nativeImage')
+        def arguments = Files.readAllLines(sbt.file('native-image.txt'))
+
+        then:
+        result.status() == 0
+        result.output().contains('The compile configuration is valid')
+        arguments.containsAll('--no-fallback', '-H:+SharedArenaSupport')
+        classpath(arguments).contains('logback-classic')
+
+        and:
+        replacesMetadataOf(arguments, 'netty-buffer')
+        def directories = metadata(arguments).collect { Path.of(it) }
+        directories.any { it.toString().contains('logback-classic') }
+        directories.every { hasMetadata(it) }
+    }
+
+    void "a container builds the executable, and the image has nothing but that"() {
+        given:
+        script('docker', """\
+            [ "\$1" = run ] || exit 1
+            for argument in "\$@"; do
+              echo "\$argument" >> '${sbt.file('docker.txt')}'
+              case "\$argument" in *:/opt/graalvm) touch "\${argument%%:*}/application";; esac
+            done
+            """.stripIndent())
+        sbt.enable('JavaAppPackaging, GraalVMNativeImagePlugin')
+        sbt.settings("""\
+            dockerExecCommand := Seq("${sbt.file('docker')}")
+
+            dockerApiVersion := Some(com.typesafe.sbt.packager.docker.DockerApiVersion(1, 40))
+            """.stripIndent())
+
+        when:
+        def jvm = sbt.run('Docker / stage')
+        def jvmImage = dockerfile()
+
+        then: 'the native executable is not built unless the build asks for it'
+        jvm.status() == 0
+        jvmImage.contains('FROM eclipse-temurin:25-jre')
+        jvmImage.contains('EXPOSE 8080')
+        !Files.exists(sbt.file('docker.txt'))
+
+        when:
+        Files.writeString(sbt.file('settings.sbt'), Files.readString(sbt.file('settings.sbt')) + '\nmicronautDockerNative := true\n')
+        def result = sbt.run('Docker / stage')
+        def image = dockerfile()
+
+        then:
+        result.status() == 0
+        result.output().contains('The compile configuration is valid')
+        image.contains('FROM cgr.dev/chainguard/wolfi-base:latest')
+        image.contains('USER 65532')
+        image.contains('ENTRYPOINT ["/opt/docker/bin/application"]')
+        sbt.output('opt/docker/bin/application')
+        !image.contains('eclipse-temurin')
+
+        when:
+        def arguments = Files.readAllLines(sbt.file('docker.txt'))
+        def options = sbt.output('graalvm-native-image/micronaut-metadata.args')
+        def fromFile = Files.readAllLines(options).collect { it[1..-2].replace('\\\\', '\\') }
+
+        then:
+        arguments.contains('ghcr.io/graalvm/native-image-community:25')
+        arguments.containsAll('--no-fallback', '-H:+SharedArenaSupport', '@micronaut-metadata.args')
+        replacesMetadataOf(fromFile, 'netty-buffer')
+        def directories = metadata(fromFile).collect { options.resolveSibling(it) }
+        directories.size() > 1
+        directories.every { hasMetadata(it) }
+    }
+
+    private void script(String name, String text) {
+        sbt.write(name, "#!/bin/sh\n$text\n")
+        assert sbt.file(name).toFile().setExecutable(true)
+    }
+
+    private String dockerfile() {
+        Files.readString(sbt.output('docker/stage/Dockerfile'))
+    }
+
+    /** The JAR that the arguments name lists the libraries in its manifest. */
+    private static String classpath(List<String> arguments) {
+        def jar = arguments[arguments.findIndexOf { it in ['-cp', '--class-path'] } + 1]
+        new JarFile(jar).withCloseable { it.manifest.mainAttributes.getValue('Class-Path') }
+    }
+
+    private static boolean replacesMetadataOf(List<String> arguments, String library) {
+        arguments.findIndexValues { it == '--exclude-config' }.any { index ->
+            "/libraries/$library-4.2.0.Final.jar" ==~ arguments[index.intValue() + 1]
+        }
+    }
+
+    private static List<String> metadata(List<String> arguments) {
+        def option = '-H:ConfigurationFileDirectories='
+        (arguments.find { it.startsWith(option) } - option).split(',').toList()
+    }
+
+    private static boolean hasMetadata(Path directory) {
+        Files.exists(directory.resolve('reachability-metadata.json'))
+    }
+}
