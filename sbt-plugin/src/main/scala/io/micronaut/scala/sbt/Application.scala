@@ -69,6 +69,15 @@ private[sbt] object Application:
       .map((project, configuration) => Scope(Select(project), Select(ConfigKey(configuration)), Zero, Zero))
   }
 
+  /** Identifies what the projects themselves have on a classpath, whether it is a JAR or their directories. */
+  def productIds(c: Configuration): Def.Initialize[Task[Set[String]]] = Def.taskDyn {
+    val data = settingsData.value
+    val scopes = projects(c).value
+    val jars = scopes.flatMap(scope => (scope.rescope(packageBin.key) / artifactPath).get(data)).map(_.id)
+    val products = scopes.flatMap(scope => (scope / exportedProductsVersioned).get(data))
+    Def.value(products.join.map(entries => (jars ++ entries.flatten.map(_.data.id)).toSet))
+  }
+
   private def existing(directories: Seq[File]): Seq[File] = directories.filter(_.isDirectory).distinct.sorted
 
   /** The libraries of a classpath, without what the build itself compiles. */

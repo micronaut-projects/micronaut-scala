@@ -44,6 +44,9 @@ object MicronautNativeImagePlugin extends AutoPlugin:
 
   override def projectSettings: Seq[Setting[?]] =
     onRuntimeClasspath ++ NativeImageSupport.settings ++ Seq(
+      Aot.micronautAotNativeClasspath := Def.uncached(
+        Aot.micronautAotNativeClasspath.value ++ (Runtime / fullClasspath).value.map(_.data)
+      ),
       NativeImage / fullClasspath := Def.uncached {
         val copies = target.value / "micronaut" / "native-image-classpath"
         withoutLinks(runtimeClasspath.value, copies, fileConverter.value)

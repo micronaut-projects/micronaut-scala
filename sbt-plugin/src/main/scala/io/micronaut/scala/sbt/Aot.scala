@@ -39,6 +39,10 @@ private[sbt] object Aot:
   val micronautAotNativeJar: TaskKey[xsbti.HashedVirtualFileRef] =
     taskKey[xsbti.HashedVirtualFileRef]("The JAR of the application that Micronaut AOT optimises for native executables.")
 
+  /** What the executables that the build makes run with. The build may have added to it, so it can be more than the libraries. */
+  val micronautAotNativeClasspath: TaskKey[Seq[xsbti.HashedVirtualFileRef]] =
+    taskKey[Seq[xsbti.HashedVirtualFileRef]]("The classpath that Micronaut AOT optimises native executables for.")
+
   private val MainClass = "io.micronaut.aot.cli.Main"
   private val Services = "META-INF/services/"
 
@@ -84,7 +88,11 @@ private[sbt] object Aot:
       "known.missing.types.enabled" -> "true",
       "known.missing.types.list" -> optionalTypes.mkString(",")
     ),
-    micronautAot := Def.uncached(generate(micronautAotRuntime, "aot").value),
+    // Not the classpath that the application has in the end: that has the JAR that this is for.
+    micronautAot := Def.uncached(
+      generate(micronautAotRuntime, "aot", Def.task(Application.libraries(Runtime).value.map(_.data))).value
+    ),
+    micronautAotNativeClasspath := Def.uncached(Nil),
     // Not the mappings: the tests run against the application as it was compiled, in a JAR that sbt makes from them too.
     Compile / packageBin / packageConfiguration := Def.taskDyn {
       val plain = (Compile / packageBin / packageConfiguration).value
@@ -97,7 +105,7 @@ private[sbt] object Aot:
 
   private def packageNative: Def.Initialize[Task[xsbti.HashedVirtualFileRef]] = Def.task {
     val converter = fileConverter.value
-    val generated = generate(Def.setting("native"), "aot-native").value
+    val generated = generate(Def.setting("native"), "aot-native", nativeLibraries).value
     val plain = Pkg.Configuration(
       (Compile / packageBin / mappings).value,
       (Compile / packageBin / artifactPath).value,
@@ -107,18 +115,28 @@ private[sbt] object Aot:
     Pkg(optimized(plain, converter.toVirtualFile(jar.toPath), generated, converter), converter, streams.value.log)
   }
 
+  private def nativeLibraries: Def.Initialize[Task[Seq[xsbti.HashedVirtualFileRef]]] = Def.task {
+    val products = Application.productIds(Runtime).value
+    micronautAotNativeClasspath.value.filterNot(entry => products(entry.id)).distinctBy(_.id)
+  }
+
   /**
    * Generates classes for a runtime.
    *
    * @param directoryName the name of the directory for them, which no other runtime may use
+   * @param dependencies what the application runs with, besides what the build compiles
    */
-  private def generate(runtime: Def.Initialize[String], directoryName: String): Def.Initialize[Task[File]] = Def.task {
+  private def generate(
+      runtime: Def.Initialize[String],
+      directoryName: String,
+      dependencies: Def.Initialize[Task[Seq[xsbti.HashedVirtualFileRef]]]
+  ): Def.Initialize[Task[File]] = Def.task {
     if !micronautAotEnabled.value then
       throw MessageOnlyException("Micronaut AOT is off. To use it, set micronautAotEnabled := true")
     val name = runtime.value
     val converter = fileConverter.value
     val classes = Application.classDirectories(Runtime).value
-    val libraries = Application.libraries(Runtime).value
+    val libraries = dependencies.value
     val optimizers = Application.managedJars(Optimizer).value
     val optimizer = Application.files(optimizers, converter)
     val directory = target.value / "micronaut" / directoryName
@@ -133,7 +151,7 @@ private[sbt] object Aot:
       mainClass = MainClass,
       arguments = Seq(
         "--classpath",
-        (optimizer ++ classes ++ Application.files(libraries, converter)).mkString(pathSeparator),
+        (optimizer ++ classes ++ libraries.map(converter.toPath(_).toFile)).mkString(pathSeparator),
         "--runtime",
         name.toUpperCase(Locale.ROOT),
         "--package",
@@ -147,7 +165,7 @@ private[sbt] object Aot:
       environment = Map.empty
     )
     // The optimizers deduce the environments and look for properties in the variables.
-    val inputs = (optimizers ++ libraries).map(_.data.contentHashStr) ++ Application.contents(classes)(_ => true) ++
+    val inputs = (optimizers.map(_.data) ++ libraries).map(_.contentHashStr) ++ Application.contents(classes)(_ => true) ++
       program.arguments ++ settings.map(_ + "=" + _) ++ Application.environment
     Application.unlessUnchanged(directory / "generated", inputs, Some(output)) {
       streams.value.log.info(s"Optimising the application for the $name runtime ...")

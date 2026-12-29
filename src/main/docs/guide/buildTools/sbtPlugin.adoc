@@ -155,6 +155,10 @@ for the JVM.
 micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
 ----
 
+Some optimizations depend on which classes the application has. If you add a JAR that is
+not a dependency, add it to `Runtime / unmanagedClasspath`, where the optimizers find it.
+They do not see a JAR for the JVM that is only in `Runtime / fullClasspath`.
+
 == Native Executables
 
 Enable `NativeImagePlugin` of link:https://github.com/scalameta/sbt-native-image[sbt-native-image],

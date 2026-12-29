@@ -63,6 +63,9 @@ object MicronautContainerNativeImagePlugin extends AutoPlugin:
     // sbt-native-packager builds an image with a tool that GraalVM no longer has.
     GraalVMNativeImage / containerBuildImage := Some("ghcr.io/graalvm/native-image-community:25"),
     graalVMNativeImageOptions ++= micronautNativeImageOptions.value :+ s"@$MetadataOptions",
+    Aot.micronautAotNativeClasspath := Def.uncached(
+      Aot.micronautAotNativeClasspath.value ++ scriptClasspathOrdering.value.map(_._1)
+    ),
     GraalVMNativeImage / scriptClasspathOrdering := Def.uncached(nativeClasspath.value),
     GraalVMNativeImage / packageBin := Def.uncached {
       (GraalVMNativeImage / packageBin).dependsOn(ConfigurationValidation.automatic(Compile), writeMetadataOptions).value

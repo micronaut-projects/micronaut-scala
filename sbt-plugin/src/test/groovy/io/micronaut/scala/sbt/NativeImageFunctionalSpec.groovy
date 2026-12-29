@@ -4,8 +4,12 @@ import spock.lang.AutoCleanup
 import spock.lang.IgnoreIf
 import spock.lang.Specification
 
+import java.lang.classfile.ClassFile
+import java.lang.constant.ClassDesc
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.jar.JarEntry
 import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
 import java.util.jar.Manifest
@@ -16,6 +20,9 @@ import java.util.jar.Manifest
  */
 @IgnoreIf({ os.windows })
 class NativeImageFunctionalSpec extends Specification {
+
+    /** One of the types that Micronaut AOT looks for, and that the test application does not have. */
+    private static final String OPTIONAL_TYPE = 'io.reactivex.Observable'
 
     @AutoCleanup
     Sbt sbt = new Sbt('application')
@@ -166,8 +173,10 @@ class NativeImageFunctionalSpec extends Specification {
 
             LocalRootProject / micronautAotSettings += "logback.xml.to.java.enabled" -> "true"
 
-            LocalRootProject / Runtime / fullClasspath +=
-              Attributed.blank[xsbti.HashedVirtualFileRef](fileConverter.value.toVirtualFile(file("${sbt.file('provider.jar')}").toPath))
+            LocalRootProject / Runtime / fullClasspath := Def.uncached {
+              val provider = fileConverter.value.toVirtualFile(file("${sbt.file('provider.jar')}").toPath)
+              (LocalRootProject / Runtime / fullClasspath).value :+ Attributed.blank[xsbti.HashedVirtualFileRef](provider)
+            }
             """.stripIndent())
 
         emptyJar(sbt.file('provider.jar'))
@@ -196,6 +205,18 @@ class NativeImageFunctionalSpec extends Specification {
         and: 'an executable does not get the resources that the generated classes replace'
         def included = resources(Path.of(metadata(arguments).last()))
         included == ['application.properties', 'public/start.html']
+
+        and: 'the generated classes know what is not there'
+        saysMissing(jars.first(), OPTIONAL_TYPE)
+
+        when: 'a JAR that the build adds has it'
+        jarWith(sbt.file('provider.jar'), OPTIONAL_TYPE)
+        result = sbt.run('nativeImage')
+
+        then:
+        result.status() == 0
+        result.output().count('Optimising the application for the native runtime') == 1
+        !saysMissing(jars.first(), OPTIONAL_TYPE)
     }
 
     void "a container gets a JAR that is optimised for native-image, whatever the image has"() {
@@ -231,7 +252,7 @@ class NativeImageFunctionalSpec extends Specification {
         def nativeJar = 'graalvm-native-image/stage/lib/example.application-0.1.jar'
 
         emptyJar(sbt.file('first.jar'))
-        emptyJar(sbt.file('last.jar'))
+        jarWith(sbt.file('last.jar'), OPTIONAL_TYPE)
 
         when: 'the executable is built, and an image that does not have it'
         def result = sbt.run('GraalVMNativeImage / packageBin', 'Docker / stage')
@@ -244,6 +265,7 @@ class NativeImageFunctionalSpec extends Specification {
         result.output().count('Optimising the application for the jit runtime') == 1
         isOptimised(sbt.output(nativeJar), 'native')
         isOptimised(jvmJar, 'jit')
+        !saysMissing(sbt.output(nativeJar), OPTIONAL_TYPE)
 
         and: 'nothing else is different, whatever the build adds to the classpath'
         libraries(sbt.output(nativeJar).parent) == jvmNames
@@ -282,6 +304,21 @@ class NativeImageFunctionalSpec extends Specification {
 
     private static void emptyJar(Path file) {
         new JarOutputStream(Files.newOutputStream(file), new Manifest()).close()
+    }
+
+    private static void jarWith(Path file, String type) {
+        new JarOutputStream(Files.newOutputStream(file), new Manifest()).withCloseable { jar ->
+            jar.putNextEntry(new JarEntry("${type.replace('.', '/')}.class"))
+            jar.write(ClassFile.of().build(ClassDesc.of(type)) { })
+        }
+    }
+
+    /** Whether the generated classes in a JAR name a type as one that the application does not have. */
+    private static boolean saysMissing(Path file, String type) {
+        new JarFile(file.toFile()).withCloseable { jar ->
+            def loader = jar.getEntry('io/micronaut/aot/generated/KnownMissingTypesOptimizationLoader.class')
+            new String(jar.getInputStream(loader).bytes, StandardCharsets.ISO_8859_1).contains(type)
+        }
     }
 
     /** Whether a JAR has generated classes that take the place of its logback.xml, for one runtime and not the other. */
