@@ -3,9 +3,13 @@ package io.micronaut.scala.sbt.process
 import spock.lang.AutoCleanup
 import spock.lang.Specification
 import spock.lang.TempDir
+import spock.lang.Timeout
 
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 class RegisteredProcessSpec extends Specification {
@@ -84,6 +88,27 @@ class RegisteredProcessSpec extends Specification {
         RegisteredProcess.find(file).get() == program.toHandle()
     }
 
+    @Timeout(30)
+    void "nobody waits forever for a program that does not write its id"() {
+        given:
+        def file = Files.writeString(directory.resolve('process'), 'first')
+        program = java('first', Stalled.name, file.toString())
+        assert program.inputReader().readLine() == 'locked'
+
+        when:
+        RegisteredProcess.find(file, Duration.ofMillis(200))
+
+        then:
+        def e = thrown(IOException)
+        e.message.contains(file.toString())
+
+        when:
+        program.destroyForcibly().waitFor()
+
+        then:
+        RegisteredProcess.find(file).empty
+    }
+
     /** Waits for a program that ends before its main class is reached. */
     private static void isRefused(Process process) {
         try {
@@ -96,14 +121,28 @@ class RegisteredProcessSpec extends Specification {
     }
 
     private Process start(Path file, String start) {
+        java(start, RegisteredProcess.name, file.toString(), start, Waiting.name, 'one', 'two')
+    }
+
+    private Process java(String name, String... command) {
         // The classpath is longer than what Windows accepts on a command line.
-        def arguments = Files.write(directory.resolve("arguments-$start"), [
-            '-cp', System.getProperty('java.class.path'),
-            RegisteredProcess.name, file.toString(), start, Waiting.name, 'one', 'two'
+        def arguments = Files.write(directory.resolve("arguments-$name"), [
+            '-cp', System.getProperty('java.class.path'), *command
         ].collect { '"' + it.replace('\\', '\\\\') + '"' })
         new ProcessBuilder(Path.of(System.getProperty('java.home'), 'bin', 'java').toString(), "@$arguments")
             .redirectErrorStream(true)
             .start()
+    }
+
+    static class Stalled {
+
+        static void main(String[] args) {
+            def channel = FileChannel.open(Path.of(args[0]), StandardOpenOption.WRITE)
+            assert channel.tryLock(RegisteredProcess.LOCKED, 1, false) != null
+            println('locked')
+            System.in.read()
+            channel.close()
+        }
     }
 
     static class Waiting {

@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Optional;
 
@@ -45,6 +46,9 @@ public final class RegisteredProcess {
 
     // Behind the process id: Windows does not let others read what is locked.
     private static final long LOCKED = 1024;
+
+    // Between locking the file and writing the process id, a program does nothing else.
+    private static final Duration ID_TIMEOUT = Duration.ofSeconds(10);
 
     // A channel that nothing refers to is closed, and gives up its lock.
     private static @Nullable FileChannel registration;
@@ -91,16 +95,25 @@ public final class RegisteredProcess {
      *
      * @param file The file
      * @return The process of the program, if it runs
-     * @throws IOException If the file cannot be read or written
+     * @throws IOException If the file cannot be read or written, or a program has locked it and does not write its id
      * @throws InterruptedException If the thread is interrupted
      */
     public static Optional<ProcessHandle> find(Path file) throws IOException, InterruptedException {
+        return find(file, ID_TIMEOUT);
+    }
+
+    static Optional<ProcessHandle> find(Path file, Duration timeout) throws IOException, InterruptedException {
+        var start = System.nanoTime();
         while (Files.exists(file) && isRegistered(file)) {
             var id = Files.readString(file);
             if (!id.isEmpty() && id.chars().allMatch(Character::isDigit)) {
                 var process = ProcessHandle.of(Long.parseLong(id));
                 // The program may have ended meanwhile, and another process may have its id.
                 return isRegistered(file) ? process : Optional.empty();
+            }
+            if (System.nanoTime() - start > timeout.toNanos()) {
+                throw new IOException("A program has locked " + file + " and does not write its process id there."
+                    + " It seems to hang. End it, and try again");
             }
             // It has the lock, and writes its id next.
             Thread.sleep(10);
