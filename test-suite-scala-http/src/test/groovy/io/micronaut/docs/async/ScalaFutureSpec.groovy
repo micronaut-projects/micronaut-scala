@@ -165,9 +165,32 @@ class ScalaFutureSpec extends Specification {
         resultOf(client.response()).body() == new Forecast('Oslo', 3)
     }
 
-    void "a client method returning Future[Unit] completes with the unit value"() {
-        expect: 'not null, which is not a value of Unit'
-        resultOf(client.unit()).is(BoxedUnit.UNIT)
+    void "a unit value at #path is written as no body"() {
+        when:
+        def response = http.exchange(HttpRequest.POST("/async/$path", ''), String)
+
+        then:
+        response.status == status
+        response.header('Content-Length') == '0'
+        !response.getBody().present
+
+        where:
+        path            | status
+        'unit'          | HttpStatus.OK
+        'any-unit'      | HttpStatus.OK
+        'unit-response' | HttpStatus.ACCEPTED
+    }
+
+    void "a future of Unit has the unit value and a future of Void has null"() {
+        given:
+        def ec = server.applicationContext.getBean(ExecutionContext)
+        def retried = server.applicationContext.getBean(RetriedFutures)
+
+        expect: 'callbacks that are typed as either take the value'
+        resultOf(Futures.onUnit(client.unit(), ec)) == 'unit'
+        resultOf(Futures.onVoid(client.void(), ec)) == 'void'
+        resultOf(Futures.onUnit(retried.unit(), ec)) == 'unit'
+        resultOf(Futures.onVoid(retried.void(), ec)) == 'void'
     }
 
     void "advice returns the value of a #method future as it was"() {
@@ -179,6 +202,7 @@ class ScalaFutureSpec extends Specification {
 
         where:
         method   | value
+        'any'    | BoxedUnit.UNIT
         'unit'   | BoxedUnit.UNIT
         'orNull' | null
     }

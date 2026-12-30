@@ -20,6 +20,8 @@ import io.micronaut.core.async.publisher.Publishers;
 import io.micronaut.core.convert.ArgumentConversionContext;
 import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.convert.MutableConversionService;
+import io.micronaut.core.type.Argument;
+import io.micronaut.scala.annotation.ScalaUnit;
 import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
 import org.reactivestreams.Subscriber;
@@ -76,12 +78,9 @@ final class ScalaFutureConverters {
     }
 
     /**
-     * A publisher of the value of the future, or of nothing if that is {@code null} or the unit
-     * value. Core represents a result without a value that way, and writes any value it does get,
-     * so a controller returning {@code Future[Unit]} would fail otherwise.
-     *
-     * <p>What the future was declared to return is not known here. A {@code Future[Any]} that holds
-     * the unit value therefore holds {@code null} after advice has converted it back.</p>
+     * A publisher of the value of the future, or of nothing if that is {@code null}. The unit value
+     * is emitted as any other, since what the future was declared to return is not known here: a
+     * {@code Future[Any]} that holds it has to hold it after advice too.
      *
      * <p>Every subscriber has a {@code CompletableFuture} of its own, because cancelling a
      * subscription cancels that, and the others still have to receive the value.</p>
@@ -101,8 +100,7 @@ final class ScalaFutureConverters {
             if (outcome instanceof Failure<?> failure) {
                 result.completeExceptionally(failure.exception());
             } else {
-                Object value = ((Success<?>) outcome).value();
-                result.complete(value == BoxedUnit.UNIT ? null : value);
+                result.complete(((Success<?>) outcome).value());
             }
             return BoxedUnit.UNIT;
         }, ExecutionContext.parasitic$.MODULE$);
@@ -110,52 +108,61 @@ final class ScalaFutureConverters {
     }
 
     /**
-     * A future of the first value of the publisher, which is subscribed to right away: a
-     * {@code Future} is running when it is returned.
-     *
-     * <p>The compiler plugin reports the result of a {@code Future[Unit]} as {@code Void}, and that
-     * of a {@code Future[java.lang.Void]} too. It is taken for the first, which code is written
-     * with: a {@code null} is not a value of {@code Unit}, and {@code case ()} does not match it.</p>
+     * A future of the value of the publisher, which is subscribed to right away: a {@code Future}
+     * is running when it is returned.
      */
     private static Future<Object> toFuture(Publisher<?> publisher, ConversionContext context) {
-        boolean unit = context instanceof ArgumentConversionContext<?> argumentContext
-            && argumentContext.getArgument().getFirstTypeVariable()
-                .filter(type -> type.getType() == Void.class || type.getType() == BoxedUnit.class)
-                .isPresent();
         Promise<Object> promise = Promise.apply();
-        publisher.subscribe(new FirstValueSubscriber(promise, unit, Publishers.isSingle(publisher.getClass())));
+        publisher.subscribe(new ValueSubscriber(promise, isUnit(context)));
         return promise.future();
     }
 
     /**
-     * Completes a promise with the first value, {@code ()} for a {@code Future[Unit]}, or
-     * {@code null} when there is none.
+     * Whether the future is a {@code Future[Unit]}. A {@code Future[java.lang.Void]} is not, and
+     * holds {@code null}, although both are reported with {@code Void} as the type argument.
      */
-    private static final class FirstValueSubscriber implements Subscriber<Object> {
+    private static boolean isUnit(ConversionContext context) {
+        if (!(context instanceof ArgumentConversionContext<?> argumentContext)) {
+            return false;
+        }
+        Argument<?> result = argumentContext.getArgument().getFirstTypeVariable().orElse(Argument.OBJECT_ARGUMENT);
+        return result.getType() == BoxedUnit.class
+            || result.getType() == Void.class && result.getAnnotationMetadata().hasAnnotation(ScalaUnit.class);
+    }
+
+    /**
+     * Completes a promise with the value of a publisher once that has completed, as an error can
+     * follow the value: that of a transaction is emitted before the commit. The first value is
+     * taken if there is a second one, and {@code null} if there is none.
+     *
+     * <p>The promise of a {@code Future[Unit]} is completed with the unit value in each case.
+     * {@code null} is not a value of {@code Unit}, and {@code case ()} does not match it.</p>
+     */
+    private static final class ValueSubscriber implements Subscriber<Object> {
         private final Promise<Object> promise;
         private final boolean unit;
-        private final boolean single;
         private @Nullable Subscription subscription;
+        private @Nullable Object value;
 
-        FirstValueSubscriber(Promise<Object> promise, boolean unit, boolean single) {
+        ValueSubscriber(Promise<Object> promise, boolean unit) {
             this.promise = promise;
             this.unit = unit;
-            this.single = single;
         }
 
         @Override
         public void onSubscribe(Subscription subscription) {
             this.subscription = subscription;
-            subscription.request(1);
+            subscription.request(2);
         }
 
         @Override
-        public void onNext(Object value) {
-            // A publisher of one value is about to complete, and may not be done until it has
-            if (!single && subscription != null) {
+        public void onNext(Object next) {
+            if (value == null) {
+                value = next;
+            } else if (subscription != null) {
                 subscription.cancel();
+                onComplete();
             }
-            promise.trySuccess(unit ? BoxedUnit.UNIT : value);
         }
 
         @Override
@@ -166,7 +173,7 @@ final class ScalaFutureConverters {
         @Override
         @SuppressWarnings("NullAway") // A Scala Future can hold null, which stands for a missing value
         public void onComplete() {
-            promise.trySuccess(unit ? BoxedUnit.UNIT : null);
+            promise.trySuccess(unit ? BoxedUnit.UNIT : value);
         }
     }
 }

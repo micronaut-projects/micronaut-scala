@@ -44,6 +44,8 @@ class AsyncController(client: AsyncClient)(using ExecutionContext):
   @Get("/none-without-future") def noneWithoutFuture(): Option[Forecast] = None
   @Get("/some") def some(): Future[Option[Forecast]] = later(Some(Forecast("Oslo", 3)))
   @Post("/unit") def unit(): Future[Unit] = later { unitDone = true }
+  @Post("/any-unit") def anyUnit(): Future[Any] = later(())
+  @Post("/unit-response") def unitResponse(): Future[HttpResponse[Unit]] = later(HttpResponse.accepted().body(()))
   @Status(HttpStatus.NO_CONTENT) @Post("/no-content") def noContent(): Future[Unit] = later(())
 
   @Get("/response")
@@ -78,6 +80,7 @@ trait AsyncClient:
   @Get("/missing") def missing(): Future[Forecast | Null]
   @Get("/some") def some(): Future[Option[Forecast]]
   @Post("/unit") def unit(): Future[Unit]
+  @Post("/unit") def void(): Future[Void]
   @Get("/response") def response(): Future[HttpResponse[Forecast]]
   @Post("/body") def body(@Body forecast: Forecast): Future[Forecast]
   @Get("/failed") def failed(): Future[Forecast]
@@ -106,10 +109,18 @@ object Tenant:
 
 @Singleton
 class RetriedFutures(using ExecutionContext):
+  @Retryable def any(): Future[Any] = Future(())
   @Retryable def unit(): Future[Unit] = Future(())
+  @Retryable def void(): Future[Void] = Future(null)
   @Retryable def orNull(): Future[String | Null] = Future(null)
 
 object Futures:
+  def onUnit(future: Future[Unit])(using ExecutionContext): Future[String] =
+    future.map { (value: Unit) => value match { case () => "unit" } }
+
+  def onVoid(future: Future[Void])(using ExecutionContext): Future[String] =
+    future.map { (value: Void) => if value == null then "void" else value.toString }
+
   def onVirtualThread(target: ExecutionContext): Future[Boolean] = Future(Thread.currentThread.isVirtual)(using target)
 
 /** Callbacks that are added in one context and run by whatever completes the future. */

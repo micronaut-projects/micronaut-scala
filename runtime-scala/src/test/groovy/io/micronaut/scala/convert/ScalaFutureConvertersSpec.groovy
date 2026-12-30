@@ -20,6 +20,8 @@ import io.micronaut.core.convert.ConversionContext
 import io.micronaut.core.convert.ConversionService
 import io.micronaut.core.convert.DefaultMutableConversionService
 import io.micronaut.core.type.Argument
+import io.micronaut.inject.annotation.MutableAnnotationMetadata
+import io.micronaut.scala.annotation.ScalaUnit
 import org.reactivestreams.Publisher
 import org.reactivestreams.Subscriber
 import org.reactivestreams.Subscription
@@ -31,6 +33,10 @@ import scala.runtime.BoxedUnit
 import spock.lang.Specification
 
 class ScalaFutureConvertersSpec extends Specification {
+
+    /** The type argument of a Future[Unit], as the compiler plugin writes it. */
+    static final Argument<Void> UNIT = Argument.of(Void,
+        new MutableAnnotationMetadata().tap { addDeclaredAnnotation(ScalaUnit.name, [:]) }, new Argument[0])
 
     ConversionService conversionService = ConversionService.SHARED
 
@@ -71,7 +77,7 @@ class ScalaFutureConvertersSpec extends Specification {
         value          | events
         'done'         | ['done', 'complete']
         null           | ['complete']
-        BoxedUnit.UNIT | ['complete']
+        BoxedUnit.UNIT | [BoxedUnit.UNIT, 'complete']
     }
 
     void "a subscriber that cancels does not take the value of a Future from another"() {
@@ -98,26 +104,60 @@ class ScalaFutureConvertersSpec extends Specification {
         subscribe(conversionService.convert(Future$.MODULE$.failed(failure), Publisher).get()).events == [failure]
     }
 
-    void "a Future has the first value of a publisher, which is then cancelled"() {
+    void "a Future has the value of a publisher once that has completed"() {
         given:
         def source = new Source()
 
         when:
         Future<?> future = conversionService.convert(source, Future).get()
 
-        then: 'it is subscribed to at once, for one value'
-        source.requested == 1
+        then: 'it is subscribed to at once'
+        source.requested > 0
         !future.completed
 
         when:
+        source.subscriber.onNext('value')
+
+        then:
+        !future.completed
+
+        when:
+        source.subscriber.onComplete()
+
+        then:
+        future.value().get().get() == 'value'
+        !source.cancelled
+    }
+
+    void "a Future fails with an error that follows the value"() {
+        given:
+        def source = new Source()
+        def failure = new IOException('commit failed')
+        Future<?> future = conversionService.convert(source, Future).get()
+
+        when:
+        source.subscriber.onNext('value')
+        source.subscriber.onError(failure)
+
+        then:
+        future.value().get().failed().get().is(failure)
+    }
+
+    void "a Future has the first value of a publisher of several, which is then cancelled"() {
+        given:
+        def source = new Source()
+        Future<?> future = conversionService.convert(source, Future).get()
+
+        when:
         source.subscriber.onNext('first')
+        source.subscriber.onNext('second')
 
         then:
         future.value().get().get() == 'first'
         source.cancelled
 
         when: 'the publisher had already emitted more when it was cancelled'
-        source.subscriber.onNext('second')
+        source.subscriber.onNext('third')
         source.subscriber.onError(new IOException('late'))
 
         then:
@@ -125,7 +165,7 @@ class ScalaFutureConvertersSpec extends Specification {
         future.value().get().get() == 'first'
     }
 
-    void "a Future of a publisher without a value has #expected for #type"() {
+    void "a Future of a publisher without a value has #expected for #type.type.simpleName"() {
         given:
         def source = new Source()
 
@@ -137,10 +177,11 @@ class ScalaFutureConvertersSpec extends Specification {
         future.value().get().get().is(expected)
 
         where:
-        type      | expected
-        String    | null
-        Void      | BoxedUnit.UNIT
-        BoxedUnit | BoxedUnit.UNIT
+        type                   | expected
+        Argument.STRING        | null
+        Argument.of(Void)      | null
+        UNIT                   | BoxedUnit.UNIT
+        Argument.of(BoxedUnit) | BoxedUnit.UNIT
     }
 
     void "a Future fails with the error of the publisher"() {

@@ -48,6 +48,8 @@ dependencies {
     // execution context bean uses the executors of the context module.
     compileOnly(libs.micronaut.core.reactive)
     compileOnly(libs.micronaut.context)
+    // A unit value is a body without content where there is HTTP.
+    compileOnly(libs.micronaut.http)
 
     // Validation support is optional in the same way.
     compileOnly(platform(libs.test.boms.micronaut.validation))

@@ -1,5 +1,6 @@
-With `micronaut-runtime-scala` on the runtime classpath, a method can return a
-`scala.concurrent.Future` wherever Micronaut accepts an asynchronous result:
+With `micronaut-runtime-scala` on the runtime classpath, controllers, server filters,
+declarative HTTP clients and methods with advice such as `@Retryable` can return a
+`scala.concurrent.Future`:
 
 dependency:io.micronaut.scala:micronaut-runtime-scala[]
 
@@ -24,6 +25,9 @@ Advice that supports asynchronous methods waits for the future, so this method i
 when the future fails:
 
 snippet::io.micronaut.docs.async.WeatherStation[project=test-suite-scala-http,source=main,language=scala,tags=retry]
+
+`@Async` is not supported on such a method, and the compiler reports an error for it. Start the
+work in a `Future` instead, with the execution context described below.
 
 == The execution context
 

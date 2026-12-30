@@ -577,6 +577,7 @@ private[processing] object TypeExtractor:
     val boxedName = BoxedPrimitiveNames.get(typeData.name())
     if typeData.primitive() && typeData.arrayDimensions() == 0 && boxedName.isDefined then
       val symbol = classSymbolForName(boxedName.get)
+      val unit = typeData.name() == "void"
       ScalaTypeData(
         boxedName.get,
         primitive = false,
@@ -585,8 +586,8 @@ private[processing] object TypeExtractor:
         java.util.Map.of(),
         null,
         Nil.asJava,
-        typeData.annotations(),
-        typeData.annotatedTypeUse(),
+        if unit then (typeData.annotations().asScala.toList :+ UnitAnnotationData).asJava else typeData.annotations(),
+        typeData.annotatedTypeUse() || unit,
         symbol
       )
     else

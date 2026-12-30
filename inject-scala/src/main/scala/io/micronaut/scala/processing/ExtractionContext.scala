@@ -211,6 +211,9 @@ private[processing] object ExtractionContext:
   )
   val NullableAnnotationData = ScalaAnnotationData(NullableAnnotationName, JMap.of[CharSequence, Object]())
 
+  /** Tells the `Unit` of a `Future[Unit]` from a `java.lang.Void`, as which it is reported. */
+  val UnitAnnotationData = ScalaAnnotationData("io.micronaut.scala.annotation.ScalaUnit", JMap.of[CharSequence, Object]())
+
   val InternalAnnotationPrefix = "scala.annotation.internal."
 
   val FactoryAnnotationName = "io.micronaut.context.annotation.Factory"
