@@ -30,11 +30,13 @@ import sbt.*
 import sbt.Keys.*
 import sbt.internal.util.MessageOnlyException
 import sbt.librarymanagement.{DependencyResolution, UnresolvedWarningConfiguration, UpdateConfiguration}
+import sbt.util.Digest
 
 import java.io.{File, PrintWriter}
 import java.lang.ProcessBuilder.Redirect
 import java.net.{HttpURLConnection, ServerSocket, URI}
 import java.nio.channels.FileChannel
+import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.StandardOpenOption
 import java.time.Duration
 import java.util.UUID
@@ -83,6 +85,11 @@ private[sbt] object TestResources:
         val how = launch.value
         Seq(Tests.Setup(() => tests.acquire("tests", how)), Tests.Cleanup(() => tests.release("tests")))
       else Nil
+    },
+    // sbt takes the result of a test from its cache as long as the application is the same. The server is not part of it.
+    Test / extraTestDigests ++= Def.uncached {
+      val parts = contents.value
+      if micronautTestResourcesEnabled.value then Seq(Digest.sha256Hash(parts.mkString("\n").getBytes(UTF_8))) else Nil
     }
   )
 
@@ -107,18 +114,39 @@ private[sbt] object TestResources:
   }
 
   private def launch: Def.Initialize[Task[TestResourcesServer.Launch]] = Def.task {
-    val report = update.value
-    val modules = Application.modules(report, Test)
-    val version = micronautTestResourcesVersion.value
-    val added = micronautTestResourcesModules.value.map(name => Group % s"$Prefix$name" % version) ++ libraries(report)
+    val parts = modules.value
     val resolution = dependencyResolution.value
     val project = projectID.value
     val log = streams.value.log
     TestResourcesServer.Launch(
       java = JavaProgram.executable(javaHome.value),
       directory = baseDirectory.value,
-      classpath = () => classpath(modules, version, added, resolution, project, log)
+      classpath = () => classpath(parts, resolution, project, log)
     )
+  }
+
+  /** The server, the modules that the dependencies of the application call for, and what the build adds. */
+  private def modules: Def.Initialize[Task[Seq[ModuleID]]] = Def.task {
+    val report = update.value
+    val version = micronautTestResourcesVersion.value
+    val application = Application.modules(report, Test)
+    val inferred = TestResourcesClasspath
+      .inferTestResourcesClasspath(
+        application.map(module => MavenDependency(module.organization, module.name, module.revision)).asJava,
+        version
+      )
+      .asScala
+      .map(dependency => dependency.getGroup % dependency.getArtifact % dependency.getVersion)
+      .toSeq
+    val added = micronautTestResourcesModules.value.map(name => Group % s"$Prefix$name" % version)
+    (inferred ++ added ++ libraries(report)).distinct
+  }
+
+  /** Identifies what the server consists of, without resolving it, which only happens when it starts. */
+  private def contents: Def.Initialize[Task[Seq[String]]] = Def.task {
+    modules.value.map(module => s"${module.organization}:${module.name}:${module.revision}") ++
+      // The contents too, because a library that is being worked on keeps its version.
+      Application.managedJars(TestResourcesService).value.map(_.data.contentHashStr)
   }
 
   /**
@@ -132,25 +160,15 @@ private[sbt] object TestResources:
       if !resolved.evicted && resolved.artifacts.nonEmpty
     yield resolved.module.withConfigurations(None).intransitive()
 
-  /** The server, the modules that the dependencies of the application call for, and what the build adds. */
   private def classpath(
-      application: Seq[ModuleID],
-      version: String,
-      added: Seq[ModuleID],
+      modules: Seq[ModuleID],
       resolution: DependencyResolution,
       project: ModuleID,
       log: Logger
   ): Seq[File] =
-    val inferred = TestResourcesClasspath
-      .inferTestResourcesClasspath(
-        application.map(module => MavenDependency(module.organization, module.name, module.revision)).asJava,
-        version
-      )
-      .asScala
-      .map(dependency => dependency.getGroup % dependency.getArtifact % dependency.getVersion)
     val module = resolution.moduleDescriptor(
       project.withName(s"${project.name}-test-resources"),
-      (inferred ++ added).distinct.toVector,
+      modules.toVector,
       None
     )
     resolution.update(module, UpdateConfiguration(), UnresolvedWarningConfiguration(), log) match

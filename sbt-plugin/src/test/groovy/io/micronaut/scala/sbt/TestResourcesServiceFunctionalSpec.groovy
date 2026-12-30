@@ -21,11 +21,7 @@ class TestResourcesServiceFunctionalSpec extends Specification {
     Sbt sbt = new Sbt('application')
 
     void setupSpec() {
-        // Nothing has that version of the dependency. The platform has another one.
-        publish(LIBRARY, "<dependency><groupId>example</groupId><artifactId>$DEPENDENCY</artifactId><version>2.0</version></dependency>", [
-            (CLASSES + 'GreetingResolver.class'): classFile('GreetingResolver'),
-            'META-INF/services/io.micronaut.testresources.core.TestResourcesResolver': 'example.testresources.GreetingResolver'.bytes
-        ])
+        publishLibrary([:])
         publish(DEPENDENCY, '', [(CLASSES + 'Greetings.class'): classFile('Greetings')])
     }
 
@@ -79,6 +75,46 @@ class TestResourcesServiceFunctionalSpec extends Specification {
         def pom = Files.readString(sbt.output('application_3-0.1.pom'))
         pom.contains('micronaut-http-client')
         !pom.contains('greeting-')
+    }
+
+    void "tests that passed run again once the server has other modules or libraries"() {
+        given:
+        def modules = 'set micronautTestResourcesModules += "hashicorp-consul"'
+        def library = """libraryDependencies += "example" % "$LIBRARY" % "*" % TestResourcesService\n"""
+        sbt.settings("micronautTestResourcesEnabled := true\n\n$library")
+
+        when:
+        def first = sbt.run('test')
+        def second = sbt.run('test', modules, 'test')
+
+        then: 'another sbt, whose server would have another port, still knows the result'
+        first.output().contains('passed 1, cached 0')
+        def (same, changed) = second.output().split('Defining micronautTestResourcesModules')
+        same.contains('passed 1, cached 1')
+        changed.contains('passed 1, cached 0')
+
+        when: 'the library is published again with the same version'
+        publishLibrary('changes.txt': 'It is different now'.bytes)
+        def published = sbt.run('test')
+
+        then:
+        published.output().contains('passed 1, cached 0')
+
+        when:
+        sbt.replace('settings.sbt', library, '')
+        def without = sbt.run('test')
+
+        then:
+        without.status() != 0
+        without.output().contains('expected: <Hello> but was: <Nothing>')
+    }
+
+    private static void publishLibrary(Map<String, byte[]> more) {
+        // Nothing has that version of the dependency. The platform has another one.
+        publish(LIBRARY, "<dependency><groupId>example</groupId><artifactId>$DEPENDENCY</artifactId><version>2.0</version></dependency>", [
+            (CLASSES + 'GreetingResolver.class'): classFile('GreetingResolver'),
+            'META-INF/services/io.micronaut.testresources.core.TestResourcesResolver': 'example.testresources.GreetingResolver'.bytes
+        ] + more)
     }
 
     private static byte[] classFile(String name) {
