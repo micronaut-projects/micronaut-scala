@@ -44,11 +44,12 @@ snippet::io.micronaut.docs.functional.CatsForecastRoutes[project=test-suite-scal
 
 == Return an effect of ZIO
 
-The extension method for ZIO accepts a `UIO`, which is an effect that has no errors left:
+The extension method for ZIO accepts a `UIO`, which is an effect that has no typed errors left:
 
 snippet::io.micronaut.docs.functional.ZioRoutes[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
 
-A route that does not handle an error of its effect therefore does not compile:
+A route that does not handle a typed error of its effect therefore does not compile. An effect can
+still fail with an unexpected exception, a defect, which Micronaut handles as described below:
 
 snippet::io.micronaut.docs.functional.ZioForecastRoutes[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
 
