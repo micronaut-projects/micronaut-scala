@@ -1452,6 +1452,26 @@ they end. To keep a server that they all share while you work, run
 <code>micronautTestResourcesModules</code>, for example <code>Seq("jdbc-postgresql")</code> for an application
 that uses a data source without Micronaut Data.</p>
 </div>
+<div class="paragraph">
+<p>Declare any other library that the server needs in the <code>TestResourcesService</code>
+configuration, such as the one of Micronaut LangChain4j that starts Ollama, or one with a
+<code>TestResourcesResolver</code> of your own:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">libraryDependencies +=
+  "io.micronaut.langchain4j" % "micronaut-langchain4j-ollama-testresource" % "*" % TestResourcesService</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Only the server gets such a library and what it depends on, and not the application, its
+tests or its package. The library has to be published, if only locally: a project of the
+same build is not added.</p>
+</div>
+<div class="paragraph">
+<p>A server that <code>micronautTestResourcesStart</code> started keeps the modules and libraries it
+started with. To change them, stop it and start it again.</p>
+</div>
 </div>
 </div>
 <div class="sect1">
