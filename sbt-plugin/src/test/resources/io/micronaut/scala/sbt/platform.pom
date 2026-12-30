@@ -10,6 +10,16 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
+                <groupId>example</groupId>
+                <artifactId>greeting-testresource</artifactId>
+                <version>1.0</version>
+            </dependency>
+            <dependency>
+                <groupId>example</groupId>
+                <artifactId>greeting-texts</artifactId>
+                <version>1.0</version>
+            </dependency>
+            <dependency>
                 <groupId>io.micronaut</groupId>
                 <artifactId>micronaut-core-bom</artifactId>
                 <version>${micronaut}</version>

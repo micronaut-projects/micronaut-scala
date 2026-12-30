@@ -15,6 +15,7 @@
  */
 package io.micronaut.scala.sbt
 
+import io.micronaut.scala.sbt.MicronautPlugin.autoImport.*
 import sbt.*
 
 import java.util.Properties
@@ -45,8 +46,16 @@ private[sbt] object ControlPanel:
    * @param dependencies the dependencies the build declares
    */
   def modules(dependencies: Seq[ModuleID]): Seq[ModuleID] =
-    val names = Seq("ui", "management") ++ panels.collect { case (name, used) if dependencies.exists(used) => name }
-    names.map(name => Group % s"micronaut-control-panel-$name" % "*" % MicronautPlugin.autoImport.MicronautDev)
+    val application = dependencies.filterNot(isOnlyForServer)
+    val names = Seq("ui", "management") ++ panels.collect { case (name, used) if application.exists(used) => name }
+    names.map(name => Group % s"micronaut-control-panel-$name" % "*" % MicronautDev)
+
+  /** Whether only the Test Resources server has a dependency. Its configurations are like `test,runtime->default;compile`. */
+  private def isOnlyForServer(dependency: ModuleID): Boolean =
+    dependency.configurations.exists { mappings =>
+      val declaredIn = mappings.split(';').flatMap(_.split("->", 2).head.split(',')).map(_.trim)
+      declaredIn.forall(_ == TestResourcesService.name)
+    }
 
   /**
    * Writes the settings of development mode, which the configuration of the application overrides.

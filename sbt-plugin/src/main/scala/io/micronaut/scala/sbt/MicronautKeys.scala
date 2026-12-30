@@ -31,6 +31,9 @@ trait MicronautKeys:
   /** What continuous testing adds to the classpath of the tests. */
   val MicronautDevTest: Configuration = config("micronautDevTest").extend(Test, Optional, Provided).hide
 
+  /** What a build adds to the classpath of the Test Resources server. */
+  val TestResourcesService: Configuration = config("testResourcesService").hide
+
   val micronautVersion = settingKey[String]("The version of the Micronaut platform.")
   val micronautScalaVersion = settingKey[String]("The version of Micronaut Scala, by default the version of this plugin.")
 

@@ -43,7 +43,7 @@ object MicronautPlugin extends AutoPlugin:
   override def trigger: PluginTrigger = noTrigger
 
   override def projectConfigurations: Seq[Configuration] =
-    Seq(AnnotationProcessor, TestAnnotationProcessor, MicronautDev, MicronautDevTest) ++
+    Seq(AnnotationProcessor, TestAnnotationProcessor, MicronautDev, MicronautDevTest, TestResourcesService) ++
       Seq(ConfigurationValidation.Validator, Aot.Optimizer)
 
   override def globalSettings: Seq[Setting[?]] =
