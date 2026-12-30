@@ -9,6 +9,9 @@ application.
 * Write services with the types of the library.
 * Convert to a `Future` in the method that Micronaut calls, such as a controller method.
 
+The examples below use controllers. With <<functionalRoutes, Functional Routes>> a route can take
+an effect directly.
+
 == Cats Effect
 
 dependency:org.typelevel:cats-effect_3:3.7.2[]
