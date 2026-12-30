@@ -148,6 +148,9 @@ class ScalaFutureConvertersSpec extends Specification {
         def source = new Source()
         Future<?> future = conversionService.convert(source, Future).get()
 
+        expect: 'the second value is requested, or a publisher would not emit it'
+        source.requested >= 2
+
         when:
         source.subscriber.onNext('first')
         source.subscriber.onNext('second')
