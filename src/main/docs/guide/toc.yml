@@ -19,6 +19,8 @@ futures:
   title: Asynchronous Code with Future
 effects:
   title: Pekko, Cats Effect and ZIO
+functionalRoutes:
+  title: Functional Routes
 serialization:
   title: Serialization
 validation:
