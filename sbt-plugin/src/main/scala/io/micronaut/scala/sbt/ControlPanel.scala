@@ -46,10 +46,16 @@ private[sbt] object ControlPanel:
    * @param dependencies the dependencies the build declares
    */
   def modules(dependencies: Seq[ModuleID]): Seq[ModuleID] =
-    // The application does not use what only the Test Resources server has.
-    val application = dependencies.filterNot(_.configurations.contains(TestResourcesService.name))
+    val application = dependencies.filterNot(isOnlyForServer)
     val names = Seq("ui", "management") ++ panels.collect { case (name, used) if application.exists(used) => name }
     names.map(name => Group % s"micronaut-control-panel-$name" % "*" % MicronautDev)
+
+  /** Whether only the Test Resources server has a dependency. Its configurations are like `test,runtime->default;compile`. */
+  private def isOnlyForServer(dependency: ModuleID): Boolean =
+    dependency.configurations.exists { mappings =>
+      val declaredIn = mappings.split(';').flatMap(_.split("->", 2).head.split(',')).map(_.trim)
+      declaredIn.forall(_ == TestResourcesService.name)
+    }
 
   /**
    * Writes the settings of development mode, which the configuration of the application overrides.
