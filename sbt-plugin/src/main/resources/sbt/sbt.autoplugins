@@ -1,0 +1,4 @@
+io.micronaut.scala.sbt.MicronautPlugin
+io.micronaut.scala.sbt.MicronautNativeImagePlugin
+io.micronaut.scala.sbt.MicronautDockerPlugin
+io.micronaut.scala.sbt.MicronautContainerNativeImagePlugin

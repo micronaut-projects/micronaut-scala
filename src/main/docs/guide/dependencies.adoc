@@ -14,6 +14,10 @@ Choose dependencies according to where they run:
 |`micronaut-inject-scala-test_<scala version>`
 |Test compile classpath for compiler-integration tests
 |Yes
+
+|`sbt-micronaut`
+|`addSbtPlugin` in `project/plugins.sbt`
+|sbt adds its own suffix
 |===
 
 == Compiler plugin

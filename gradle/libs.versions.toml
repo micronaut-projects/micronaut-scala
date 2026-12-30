@@ -25,6 +25,19 @@ micronaut-sql = "7.2.1"
 h2 = "2.6.260"
 jackson = "3.3.1"
 native-gradle-plugin = "1.1.21"
+graalvm-reachability-metadata = "1.1.21"
+# The oldest sbt the plugin supports, which it is compiled against, and the newest it is tested with.
+sbt-oldest = "2.1.0"
+sbt-latest = "2.1.4"
+sbt-native-image = "0.7.0"
+sbt-native-packager = "1.13.0"
+micronaut-test-resources = "4.3.1"
+# With the versions of the other modules here, what a release of the platform on Micronaut 5.3 has. The tests of the sbt
+# plugin build applications with them.
+micronaut-aot = "3.1.0"
+micronaut-control-panel = "2.2.1"
+micronaut-json-schema-validator = "2.5.0"
+micronaut-logging = "2.1.0"
 slf4j = "2.0.20"
 spock = "2.5-groovy-6.0"
 tomlj="2.2.0"
@@ -87,6 +100,13 @@ micronaut-test-junit5 = { module = "io.micronaut.test:micronaut-test-junit5", ve
 micronaut-test-kotest5 = { module = "io.micronaut.test:micronaut-test-kotest5", version.ref = "micronaut-test" }
 micronaut-test-spock = { module = "io.micronaut.test:micronaut-test-spock", version.ref = "micronaut-test" }
 
+graalvm-reachability-metadata = { module = "org.graalvm.buildtools:graalvm-reachability-metadata", version.ref = "graalvm-reachability-metadata" }
+micronaut-test-resources-build-tools = { module = "io.micronaut.testresources:micronaut-test-resources-build-tools", version.ref = "micronaut-test-resources" }
+sbt-oldest = { module = "org.scala-sbt:sbt", version.ref = "sbt-oldest" }
+sbt-launch-oldest = { module = "org.scala-sbt:sbt-launch", version.ref = "sbt-oldest" }
+sbt-launch-latest = { module = "org.scala-sbt:sbt-launch", version.ref = "sbt-latest" }
+sbt-native-image = { module = "org.scalameta:sbt-native-image_sbt2_3", version.ref = "sbt-native-image" }
+sbt-native-packager = { module = "com.github.sbt:sbt-native-packager_sbt2_3", version.ref = "sbt-native-packager" }
 native-gradle-plugin = { module = "org.graalvm.buildtools.native:org.graalvm.buildtools.native.gradle.plugin", version.ref = "native-gradle-plugin"}
 
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }

@@ -8,6 +8,7 @@ idiomatic:
   title: Idiomatic Scala
 buildTools:
   title: Build Tools
+  sbtPlugin: The sbt Plugin
 configuration:
   title: Configuration Options
 annotations:

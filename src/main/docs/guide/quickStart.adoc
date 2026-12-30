@@ -21,8 +21,8 @@ WARNING: Keep the compiler plugin off the application runtime classpath. Its jar
 bundles Micronaut and ASM classes that can conflict with the application's own
 dependencies.
 
-See <<buildTools, Build Tools>> for a fuller Gradle configuration and examples
-for Maven, sbt and Mill. Adding the plugin as an ordinary dependency does not
+See <<buildTools, Build Tools>> for a fuller Gradle configuration, the sbt plugin and
+examples for Maven and Mill. Adding the plugin as an ordinary dependency does not
 register it with the Scala compiler.
 
 == Define and use a bean
