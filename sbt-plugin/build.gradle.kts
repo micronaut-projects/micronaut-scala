@@ -39,6 +39,10 @@ dependencies {
 
     implementation(libs.graalvm.reachability.metadata)
     implementation(libs.micronaut.test.resources.build.tools)
+
+    // For a library that the tests add to the Test Resources server.
+    testImplementation(libs.micronaut.test.resources.core)
+    testImplementation(libs.micronaut.core)
 }
 
 configurations.configureEach {

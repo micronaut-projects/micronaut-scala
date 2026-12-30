@@ -102,6 +102,7 @@ micronaut-test-spock = { module = "io.micronaut.test:micronaut-test-spock", vers
 
 graalvm-reachability-metadata = { module = "org.graalvm.buildtools:graalvm-reachability-metadata", version.ref = "graalvm-reachability-metadata" }
 micronaut-test-resources-build-tools = { module = "io.micronaut.testresources:micronaut-test-resources-build-tools", version.ref = "micronaut-test-resources" }
+micronaut-test-resources-core = { module = "io.micronaut.testresources:micronaut-test-resources-core", version.ref = "micronaut-test-resources" }
 sbt-oldest = { module = "org.scala-sbt:sbt", version.ref = "sbt-oldest" }
 sbt-launch-oldest = { module = "org.scala-sbt:sbt-launch", version.ref = "sbt-oldest" }
 sbt-launch-latest = { module = "org.scala-sbt:sbt-launch", version.ref = "sbt-latest" }

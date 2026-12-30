@@ -133,6 +133,23 @@ The dependencies of the application decide which modules the server has. Add oth
 `micronautTestResourcesModules`, for example `Seq("jdbc-postgresql")` for an application
 that uses a data source without Micronaut Data.
 
+Declare any other library that the server needs in the `TestResourcesService`
+configuration, such as the one of Micronaut LangChain4j that starts Ollama, or one with a
+`TestResourcesResolver` of your own:
+
+[source,scala]
+----
+libraryDependencies +=
+  "io.micronaut.langchain4j" % "micronaut-langchain4j-ollama-testresource" % "*" % TestResourcesService
+----
+
+Only the server gets such a library and what it depends on, and not the application, its
+tests or its package. The library has to be published, if only locally: a project of the
+same build is not added.
+
+A server that `micronautTestResourcesStart` started keeps the modules and libraries it
+started with. To change them, stop it and start it again.
+
 == Ahead-of-Time Optimizations
 
 link:https://micronaut-projects.github.io/micronaut-aot/latest/guide/[Micronaut AOT] does

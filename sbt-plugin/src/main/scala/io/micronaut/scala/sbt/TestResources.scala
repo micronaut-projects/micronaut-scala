@@ -107,9 +107,10 @@ private[sbt] object TestResources:
   }
 
   private def launch: Def.Initialize[Task[TestResourcesServer.Launch]] = Def.task {
-    val modules = Application.modules(update.value, Test)
+    val report = update.value
+    val modules = Application.modules(report, Test)
     val version = micronautTestResourcesVersion.value
-    val added = micronautTestResourcesModules.value.map(name => Group % s"$Prefix$name" % version)
+    val added = micronautTestResourcesModules.value.map(name => Group % s"$Prefix$name" % version) ++ libraries(report)
     val resolution = dependencyResolution.value
     val project = projectID.value
     val log = streams.value.log
@@ -120,7 +121,18 @@ private[sbt] object TestResources:
     )
   }
 
-  /** The server and the modules that the dependencies of the application call for. */
+  /**
+   * The libraries that the build adds, and what they depend on, with the versions of the platform. The server is resolved
+   * without the platform, so none of them brings its dependencies again: those would have other versions.
+   */
+  private def libraries(report: UpdateReport): Seq[ModuleID] =
+    for
+      resolved <- report.configuration(ConfigRef(TestResourcesService.name)).toSeq.flatMap(_.modules)
+      // Every configuration has the other projects of the build, which no repository has.
+      if !resolved.evicted && resolved.artifacts.nonEmpty
+    yield resolved.module.withConfigurations(None).intransitive()
+
+  /** The server, the modules that the dependencies of the application call for, and what the build adds. */
   private def classpath(
       application: Seq[ModuleID],
       version: String,
