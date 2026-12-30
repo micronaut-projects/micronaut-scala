@@ -109,6 +109,32 @@ class TestResourcesServiceFunctionalSpec extends Specification {
         without.output().contains('expected: <Hello> but was: <Nothing>')
     }
 
+    void "a test that passed with the shared server runs again without it"() {
+        given:
+        def library = """libraryDependencies += "example" % "$LIBRARY" % "*" % TestResourcesService\n"""
+        sbt.settings("micronautTestResourcesEnabled := true\n\n$library")
+
+        when:
+        def shared = sbt.run('micronautTestResourcesStart', 'test')
+
+        then:
+        shared.status() == 0
+
+        when: 'the build has no library any more, but the server still does'
+        sbt.replace('settings.sbt', library, '')
+        def other = sbt.run('test')
+
+        then:
+        other.status() == 0
+
+        when:
+        def without = sbt.run('micronautTestResourcesStop', 'test')
+
+        then:
+        without.status() != 0
+        without.output().contains('expected: <Hello> but was: <Nothing>')
+    }
+
     private static void publishLibrary(Map<String, byte[]> more) {
         // Nothing has that version of the dependency. The platform has another one.
         publish(LIBRARY, "<dependency><groupId>example</groupId><artifactId>$DEPENDENCY</artifactId><version>2.0</version></dependency>", [

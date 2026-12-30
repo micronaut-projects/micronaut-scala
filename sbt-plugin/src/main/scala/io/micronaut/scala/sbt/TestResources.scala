@@ -58,6 +58,11 @@ private[sbt] object TestResources:
 
   private val server = SettingKey[TestResourcesServer]("micronautTestResourcesServer", "", KeyRanks.Invisible)
 
+  /** The shared server, if the build uses it and it runs. A task, so that all that a command runs sees the same one. */
+  @transient
+  private val sharedServer =
+    TaskKey[Option[TestResourcesServer.Connection]]("micronautTestResourcesSharedServer", "", KeyRanks.Invisible)
+
   def globalSettings: Seq[Setting[?]] = Seq(
     micronautTestResourcesEnabled := false,
     micronautTestResourcesVersion := VersionInfo.getVersion,
@@ -66,6 +71,7 @@ private[sbt] object TestResources:
 
   def projectSettings: Seq[Setting[?]] = Seq(
     server := TestResourcesServer(directory.value),
+    sharedServer := Def.uncached(if micronautTestResourcesEnabled.value then server.value.findSharedServer else None),
     // Without what is there, a server that runs could no longer be found and stopped.
     cleanKeepFiles += directory.value,
     libraryDependencies ++= {
@@ -79,18 +85,9 @@ private[sbt] object TestResources:
     micronautTestResourcesStop := Def.uncached(server.value.stopShared()),
     // Another sbt uses another port.
     Test / javaOptions ++= Def.uncached(clientOptions.value),
-    Test / testOptions ++= {
-      if micronautTestResourcesEnabled.value then
-        val tests = server.value
-        val how = launch.value
-        Seq(Tests.Setup(() => tests.acquire("tests", how)), Tests.Cleanup(() => tests.release("tests")))
-      else Nil
-    },
+    Test / testOptions ++= aroundTests.value,
     // sbt takes the result of a test from its cache as long as the application is the same. The server is not part of it.
-    Test / extraTestDigests ++= Def.uncached {
-      val parts = contents.value
-      if micronautTestResourcesEnabled.value then Seq(Digest.sha256Hash(parts.mkString("\n").getBytes(UTF_8))) else Nil
-    }
+    Test / extraTestDigests ++= Def.uncached(identity.value.map(id => Digest.sha256Hash(id.getBytes(UTF_8))))
   )
 
   private def directory = Def.setting(target.value / "micronaut" / "test-resources")
@@ -99,7 +96,26 @@ private[sbt] object TestResources:
 
   /** The options that lead the application to the server. */
   def clientOptions: Def.Initialize[Task[Seq[String]]] = Def.task {
-    if micronautTestResourcesEnabled.value then server.value.clientOptions else Nil
+    if micronautTestResourcesEnabled.value then server.value.clientOptions(sharedServer.value) else Nil
+  }
+
+  private def aroundTests: Def.Initialize[Task[Seq[TestOption]]] = Def.taskDyn {
+    if micronautTestResourcesEnabled.value then
+      Def.task {
+        val tests = server.value
+        val how = launch.value
+        Seq(Tests.Setup(() => tests.acquire("tests", how)), Tests.Cleanup(() => tests.release("tests")))
+      }
+    else Def.task(Nil)
+  }
+
+  /** Identifies the server that the tests use, if they use one. */
+  private def identity: Def.Initialize[Task[Option[String]]] = Def.taskDyn {
+    sharedServer.value match
+      // It keeps what it was started with, whatever the build says by now.
+      case Some(shared)                                => Def.task(Some(shared.token))
+      case None if micronautTestResourcesEnabled.value => Def.task(Some(contents.value.mkString("\n")))
+      case None                                        => Def.task(None)
   }
 
   /** Starts the server, if the build uses it, for as long as something runs. */
@@ -142,7 +158,7 @@ private[sbt] object TestResources:
     (inferred ++ added ++ libraries(report)).distinct
   }
 
-  /** Identifies what the server consists of, without resolving it, which only happens when it starts. */
+  /** Identifies what a server that starts now consists of, without resolving it, which only happens when it starts. */
   private def contents: Def.Initialize[Task[Seq[String]]] = Def.task {
     modules.value.map(module => s"${module.organization}:${module.name}:${module.revision}") ++
       // The contents too, because a library that is being worked on keeps its version.
@@ -206,23 +222,25 @@ private[sbt] final class TestResourcesServer(directory: File):
   private var users = Set.empty[String]
   private var process: Option[Process] = None
 
-  def clientOptions: Seq[String] =
-    val (serverPort, serverToken) = alone(sharedServer).getOrElse((port, token))
+  def clientOptions(shared: Option[Connection]): Seq[String] =
+    val connection = shared.getOrElse(Connection(port, token))
     Seq(
-      s"-Dmicronaut.test.resources.server.uri=http://localhost:$serverPort",
-      s"-Dmicronaut.test.resources.server.access.token=$serverToken",
+      s"-Dmicronaut.test.resources.server.uri=http://localhost:${connection.port}",
+      s"-Dmicronaut.test.resources.server.access.token=${connection.token}",
       s"-Dmicronaut.test.resources.server.client.read.timeout=$ReadTimeout"
     )
 
+  def findSharedServer: Option[Connection] = alone(sharedServer)
+
   /**
-   * The port and the token of the shared server, if it runs. Another sbt may have started it, and anything may listen on
+   * How to reach the shared server, if it runs. Another sbt may have started it, and anything may listen on
    * its port once it is gone, so what counts is its process.
    */
-  private def sharedServer: Option[(Integer, String)] =
+  private def sharedServer: Option[Connection] =
     findShared
       .flatMap(_ => settings(shared))
-      .map(server => (Integer.valueOf(server.getPort), server.getAccessToken.orElse("")))
-      .filter((port, _) => ServerUtils.isServerStarted(port))
+      .map(server => Connection(server.getPort, server.getAccessToken.orElse("")))
+      .filter(server => ServerUtils.isServerStarted(server.port))
 
   private def findShared: Option[ProcessHandle] = RegisteredProcess.find(sharedProcess.toPath).toScala
 
@@ -250,7 +268,7 @@ private[sbt] final class TestResourcesServer(directory: File):
       // An sbt that was killed can leave one that no other sbt can reach.
       findShared.foreach(stop(_, shared))
       start(launch, shared, None, UUID.randomUUID().toString)
-    sharedServer.fold("an unknown port")((port, _) => s"http://localhost:$port")
+    sharedServer.fold("an unknown port")(server => s"http://localhost:${server.port}")
   }
 
   def stopShared(): Unit = alone {
@@ -395,6 +413,9 @@ private[sbt] object TestResourcesServer:
     // An empty file cannot be read. The timeout is what comes last.
     Try(ServerUtils.readServerSettings(directory.toPath).toScala).toOption.flatten
       .filter(server => server.getClientTimeout.isPresent && Ports.contains(server.getPort))
+
+  /** How to reach a server. Each has a token of its own. */
+  final case class Connection(port: Int, token: String)
 
   /** How to start the server. Its classpath is only resolved when it starts. */
   final case class Launch(java: String, directory: File, classpath: () => Seq[File])
