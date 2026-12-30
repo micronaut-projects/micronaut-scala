@@ -43,10 +43,15 @@ import io.micronaut.docs.idiomatic.ServerConfig
 import io.micronaut.docs.introduction.Greeter
 import io.micronaut.docs.introspection.Book
 import io.micronaut.docs.serialization.Order
+import io.micronaut.scala.concurrent.PropagatedExecutionContext
 import io.micronaut.serde.ObjectMapper
 import io.micronaut.inject.annotation.AnnotationMetadataException
 import io.micronaut.inject.annotation.AnnotationMetadataSupport
 import io.micronaut.inject.qualifiers.Qualifiers
+import scala.concurrent.Await
+import scala.concurrent.ExecutionContext
+import scala.concurrent.Future
+import scala.concurrent.duration.Duration
 import scala.jdk.javaapi.CollectionConverters
 import spock.lang.Specification
 
@@ -65,6 +70,19 @@ class GuideExamplesSpec extends Specification {
 
         expect:
         context.getBean(GreetingService).greet('Scala') == 'Hello, Scala'
+
+        cleanup:
+        context.close()
+    }
+
+    void "an execution context of the application replaces the default one"() {
+        given:
+        def context = ApplicationContext.run()
+
+        expect: 'there is only one, and it is the global one with context propagation'
+        context.getBeansOfType(ExecutionContext).size() == 1
+        context.getBean(ExecutionContext) instanceof PropagatedExecutionContext
+        Await.result(Future.apply({ Thread.currentThread().virtual }, context.getBean(ExecutionContext)), Duration.create(10, 'seconds')) == false
 
         cleanup:
         context.close()

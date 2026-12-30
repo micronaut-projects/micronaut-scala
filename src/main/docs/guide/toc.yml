@@ -15,6 +15,8 @@ annotations:
   title: Annotations
 documentation:
   title: Documentation in Generated Files
+futures:
+  title: Asynchronous Code with Future
 serialization:
   title: Serialization
 validation:

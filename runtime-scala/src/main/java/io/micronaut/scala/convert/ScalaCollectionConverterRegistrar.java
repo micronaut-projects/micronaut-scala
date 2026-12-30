@@ -22,6 +22,7 @@ import io.micronaut.core.convert.MutableConversionService;
 import io.micronaut.core.convert.TypeConverter;
 import io.micronaut.core.convert.TypeConverterRegistrar;
 import io.micronaut.core.convert.exceptions.ConversionErrorException;
+import io.micronaut.core.reflect.ClassUtils;
 import io.micronaut.core.reflect.ReflectionUtils;
 import io.micronaut.core.type.Argument;
 import io.micronaut.core.util.CollectionUtils;
@@ -72,10 +73,16 @@ import java.util.concurrent.ConcurrentMap;
 @Internal
 public final class ScalaCollectionConverterRegistrar implements TypeConverterRegistrar {
 
+    private static final boolean REACTIVE_PRESENT = ClassUtils.isPresent(
+        "io.micronaut.core.async.publisher.Publishers", ScalaCollectionConverterRegistrar.class.getClassLoader());
+
     @Override
     public void register(MutableConversionService conversionService) {
         new Converters(conversionService).register();
         new ScalaValueConverters(conversionService).register();
+        if (REACTIVE_PRESENT) {
+            ScalaFutureConverters.register(conversionService);
+        }
     }
 
     /**

@@ -37,7 +37,8 @@ introduce conflicting copies of Micronaut, ASM and SnakeYAML.
 
 `micronaut-runtime-scala` supplies converters for Scala collections, `Option`,
 Scala 3 enums, `scala.math.BigDecimal` and `BigInt`, Scala durations and
-`scala.concurrent.Future`.
+`scala.concurrent.Future`. It makes `Future` an asynchronous type to Micronaut and
+provides an `ExecutionContext` bean.
 It also provides serializers and deserializers when Micronaut Serialization is
 present. Include it at runtime when your application uses these features.
 

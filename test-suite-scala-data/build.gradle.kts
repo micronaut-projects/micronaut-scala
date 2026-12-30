@@ -16,6 +16,9 @@ dependencies {
     implementation(platform(libs.test.boms.micronaut.data))
     implementation(libs.micronaut.data.jdbc)
     implementation(libs.micronaut.data.runtime)
+    // The processor maps the standard `@Transactional` to the advice this declares, which is a
+    // runtime dependency of the others and so not on the compilation classpath.
+    implementation(libs.micronaut.data.tx)
     compileOnly(libs.micronaut.data.processor)
     runtimeOnly(libs.micronaut.jdbc.hikari)
     runtimeOnly(libs.h2)
@@ -25,6 +28,15 @@ dependencies {
     annotationProcessor(libs.micronaut.inject.java)
     annotationProcessor(libs.micronaut.data.processor)
 
+    // The beans under src/test/scala are compiled the same way.
+    testCompileOnly(libs.micronaut.data.processor)
+
     testImplementation(libs.spock) { exclude(module = "groovy-all") }
     testImplementation(libs.groovy.core)
+}
+
+// The specs use the beans under src/test/scala, which Gradle does not put on the Groovy
+// compiler's classpath.
+tasks.named<GroovyCompile>("compileTestGroovy") {
+    classpath += files(sourceSets["test"].extensions.getByType<ScalaSourceDirectorySet>().classesDirectory)
 }

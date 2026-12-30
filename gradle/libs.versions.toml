@@ -72,6 +72,7 @@ scala3-library = { module = "org.scala-lang:scala3-library_3", version.ref = "sc
 # the lowest scala3-library they work with, and the consumer's own version wins.
 scala3-lts-library = { module = "org.scala-lang:scala3-library_3", version.ref = "scalaLts" }
 micronaut-core = { module = "io.micronaut:micronaut-core", version.ref = "micronaut" }
+micronaut-core-reactive = { module = "io.micronaut:micronaut-core-reactive", version.ref = "micronaut" }
 micronaut-core-processor = { module = "io.micronaut:micronaut-core-processor", version.ref = "micronaut" }
 micronaut-inject = { module = "io.micronaut:micronaut-inject", version.ref = "micronaut" }
 micronaut-context = { module = "io.micronaut:micronaut-context", version.ref = "micronaut" }
@@ -133,6 +134,7 @@ micronaut-data-processor = { module = "io.micronaut.data:micronaut-data-processo
 micronaut-data-model = { module = "io.micronaut.data:micronaut-data-model", version.ref = "micronaut-data" }
 micronaut-data-jdbc = { module = "io.micronaut.data:micronaut-data-jdbc", version.ref = "micronaut-data" }
 micronaut-data-runtime = { module = "io.micronaut.data:micronaut-data-runtime", version.ref = "micronaut-data" }
+micronaut-data-tx = { module = "io.micronaut.data:micronaut-data-tx", version.ref = "micronaut-data" }
 micronaut-jdbc-hikari = { module = "io.micronaut.sql:micronaut-jdbc-hikari", version.ref = "micronaut-sql" }
 h2 = { module = "com.h2database:h2", version.ref = "h2" }
 jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }

@@ -65,7 +65,8 @@ when no value is set. For JSON, see <<serialization, Serialization>>.
 `micronaut-runtime-scala` also binds `scala.math.BigDecimal`, `scala.math.BigInt`
 and `scala.concurrent.duration.FiniteDuration` (written as for a
 `java.time.Duration`, such as `10s` or `PT1M`), and converts between
-`scala.concurrent.Future` and `java.util.concurrent.CompletionStage`.
+`scala.concurrent.Future` and `java.util.concurrent.CompletionStage`. See
+<<futures, Asynchronous Code with Future>> for methods that return a `Future`.
 
 == Use traits for replaceable dependencies
 
