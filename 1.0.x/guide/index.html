@@ -119,6 +119,8 @@
         
         <div class="toc-item" style="margin-left:0px" id="toc-item-buildTools"><a href="#buildTools"><strong>5</strong><span>Build Tools</span></a></div>
         
+        <div class="toc-item" style="margin-left:10px" id="toc-item-sbtPlugin"><a href="#sbtPlugin"><strong>5.1</strong><span>The sbt Plugin</span></a></div>
+        
         <div class="toc-item" style="margin-left:0px" id="toc-item-configuration"><a href="#configuration"><strong>6</strong><span>Configuration Options</span></a></div>
         
         <div class="toc-item" style="margin-left:0px" id="toc-item-annotations"><a href="#annotations"><strong>7</strong><span>Annotations</span></a></div>
@@ -151,7 +153,7 @@
         <h1>Micronaut Scala</h1>
         <p></p>
         <p>Micronaut Scala compiler plugin and integration tests</p>
-        <p><strong>Version:</strong> 1.0.0-M6 </p>
+        <p><strong>Version:</strong> 1.0.0-M7 </p>
     </div>
     
 <h1 id="introduction"><a class="anchor" href="#introduction"></a>1 Introduction</h1>
@@ -207,7 +209,7 @@ compiler-version suffix.</p>
 </div>
 <div class="paragraph">
 <p>Micronaut Scala has its own version, independent of Micronaut Core. This guide
-is built for version <code>1.0.0-M6</code>. The build requires JDK 25.</p>
+is built for version <code>1.0.0-M7</code>. The build requires JDK 25.</p>
 </div>
 </div>
 </div>
@@ -255,8 +257,8 @@ and choose a plugin artifact that matches your full Scala compiler version.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M6")
-runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M6")</code></pre>
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M7")
+runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M7")</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -279,8 +281,8 @@ dependencies.
 </table>
 </div>
 <div class="paragraph">
-<p>See <a href="#buildTools">Build Tools</a> for a fuller Gradle configuration and examples
-for Maven, sbt and Mill. Adding the plugin as an ordinary dependency does not
+<p>See <a href="#buildTools">Build Tools</a> for a fuller Gradle configuration, the sbt plugin and
+examples for Maven and Mill. Adding the plugin as an ordinary dependency does not
 register it with the Scala compiler.</p>
 </div>
 </div>
@@ -328,7 +330,7 @@ qualifiers and the other framework features.</p>
 <a href="#introduction">Supported versions</a> for the available variants.</p>
 </div>
 <div class="paragraph">
-<p>The examples use the guide version <code>1.0.0-M6</code>. For a different Micronaut Scala
+<p>The examples use the guide version <code>1.0.0-M7</code>. For a different Micronaut Scala
 release, use that release version in both dependencies.</p>
 </div>
 </div>
@@ -1046,8 +1048,8 @@ dependencies {
     implementation("org.scala-lang:scala3-library_3:3.9.0")
     implementation("io.micronaut:micronaut-context:5.3.3")
 
-    scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M6")
-    runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M6")
+    scalaCompilerPlugins("io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M7")
+    runtimeOnly("io.micronaut.scala:micronaut-runtime-scala:1.0.0-M7")
 }
 
 tasks.withType&lt;ScalaCompile&gt;().configureEach {
@@ -1079,7 +1081,7 @@ configuration. Add runtime support as an application dependency:</p>
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="xml">&lt;properties&gt;
   &lt;scala.version&gt;3.9.0&lt;/scala.version&gt;
-  &lt;micronaut.scala.version&gt;1.0.0-M6&lt;/micronaut.scala.version&gt;
+  &lt;micronaut.scala.version&gt;1.0.0-M7&lt;/micronaut.scala.version&gt;
 &lt;/properties&gt;
 
 &lt;dependencies&gt;
@@ -1128,7 +1130,43 @@ the Scala Maven plugin version and compile executions are configured.</p>
 <h2 id="_sbt">sbt</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>The example names the complete artifact ID explicitly:</p>
+<p>Use the sbt plugin, which needs sbt 2.1 or later. Add it to <code>project/plugins.sbt</code>:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">addSbtPlugin("io.micronaut.scala" % "sbt-micronaut" % "1.0.0-M7")</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Then enable it for the application and choose a version of the Micronaut platform, 5.3.0
+or later:</p>
+</div>
+<div class="listingblock">
+<div class="title">build.sbt</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">lazy val root = (project in file("."))
+  .enablePlugins(MicronautPlugin)
+  .settings(
+    scalaVersion := "3.9.0",
+    micronautVersion := "5.3.0",
+    libraryDependencies ++= Seq(
+      "io.micronaut" % "micronaut-http-validation" % "*" % AnnotationProcessor,
+      "io.micronaut" % "micronaut-http-server-netty" % "*",
+      "ch.qos.logback" % "logback-classic" % "*" % Runtime
+    )
+  )</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The plugin adds the compiler plugin and the runtime support. It also validates the
+application&#8217;s configuration, runs the application in development mode, and builds
+native executables and container images. See <a href="#sbtPlugin">The sbt Plugin</a>.</p>
+</div>
+<div class="sect2">
+<h3 id="_without_the_sbt_plugin">Without the sbt plugin</h3>
+<div class="paragraph">
+<p>An sbt build can also use only the compiler plugin. The example names the complete
+artifact ID explicitly:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1136,19 +1174,23 @@ the Scala Maven plugin version and compile executions are configured.</p>
 
 libraryDependencies ++= Seq(
   "io.micronaut" % "micronaut-context" % "5.3.3",
-  "io.micronaut.scala" % "micronaut-runtime-scala" % "1.0.0-M6" % Runtime
+  "io.micronaut.scala" % "micronaut-runtime-scala" % "1.0.0-M7" % Runtime
 )
 
 addCompilerPlugin(
-  "io.micronaut.scala" % "micronaut-inject-scala_3.9.0" % "1.0.0-M6"
-)
-
-javacOptions ++= Seq("--add-modules", "java.compiler")</code></pre>
+  "io.micronaut.scala" % "micronaut-inject-scala_3.9.0" % "1.0.0-M7"
+)</code></pre>
 </div>
 </div>
 <div class="paragraph">
 <p>If you use sbt&#8217;s <code>cross</code> dependency notation instead, select <code>CrossVersion.full</code>.
 The default binary-version suffix <code>_3</code> does not identify a published plugin.</p>
+</div>
+<div class="paragraph">
+<p>sbt 2 keeps the result of a test until a class changes that the test refers to. A test
+of a Micronaut application uses beans that it does not refer to, so run such tests with
+<code>testFull</code>, which always runs them. With the sbt plugin, <code>test</code> is enough.</p>
+</div>
 </div>
 </div>
 </div>
@@ -1165,11 +1207,11 @@ The default binary-version suffix <code>_3</code> does not identify a published 
 
   def ivyDeps = Agg(
     ivy"io.micronaut:micronaut-context:5.3.3",
-    ivy"io.micronaut.scala:micronaut-runtime-scala:1.0.0-M6"
+    ivy"io.micronaut.scala:micronaut-runtime-scala:1.0.0-M7"
   )
 
   def scalacPluginIvyDeps = Agg(
-    ivy"io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M6"
+    ivy"io.micronaut.scala:micronaut-inject-scala_3.9.0:1.0.0-M7"
   )
 
   def scalacOptions = Seq("-J--add-modules=java.compiler")
@@ -1187,12 +1229,311 @@ full-cross <code>:::</code> form.</p>
 <i class="fa icon-note" title="Note"></i>
 </td>
 <td class="content">
-The repository tests the Gradle integration. The Maven, sbt and Mill
+The repository tests the Gradle integration and the sbt plugin. The Maven and Mill
 fragments are not exercised here. If compilation produces no bean definitions,
 see <a href="#troubleshooting">Troubleshooting</a>.
 </td>
 </tr>
 </table>
+</div>
+</div>
+</div>
+
+<h2 id="sbtPlugin"><a class="anchor" href="#sbtPlugin"></a>5.1 The sbt Plugin</h2>
+
+<div class='contribute-btn'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-scala/edit/master/src/main/docs/guide/buildTools/sbtPlugin.adoc"'>
+        <i class='fa fa-pencil-square-o'></i> Improve this doc
+    </button>
+</div>
+
+
+<div class="paragraph">
+<p>The sbt plugin sets up a Micronaut application, as <a href="#buildTools">Build Tools</a> shows, and
+adds commands to work on it. It needs sbt 2.1 or later and JDK 25.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 66.6667%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Command</th>
+<th class="tableblock halign-left valign-top">What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>run</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Runs the application.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>test</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Runs the tests.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautValidateConfiguration</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Validates the configuration of the application.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautDev</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Runs the application in development mode and reloads it after every change.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautTest</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Runs the tests, and the affected ones again after every change.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautTestResourcesStart</code>, <code>micronautTestResourcesStop</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Starts and stops a Test Resources server that outlives sbt.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>nativeImage</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Builds a native executable on this machine, with <code>NativeImagePlugin</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Docker / publishLocal</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Builds a container image, with <code>JavaAppPackaging</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautAot</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Generates the classes of Micronaut AOT.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="sect1">
+<h2 id="_dependencies">Dependencies</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>micronautVersion</code> is the version of the Micronaut platform. The platform supplies the
+version of every dependency that is declared with <code>"*"</code>.</p>
+</div>
+<div class="paragraph">
+<p>Declare annotation processors in the <code>AnnotationProcessor</code> configuration, or in
+<code>TestAnnotationProcessor</code> when only the tests need them. They stay out of the packaged
+application:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">libraryDependencies ++= Seq(
+  "io.micronaut.serde" % "micronaut-serde-processor" % "*" % AnnotationProcessor,
+  "io.micronaut.serde" % "micronaut-serde-jackson" % "*"
+)</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>micronautScalaVersion</code> is the version of the compiler plugin and of
+<code>micronaut-runtime-scala</code>. By default it is the version of the sbt plugin.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_configuration_validation">Configuration Validation</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Before the application runs, before its tests and before a native build, the plugin
+compares the configuration with the properties that the application and its libraries
+declare. A misspelt property or a value of the wrong type stops the build, and the
+error names the file and the line. The report is an HTML page as well.</p>
+</div>
+<div class="paragraph">
+<p>The configuration is not validated again until it, the libraries or the environment
+variables change.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 25%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Setting</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautValidationEnabled</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Whether other tasks validate the configuration first. <code>micronautValidateConfiguration</code> always does.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautValidationEnvironments</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none, <code>test</code> for <code>Test</code>, <code>dev</code> for <code>MicronautDev</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The environments to validate the configuration for.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautValidationOptions</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Further options of the validator, such as <code>--fail-on-not-present</code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_development_mode">Development Mode</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>sbt micronautDev</code> starts the application and compiles every change. If only the body of
+a method changed, the running application gets the new body. Otherwise the application
+context starts again in the same JVM. A compilation error does not stop the application.
+Press <strong>Enter</strong> to stop it.</p>
+</div>
+<div class="paragraph">
+<p>Development mode adds Micronaut Control Panel to the application, and refreshes pages in
+the browser after a change. Neither is part of the packaged application.</p>
+</div>
+<div class="paragraph">
+<p>In a build with several projects, the command runs the one that uses the plugin and that
+no other project depends on. If there are several, switch to one with <code>project</code> first. A
+change to a project that the application depends on reloads the application too.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 25%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Setting</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautLiveReloadEnabled</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Whether the browser refreshes after a change.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautControlPanelEnabled</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Whether to add the control panel.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronautDevSettings</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Further settings of the development runtime, without their <code>micronaut.dev.</code> prefix.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><code>sbt micronautTest</code> does the same for the tests. It runs all of them once and then, after
+each change, the ones that depend on what changed.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_test_resources">Test Resources</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><a href="https://micronaut-projects.github.io/micronaut-test-resources/latest/guide/">Micronaut Test Resources</a>
+starts what the application needs and the configuration does not name, such as a
+database, in a container. It is off by default:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">micronautTestResourcesEnabled := true</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The tests and development mode then start a server, which stops with its containers when
+they end. To keep a server that they all share while you work, run
+<code>micronautTestResourcesStart</code>, and <code>micronautTestResourcesStop</code> when you are done.</p>
+</div>
+<div class="paragraph">
+<p>The dependencies of the application decide which modules the server has. Add others with
+<code>micronautTestResourcesModules</code>, for example <code>Seq("jdbc-postgresql")</code> for an application
+that uses a data source without Micronaut Data.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_ahead_of_time_optimizations">Ahead-of-Time Optimizations</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><a href="https://micronaut-projects.github.io/micronaut-aot/latest/guide/">Micronaut AOT</a> does
+at build time some of what an application does when it starts. It is off by default:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">micronautAotEnabled := true</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>It then changes the JAR of the application, so everything that packages or runs that JAR
+uses the optimized classes. The tests run without them. A native executable gets a JAR of
+its own, because its optimizations are different, so the same build can also make an image
+for the JVM.</p>
+</div>
+<div class="paragraph">
+<p><code>micronautAotSettings</code> holds the settings of the optimizers. To change one, add it:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">micronautAotSettings += "logback.xml.to.java.enabled" -&gt; "true"</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Some optimizations depend on which classes the application has. If you add a JAR that is
+not a dependency, add it to <code>Runtime / unmanagedClasspath</code>, where the optimizers find it.
+They do not see a JAR for the JVM that is only in <code>Runtime / fullClasspath</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_native_executables">Native Executables</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Enable <code>NativeImagePlugin</code> of <a href="https://github.com/scalameta/sbt-native-image">sbt-native-image</a>,
+which comes with this plugin, to build an executable with the <code>nativeImage</code> task:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">lazy val root = (project in file("."))
+  .enablePlugins(MicronautPlugin, NativeImagePlugin)
+  .settings(
+    // use the GraalVM in GRAALVM_HOME instead of downloading one
+    nativeImageInstalled := true
+  )</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The plugin supplies the options that Micronaut needs and the
+<a href="https://github.com/oracle/graalvm-reachability-metadata">reachability metadata</a> of the
+libraries. It also puts the resources of the application into the executable, such as
+<code>application.yml</code> and <code>logback.xml</code>. Add your own options to <code>nativeImageOptions</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_container_images">Container Images</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Enable <code>JavaAppPackaging</code> of <a href="https://sbt-native-packager.readthedocs.io/">sbt-native-packager</a>,
+which comes with this plugin too, and run <code>Docker / publishLocal</code>. The image has a Java 25
+runtime and exposes port 8080. The usual settings, such as <code>dockerBaseImage</code> and
+<code>dockerExposedPorts</code>, change that.</p>
+</div>
+<div class="paragraph">
+<p>To put a native executable into the image instead, enable <code>GraalVMNativeImagePlugin</code> as
+well. It builds the executable in a container, so this works on every system that has
+Docker:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">lazy val root = (project in file("."))
+  .enablePlugins(MicronautPlugin, JavaAppPackaging, GraalVMNativeImagePlugin)
+  .settings(
+    micronautDockerNative := true
+  )</code></pre>
+</div>
 </div>
 </div>
 </div>
@@ -2408,6 +2749,11 @@ module also compares generated query metadata with an equivalent Java repository
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut-inject-scala-test_&lt;scala version&gt;</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Test compile classpath for compiler-integration tests</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>sbt-micronaut</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>addSbtPlugin</code> in <code>project/plugins.sbt</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">sbt adds its own suffix</p></td>
 </tr>
 </tbody>
 </table>
