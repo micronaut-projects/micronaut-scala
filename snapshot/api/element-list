@@ -1,4 +1,6 @@
 io.micronaut.docs.data.reference
+io.micronaut.scala.annotation
+io.micronaut.scala.concurrent
 io.micronaut.scala.convert
 io.micronaut.scala.info
 io.micronaut.scala.processing.test

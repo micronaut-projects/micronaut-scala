@@ -706,6 +706,8 @@ suites.</div>
 <dd>
 <div class="block">Returns whether the type of the field lists only the methods that are executable themselves.</div>
 </dd>
+<dt><a href="io/micronaut/scala/concurrent/PropagatedExecutionContext.html#execute(java.lang.Runnable)" class="member-name-link">execute(Runnable)</a> - Method in class io.micronaut.scala.concurrent.<a href="io/micronaut/scala/concurrent/PropagatedExecutionContext.html" title="class in io.micronaut.scala.concurrent">PropagatedExecutionContext</a></dt>
+<dd>&nbsp;</dd>
 <dt><a href="io/micronaut/scala/processing/test/ScalaCompiler.SourceFile.html#extension()" class="member-name-link">extension()</a> - Method in record class io.micronaut.scala.processing.test.<a href="io/micronaut/scala/processing/test/ScalaCompiler.SourceFile.html" title="class in io.micronaut.scala.processing.test">ScalaCompiler.SourceFile</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./io/micronaut/scala/processing/test/ScalaCompiler.SourceFile.html#param-extension"><code>extension</code></a> record component.</div>
@@ -1319,6 +1321,14 @@ first, each with the type arguments that type binds.</div>
 </dd>
 <dt><a href="io/micronaut/docs/data/reference/package-summary.html">io.micronaut.docs.data.reference</a> - package io.micronaut.docs.data.reference</dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/scala/annotation/package-summary.html">io.micronaut.scala.annotation</a> - package io.micronaut.scala.annotation</dt>
+<dd>
+<div class="block">Annotations that the compiler plugin adds to the metadata of a bean.</div>
+</dd>
+<dt><a href="io/micronaut/scala/concurrent/package-summary.html">io.micronaut.scala.concurrent</a> - package io.micronaut.scala.concurrent</dt>
+<dd>
+<div class="block">Execution contexts for <code>scala.concurrent.Future</code>.</div>
+</dd>
 <dt><a href="io/micronaut/scala/convert/package-summary.html">io.micronaut.scala.convert</a> - package io.micronaut.scala.convert</dt>
 <dd>
 <div class="block">Type conversion for Scala collections, <code>Option</code> and Scala value types.</div>
@@ -1807,6 +1817,10 @@ the same type arguments.</div>
 </dl>
 <h2 class="title" id="I:O">O</h2>
 <dl class="index">
+<dt><a href="io/micronaut/scala/concurrent/PropagatedExecutionContext.html#of(scala.concurrent.ExecutionContext)" class="member-name-link">of(ExecutionContext)</a> - Static method in class io.micronaut.scala.concurrent.<a href="io/micronaut/scala/concurrent/PropagatedExecutionContext.html" title="class in io.micronaut.scala.concurrent">PropagatedExecutionContext</a></dt>
+<dd>
+<div class="block">Adds context propagation to an execution context.</div>
+</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaGeneratedClass.html#origins()" class="member-name-link">origins()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaGeneratedClass.html" title="class in io.micronaut.scala.processing.visitor">ScalaGeneratedClass</a></dt>
 <dd>
 <div class="block">The native types of the elements the class was generated for.</div>
@@ -1884,6 +1898,10 @@ parameters: by the rules of Java if a Java class inherits both, and of Scala oth
 <div class="block">The position of the type declaring a method in the linearization of a class, which starts
 with the class itself.</div>
 </dd>
+<dt><a href="io/micronaut/scala/concurrent/PropagatedExecutionContext.html#prepare()" class="member-name-link">prepare()</a> - Method in class io.micronaut.scala.concurrent.<a href="io/micronaut/scala/concurrent/PropagatedExecutionContext.html" title="class in io.micronaut.scala.concurrent">PropagatedExecutionContext</a></dt>
+<dd>
+<div class="block">Captures the context of the caller.</div>
+</dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaTypeData.html#primitive()" class="member-name-link">primitive()</a> - Method in record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaTypeData.html" title="class in io.micronaut.scala.processing.visitor">ScalaTypeData</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./io/micronaut/scala/processing/visitor/ScalaTypeData.html#param-primitive"><code>primitive</code></a> record component.</div>
@@ -1916,6 +1934,12 @@ with the class itself.</div>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaProcessingEngine.html#processTypeVisitors()" class="member-name-link">processTypeVisitors()</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaProcessingEngine.html" title="class in io.micronaut.scala.processing.visitor">ScalaProcessingEngine</a></dt>
 <dd>
 <div class="block">Processes type element visitors once all source classes have been collected.</div>
+</dd>
+<dt><a href="io/micronaut/scala/concurrent/PropagatedExecutionContext.html" class="type-name-link" title="class in io.micronaut.scala.concurrent">PropagatedExecutionContext</a> - Class in <a href="io/micronaut/scala/concurrent/package-summary.html">io.micronaut.scala.concurrent</a></dt>
+<dd>
+<div class="block">An <code>ExecutionContext</code> that keeps Micronaut's <code>PropagatedContext</code> for the code it
+runs, so that the current request, the tracing span and the logging context are available in
+the body and the callbacks of a <code>Future</code>.</div>
 </dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaClassData.html#properties()" class="member-name-link">properties()</a> - Method in record class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaClassData.html" title="class in io.micronaut.scala.processing.visitor">ScalaClassData</a></dt>
 <dd>
@@ -2087,6 +2111,8 @@ given class.</div>
 <div class="block"><code>removeAnnotation</code> followed by <code>annotate</code> with the replacement.</div>
 </dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html#replaceParameters(io.micronaut.inject.ast.ParameterElement%5B%5D)" class="member-name-link">replaceParameters(ParameterElement[])</a> - Method in class io.micronaut.scala.processing.visitor.<a href="io/micronaut/scala/processing/visitor/ScalaMethodElement.html" title="class in io.micronaut.scala.processing.visitor">ScalaMethodElement</a></dt>
+<dd>&nbsp;</dd>
+<dt><a href="io/micronaut/scala/concurrent/PropagatedExecutionContext.html#reportFailure(java.lang.Throwable)" class="member-name-link">reportFailure(Throwable)</a> - Method in class io.micronaut.scala.concurrent.<a href="io/micronaut/scala/concurrent/PropagatedExecutionContext.html" title="class in io.micronaut.scala.concurrent">PropagatedExecutionContext</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/scala/processing/test/ScalaDiagnosticVisitor.html#reporting(io.micronaut.scala.processing.test.ScalaDiagnosticVisitor.Severity,io.micronaut.scala.processing.test.ScalaDiagnosticVisitor.Target,java.lang.String,java.lang.Runnable)" class="member-name-link">reporting(ScalaDiagnosticVisitor.Severity, ScalaDiagnosticVisitor.Target, String, Runnable)</a> - Static method in class io.micronaut.scala.processing.test.<a href="io/micronaut/scala/processing/test/ScalaDiagnosticVisitor.html" title="class in io.micronaut.scala.processing.test">ScalaDiagnosticVisitor</a></dt>
 <dd>
@@ -2636,6 +2662,10 @@ to be synthesised from a mapper's output rather than read from source.</div>
 <dd>
 <div class="block">The classes of the module which an incremental build does not compile again, as the compiler
 reads them from their class files.</div>
+</dd>
+<dt><a href="io/micronaut/scala/annotation/ScalaUnit.html" class="type-name-link" title="annotation interface in io.micronaut.scala.annotation">ScalaUnit</a> - Annotation Interface in <a href="io/micronaut/scala/annotation/package-summary.html">io.micronaut.scala.annotation</a></dt>
+<dd>
+<div class="block">Says that a type argument reported as <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link"><code>Void</code></a> was written as <code>scala.Unit</code>.</div>
 </dd>
 <dt><a href="io/micronaut/scala/processing/visitor/ScalaVisitorContext.html" class="type-name-link" title="class in io.micronaut.scala.processing.visitor">ScalaVisitorContext</a> - Class in <a href="io/micronaut/scala/processing/visitor/package-summary.html">io.micronaut.scala.processing.visitor</a></dt>
 <dd>
