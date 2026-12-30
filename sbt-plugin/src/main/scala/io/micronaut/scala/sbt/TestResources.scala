@@ -415,7 +415,7 @@ private[sbt] object TestResourcesServer:
       .filter(server => server.getClientTimeout.isPresent && Ports.contains(server.getPort))
 
   /** How to reach a server. Each has a token of its own. */
-  final case class Connection(port: Int, token: String)
+  final class Connection(val port: Int, val token: String)
 
   /** How to start the server. Its classpath is only resolved when it starts. */
   final case class Launch(java: String, directory: File, classpath: () => Seq[File])
