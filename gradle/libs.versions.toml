@@ -23,6 +23,10 @@ micronaut-json-schema = "2.5.0"
 micronaut-data = "5.2.5"
 micronaut-sql = "7.2.1"
 h2 = "2.6.260"
+# The libraries of the guide's examples for effects and actors; nothing published depends on them.
+cats-effect = "3.7.2"
+pekko = "2.1.0"
+zio = "2.1.28"
 jackson = "3.3.1"
 native-gradle-plugin = "1.1.21"
 graalvm-reachability-metadata = "1.1.21"
@@ -137,6 +141,10 @@ micronaut-data-runtime = { module = "io.micronaut.data:micronaut-data-runtime", 
 micronaut-data-tx = { module = "io.micronaut.data:micronaut-data-tx", version.ref = "micronaut-data" }
 micronaut-jdbc-hikari = { module = "io.micronaut.sql:micronaut-jdbc-hikari", version.ref = "micronaut-sql" }
 h2 = { module = "com.h2database:h2", version.ref = "h2" }
+cats-effect = { module = "org.typelevel:cats-effect_3", version.ref = "cats-effect" }
+pekko-actor-typed = { module = "org.apache.pekko:pekko-actor-typed_3", version.ref = "pekko" }
+pekko-stream = { module = "org.apache.pekko:pekko-stream_3", version.ref = "pekko" }
+zio = { module = "dev.zio:zio_3", version.ref = "zio" }
 jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }
 micronaut-validation-processor = { module = "io.micronaut.validation:micronaut-validation-processor" }
 

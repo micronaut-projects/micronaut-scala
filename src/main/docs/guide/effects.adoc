@@ -1,0 +1,93 @@
+Micronaut has no integration with Apache Pekko, Cats Effect or ZIO, and does not need one to
+work with them: each can produce a `scala.concurrent.Future`, which controllers, server filters
+and declarative clients accept. Read <<futures, Asynchronous Code with Future>> first.
+
+The pattern is the same for all three:
+
+* Declare the runtime of the library as a bean, so that it is created once and stops with the
+application.
+* Write services with the types of the library.
+* Convert to a `Future` in the method that Micronaut calls, such as a controller method.
+
+== Cats Effect
+
+dependency:org.typelevel:cats-effect_3:3.7.2[]
+
+Declare an `IORuntime`:
+
+snippet::io.micronaut.docs.effects.CatsRuntime[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+A service returns `IO`. Create the future of a Micronaut client inside `IO(...)`, as here, so
+that each run of the effect sends a request:
+
+snippet::io.micronaut.docs.effects.CatsForecasts[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+`IO.fromFuture` cannot be canceled, so `timeout` would wait for the response however long it
+takes. `timeoutAndForget` does not.
+
+The controller runs the effect:
+
+snippet::io.micronaut.docs.effects.CatsForecastController[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+== ZIO
+
+dependency:dev.zio:zio_3:2.1.28[]
+
+Declare a `Runtime`. If your services need an environment, build the runtime from a `ZLayer`
+with `Runtime.unsafe.fromLayer`, and shut it down in a `@PreDestroy` method:
+
+snippet::io.micronaut.docs.effects.ZioRuntime[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+A service returns `Task`, or a `ZIO` with an error type of its own:
+
+snippet::io.micronaut.docs.effects.ZioForecasts[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+The controller runs the effect. `runToFuture` accepts only errors that are a `Throwable`, so
+convert any other error type with `mapError` first:
+
+snippet::io.micronaut.docs.effects.ZioForecastController[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+== Pekko
+
+dependency:org.apache.pekko:pekko-actor-typed_3:2.1.0[]
+
+dependency:org.apache.pekko:pekko-stream_3:2.1.0[]
+
+This actor keeps the last measurement of each city:
+
+snippet::io.micronaut.docs.effects.Station[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+Declare the `ActorSystem` as a bean. Micronaut calls `terminate` when the application stops, but
+does not wait for the actors to finish:
+
+snippet::io.micronaut.docs.effects.PekkoSystem[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+`ask` returns a `Future`, which the controller returns as it is:
+
+snippet::io.micronaut.docs.effects.PekkoForecastController[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+To stream a response, run a Pekko `Source` as a Reactive Streams `Publisher`, which Micronaut
+supports as a return type:
+
+snippet::io.micronaut.docs.effects.PekkoForecastController[project=test-suite-scala-http,source=main,language=scala,tags=stream]
+
+== What to watch for
+
+Micronaut does not recognize `IO` and `ZIO`, only the `Future` that you make from them:
+
+* A controller that returns the effect itself does not run it, and answers with an error.
+* `@Retryable` on a method that returns an effect does not retry it, because the method itself
+succeeds. Use the retries of the library, or annotate a method that returns a `Future`. The same
+applies to other advice that acts on the result of a method.
+* When the client disconnects, the effect is not canceled and runs to its end. Limit its time
+with a timeout.
+
+Effects and actors run on the threads of their library, where Micronaut's propagated context is
+not available: there is no current request, and calls of an HTTP client do not continue the trace
+of the request. Read what you need from the request in the controller, and pass it as an argument.
+To make a client call in the context of the request, read the context before the effect runs:
+
+snippet::io.micronaut.docs.effects.CatsForecasts[project=test-suite-scala-http,source=main,language=scala,tags=context]
+
+Call such a method directly from the controller. Inside `flatMap` it would run on a thread of the
+library, where there is no context left to read.

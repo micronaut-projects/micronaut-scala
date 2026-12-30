@@ -15,6 +15,12 @@ dependencies {
     implementation(libs.micronaut.http.server.netty)
     implementation(libs.micronaut.retry)
 
+    // The guide's examples of using these libraries through a `Future` or a `Publisher`.
+    implementation(libs.cats.effect)
+    implementation(libs.pekko.actor.typed)
+    implementation(libs.pekko.stream)
+    implementation(libs.zio)
+
     implementation(platform(libs.test.boms.micronaut.serde))
     implementation(libs.micronaut.serde.jackson) {
         exclude(group = "io.micronaut")
