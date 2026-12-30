@@ -23,7 +23,8 @@ that each run of the effect sends a request:
 snippet::io.micronaut.docs.effects.CatsForecasts[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
 
 `IO.fromFuture` cannot be canceled, so `timeout` would wait for the response however long it
-takes. `timeoutAndForget` does not.
+takes. `timeoutAndForget` does not. It only stops the waiting: the request itself goes on until
+the HTTP client ends it, which `micronaut.http.client.request-timeout` controls.
 
 The controller runs the effect:
 

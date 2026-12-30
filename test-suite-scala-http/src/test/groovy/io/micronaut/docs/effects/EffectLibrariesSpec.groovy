@@ -17,6 +17,7 @@ package io.micronaut.docs.effects
 
 import cats.effect.unsafe.IORuntime
 import io.micronaut.context.ApplicationContext
+import io.micronaut.core.type.Argument
 import io.micronaut.docs.async.Forecast
 import io.micronaut.http.HttpRequest
 import io.micronaut.http.HttpStatus
@@ -70,6 +71,37 @@ class EffectLibrariesSpec extends Specification {
         library << ['cats', 'zio']
     }
 
+    void "a #library effect that a controller returns itself is an error"() {
+        when:
+        http.retrieve("/effects/$library/direct")
+
+        then:
+        def e = thrown(HttpClientResponseException)
+        e.status == HttpStatus.INTERNAL_SERVER_ERROR
+
+        where:
+        library << ['cats', 'zio']
+    }
+
+    void "a failing method that returns a #type is run #runs times by @Retryable"() {
+        given:
+        def effects = server.applicationContext.getBean(RetriedEffects)
+        effects.runs().set(0)
+
+        when:
+        Await.result(effects.run(type), Duration.create(10, 'seconds'))
+
+        then:
+        thrown(IllegalStateException)
+        effects.runs().get() == runs
+
+        where:
+        type     || runs
+        'cats'   || 1
+        'zio'    || 1
+        'future' || 3
+    }
+
     void "a client called #path sees the request of #caller"() {
         given:
         def callers = server.applicationContext.getBean(CallerFilter).callers()
@@ -114,7 +146,7 @@ class EffectLibrariesSpec extends Specification {
         http.exchange(HttpRequest.POST('/pekko/forecasts', new Forecast('Hamar', 4)))
 
         expect:
-        http.retrieve('/pekko/forecasts/Hamar/week') == '[' + (['{"city":"Hamar","degrees":4}'] * 7).join(',') + ']'
+        http.retrieve(HttpRequest.GET('/pekko/forecasts/Hamar/week'), Argument.listOf(Forecast)) == [new Forecast('Hamar', 4)] * 7
     }
 
     void "the actor system stops with the application"() {
