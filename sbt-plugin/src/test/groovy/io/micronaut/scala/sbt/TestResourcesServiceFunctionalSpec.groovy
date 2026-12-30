@@ -77,6 +77,22 @@ class TestResourcesServiceFunctionalSpec extends Specification {
         !pom.contains('greeting-')
     }
 
+    void "a library of the server does not add a panel to the application"() {
+        given:
+        def library = '"io.micronaut.sql" % "micronaut-jdbc-hikari" % "*"'
+
+        when:
+        sbt.settings("libraryDependencies += $library % TestResourcesService\n")
+        def server = sbt.run('show allDependencies')
+        sbt.settings("libraryDependencies += $library\n")
+        def application = sbt.run('show allDependencies')
+
+        then:
+        server.output().contains('micronaut-control-panel-ui')
+        !server.output().contains('micronaut-control-panel-datasource')
+        application.output().contains('micronaut-control-panel-datasource')
+    }
+
     void "tests that passed run again once the server has other modules or libraries"() {
         given:
         def modules = 'set micronautTestResourcesModules += "hashicorp-consul"'
