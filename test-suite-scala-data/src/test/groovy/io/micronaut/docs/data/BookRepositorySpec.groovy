@@ -16,11 +16,15 @@
 package io.micronaut.docs.data
 
 import io.micronaut.context.ApplicationContext
+import io.micronaut.context.exceptions.ConfigurationException
 import io.micronaut.data.annotation.Repository
 import io.micronaut.data.jdbc.annotation.JdbcRepository
 import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.docs.data.reference.JavaBook
 import io.micronaut.docs.data.reference.JavaBookRepository
+import scala.concurrent.Await
+import scala.concurrent.duration.Duration
+import scala.jdk.javaapi.CollectionConverters
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
@@ -179,5 +183,34 @@ class BookRepositorySpec extends Specification {
 
         cleanup:
         javaRepository?.deleteAll()
+    }
+
+    void "a blocking transaction runs inside a Future"() {
+        given:
+        def shelf = context.getBean(Shelf)
+        def timeout = Duration.create(10, 'seconds')
+
+        when:
+        Await.result(shelf.addLater(CollectionConverters.asScala([new Book(0, 'First', 1), new Book(0, 'Second', 2)]).toList()), timeout)
+
+        then:
+        repository.count() == 2
+
+        when: 'the second book is refused, because its title is missing'
+        Await.result(shelf.addLater(CollectionConverters.asScala([new Book(0, 'Third', 3), new Book(0, null, 4)]).toList()), timeout)
+
+        then: 'the first is rolled back with it'
+        thrown(Exception)
+        repository.count() == 2
+    }
+
+    void "a transaction is not committed before the Future it is declared for has completed"() {
+        when: 'JDBC has no transaction that could stay open until the future completes'
+        Await.result(context.getBean(UnfinishedShelf).add(new Book(0, 'Later', 1)), Duration.create(10, 'seconds'))
+
+        then: 'so the future fails, rather than the transaction being committed when the method returns'
+        def e = thrown(ConfigurationException)
+        e.message.contains('reactive transaction management')
+        repository.count() == 0
     }
 }

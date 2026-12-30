@@ -1,0 +1,52 @@
+With `micronaut-runtime-scala` on the runtime classpath, controllers, server filters,
+declarative HTTP clients and methods with advice such as `@Retryable` can return a
+`scala.concurrent.Future`:
+
+dependency:io.micronaut.scala:micronaut-runtime-scala[]
+
+A controller responds when the future completes, without holding a thread until then:
+
+snippet::io.micronaut.docs.async.ForecastController[project=test-suite-scala-http,source=main,language=scala,tags=controller]
+
+If the future fails, its exception is handled as if the method had thrown it, for example
+by an `@Error` method. `Future[Unit]` produces a response without a body, and a future of
+`null` a 404 response. A future of `None` does not: it is written as JSON `null`, as `None`
+itself is. Return a `Future[HttpResponse[T]]` to set the status and the headers.
+
+Declare a request body as its own type and not as a `Future`. Micronaut reads the body
+before it calls the method, and does not block a thread to do so.
+
+A declarative HTTP client can return futures too. The request is sent when the method is
+called, and any error response fails the future, including a 404:
+
+snippet::io.micronaut.docs.async.ForecastClient[project=test-suite-scala-http,source=main,language=scala,tags=client]
+
+Advice that supports asynchronous methods waits for the future, so this method is retried
+when the future fails:
+
+snippet::io.micronaut.docs.async.WeatherStation[project=test-suite-scala-http,source=main,language=scala,tags=retry]
+
+`@Async` is not supported on such a method, and the compiler reports an error for it. Start the
+work in a `Future` instead, with the execution context described below.
+
+== The execution context
+
+Inject the `ExecutionContext` with a `using` clause, as the examples above do. Unless your
+application declares a bean of that type, it runs on Micronaut's `blocking` executor, which
+starts a virtual thread for each task. Code that blocks, such as a JDBC query, can run in it.
+
+It also keeps the propagated context: the current request, the tracing span and the logging
+context of the code that calls `Future.apply`, `map` or `flatMap` are available in the
+function that is passed to it. The global execution context of Scala does not do that. Add it
+to any other execution context with `PropagatedExecutionContext`:
+
+snippet::io.micronaut.docs.async.ExecutionContexts[source=main,language=scala,tags=clazz]
+
+== Transactions
+
+Do not combine `@Transactional` with a method that returns a `Future` when you use JDBC, JPA
+or another blocking data source. Such a method needs a reactive transaction manager, and
+its future fails with a `ConfigurationException` if there is none. Put the annotation on a
+method that returns its result, and call that method inside the future:
+
+snippet::io.micronaut.docs.data.Shelf[project=test-suite-scala-data,source=main,language=scala,tags=clazz]

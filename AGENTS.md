@@ -35,7 +35,7 @@ projects apply only the `base` plugin and publish nothing.
   `sbt-micronaut_sbt2_3`. It is compiled against the oldest supported sbt. Its specs in
   `src/test/groovy` run a real sbt on copies of the applications in `src/test/sbt`, with the
   plugin and the artifacts of this build taken from `build/repo`.
-- `test-suite-scala/` (and sibling `test-suite-scala-data/`, `test-suite-scala-openapi/`,
+- `test-suite-scala/` (and sibling `test-suite-scala-data/`, `test-suite-scala-http/`, `test-suite-scala-openapi/`,
   `test-suite-scala-serde/`, `test-suite-scala-validation/`) — the guide's Scala examples and integration specs, sharing
   the `io.micronaut.build.internal.convention-scala-test-suite` convention plugin in
   `buildSrc`. `test-suite-scala/src/main/scala` is where `snippet::` in the guide resolves

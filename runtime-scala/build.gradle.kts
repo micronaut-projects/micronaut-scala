@@ -44,6 +44,13 @@ dependencies {
     compileOnly(libs.micronaut.inject)
     annotationProcessor(libs.micronaut.inject.java)
 
+    // `Future` is an asynchronous type to Core's reactive module when that is present, and the
+    // execution context bean uses the executors of the context module.
+    compileOnly(libs.micronaut.core.reactive)
+    compileOnly(libs.micronaut.context)
+    // A unit value is a body without content where there is HTTP.
+    compileOnly(libs.micronaut.http)
+
     // Validation support is optional in the same way.
     compileOnly(platform(libs.test.boms.micronaut.validation))
     compileOnly(libs.micronaut.validation) {
@@ -53,5 +60,6 @@ dependencies {
     // The converter tests run against a full conversion service: micronaut-context registers
     // the java.time converters the Scala duration converters build on.
     testImplementation(libs.micronaut.context)
+    testImplementation(libs.micronaut.core.reactive)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

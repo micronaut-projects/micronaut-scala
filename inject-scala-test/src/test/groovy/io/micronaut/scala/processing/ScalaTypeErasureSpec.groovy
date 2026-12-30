@@ -110,4 +110,24 @@ class Holder {
         then:
         argument instanceof WildcardElement
     }
+
+    void 'a type argument says whether it was Unit or java.lang.Void'() {
+        given:
+        def unit = 'io.micronaut.scala.annotation.ScalaUnit'
+
+        when: 'both are reported as Void, by which Core knows a result without a value'
+        def types = returnTypes('''  def unit(): scala.concurrent.Future[Unit] = null
+  def void(): scala.concurrent.Future[Void] = null
+  def nested(): List[scala.concurrent.Future[Unit]] = null
+  def int(): scala.concurrent.Future[Int] = null''')
+        def argument = { type -> type.getFirstTypeArgument().get() }
+
+        then:
+        argument(types.unit).getName() == 'java.lang.Void'
+        argument(types.unit).hasAnnotation(unit)
+        argument(types.void).getName() == 'java.lang.Void'
+        !argument(types.void).hasAnnotation(unit)
+        argument(argument(types.nested)).hasAnnotation(unit)
+        !argument(types.int).hasAnnotation(unit)
+    }
 }
