@@ -130,4 +130,55 @@ class Holder {
         argument(argument(types.nested)).hasAnnotation(unit)
         !argument(types.int).hasAnnotation(unit)
     }
+
+    void 'Nothing and Null are the classes that stand for them in the bytecode'() {
+        when: 'neither has a class file of its own, so a definition that names one cannot be loaded'
+        def context = buildContext('''
+package probe
+
+import io.micronaut.context.annotation.Executable
+import jakarta.inject.Singleton
+import scala.concurrent.Future
+
+@Singleton
+class Bottoms {
+  @Executable def never(): Nothing = throw IllegalStateException("never")
+  @Executable def onlyNull(): Null = null
+  @Executable def takesNull(value: Null): String = "taken"
+  @Executable def future(): Future[Nothing] = Future.never
+  @Executable def list(): List[Null] = Nil
+  @Executable def array(): Array[Nothing] = null
+  @Executable def nested(): Array[Future[Nothing]] = null
+  @Executable def either(): Either[String, Nothing] = Left("left")
+}
+''')
+        def definition = getBeanDefinition(context, 'probe.Bottoms')
+        def methods = definition.executableMethods.collectEntries { [it.methodName, it] }
+        def bean = getBean(context, 'probe.Bottoms')
+
+        then: 'the model agrees with the signatures of the class'
+        methods.never.returnType.type.name == 'scala.runtime.Nothing$'
+        methods.onlyNull.returnType.type.name == 'scala.runtime.Null$'
+        methods.takesNull.argumentTypes*.name == ['scala.runtime.Null$']
+        methods.array.returnType.type.componentType.name == 'scala.runtime.Nothing$'
+        methods.future.returnType.asArgument().typeParameters*.type*.name == ['scala.runtime.Nothing$']
+        methods.list.returnType.asArgument().typeParameters*.type*.name == ['scala.runtime.Null$']
+        methods.nested.returnType.type.componentType == scala.concurrent.Future
+        methods.either.returnType.asArgument().typeParameters*.type*.name == ['java.lang.String', 'scala.runtime.Nothing$']
+
+        and: 'and the methods can be called'
+        methods.either.invoke(bean).left().get() == 'left'
+        methods.takesNull.invoke(bean, [null] as Object[]) == 'taken'
+        methods.onlyNull.invoke(bean) == null
+
+        when:
+        methods.never.invoke(bean)
+
+        then:
+        def e = thrown(IllegalStateException)
+        e.message == 'never'
+
+        cleanup:
+        context?.close()
+    }
 }
