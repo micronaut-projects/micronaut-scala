@@ -362,6 +362,10 @@ private[processing] object TypeExtractor:
    * erasure applies in type-argument position (`List[String | Int]` has the signature
    * `List<java.lang.Object>`), so this is safe to apply wherever a type is modelled.
    *
+   * `Nothing` and `Null` have no class file either. The class files name `scala.runtime.Nothing$`
+   * and `scala.runtime.Null$` for them in every position: `Future[Nothing]` has the signature
+   * `Future<scala.runtime.Nothing$>`, and `Array[Nothing]` is a `scala.runtime.Nothing$[]`.
+   *
    * Deliberately not applied to value classes. A value class erases to its underlying type in
    * ordinary position but stays boxed as a type argument -- `List[UserId]` really does have the
    * signature `List<UserId>` -- so the answer depends on where the type appears, which this
@@ -387,6 +391,10 @@ private[processing] object TypeExtractor:
           || symbol == Symbols.defn.MatchableClass
           || symbol == Symbols.defn.AnyValClass then
           Symbols.defn.ObjectType
+        else if symbol == Symbols.defn.NothingClass then
+          Symbols.requiredClassRef("scala.runtime.Nothing$")
+        else if symbol == Symbols.defn.NullClass then
+          Symbols.requiredClassRef("scala.runtime.Null$")
         else
           unboxedValueClass(tpe, symbol).getOrElse(tpe)
 
