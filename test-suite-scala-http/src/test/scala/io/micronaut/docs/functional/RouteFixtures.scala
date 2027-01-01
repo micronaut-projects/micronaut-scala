@@ -19,7 +19,7 @@ import cats.effect.IO
 import cats.effect.unsafe.IORuntime
 import io.micronaut.context.annotation.{Factory, Requires}
 import io.micronaut.http.{HttpResponse, HttpStatus}
-import io.micronaut.http.exceptions.HttpStatusException
+import io.micronaut.http.annotation.{Controller, Error}
 import io.micronaut.web.router.builder.{HttpRouteSpec, HttpRoutes}
 import jakarta.inject.Singleton
 import scala.compiletime.testing.typeChecks
@@ -32,11 +32,22 @@ class RouteFixtures:
   @Singleton
   def failing(using IORuntime, Runtime[Any]): HttpRoutes = routes =>
     routes.GET("/failing/cats").handleIO { (_, _) =>
-      IO.raiseError(HttpStatusException(HttpStatus.CONFLICT, "cats"))
+      IO.raiseError(RouteFailure("cats"))
     }
     routes.GET("/failing/zio").handleZIO { (_, _) =>
-      ZIO.die(HttpStatusException(HttpStatus.CONFLICT, "zio"))
+      ZIO.die(RouteFailure("zio"))
     }
+
+/** An exception that only the handler below maps to a response. */
+class RouteFailure(message: String) extends RuntimeException(message)
+
+@Requires(property = "spec.name", value = "FunctionalRoutesSpec")
+@Controller
+class RouteFailureHandler:
+
+  @Error(global = true)
+  def handle(failure: RouteFailure): HttpResponse[String] =
+    HttpResponse.status[String](HttpStatus.CONFLICT).body(s"Handled: ${failure.getMessage}")
 
 object RouteTypes:
   /** Whether a route compiles whose effect has an error that is not handled. */

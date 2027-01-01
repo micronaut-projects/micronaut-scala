@@ -360,6 +360,17 @@ tasks.withType(org.gradle.testing.jacoco.tasks.JacocoReport).matching { it.name 
     })
 }
 
+// The test suites hold the examples of the guide. Scala generates methods such as `equals` for each
+// of their case classes and enum cases, which no example calls, so their coverage says nothing about
+// the examples. They are still analysed for issues, and their tests still count for the modules.
+if (System.getenv("SONAR_TOKEN") != null) {
+    sonarqube {
+        properties {
+            property "sonar.coverage.exclusions", "test-suite-*/**/*"
+        }
+    }
+}
+
 // The catalog may pin micronaut-core to a snapshot while developing against unreleased
 // Core changes, with `-PincludeMicronautCore=true` building it from source. That works
 // for `check`, but it must not be mistaken for a releasable state: the generated POMs

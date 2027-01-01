@@ -88,11 +88,12 @@ class FunctionalRoutesSpec extends Specification {
 
     void "an exception in a #library effect is handled as that of a controller"() {
         when:
-        http.exchange("/failing/$library")
+        http.exchange(HttpRequest.GET("/failing/$library"), Argument.STRING, Argument.STRING)
 
-        then:
+        then: 'by the global error handler'
         def e = thrown(HttpClientResponseException)
         e.status == HttpStatus.CONFLICT
+        e.response.getBody(String).get() == "Handled: $library"
 
         where:
         library << ['cats', 'zio']
