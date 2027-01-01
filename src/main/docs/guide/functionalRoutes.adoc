@@ -1,0 +1,66 @@
+WARNING: Functional routes are an experimental feature of Micronaut, and their API can change.
+
+A functional route handles requests with a function instead of a controller method. That function
+takes the request and returns a response, or something that completes with one, so it suits code
+that is written with `Either`, `IO` or `ZIO`.
+
+This chapter shows how to use them from Scala. The chapter "Functional Routes" of the
+https://docs.micronaut.io/latest/guide/[Micronaut guide], for version 5.3 or later, describes all
+that they can do, including groups, filters and streaming. They are part of the HTTP server and
+need no other dependency.
+
+== Declare routes
+
+Take a service that returns its errors as values:
+
+snippet::io.micronaut.docs.functional.Almanac[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+Declare a bean of the type `HttpRoutes`. A Scala function can implement it, as well as each
+handler. `body` decodes the request body before the handler is called:
+
+snippet::io.micronaut.docs.functional.AlmanacRoutes[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+Every response is visible in the route, and `rejected` is the only place that maps an error to a
+status. The compiler warns there if a case of the enum is missing.
+
+== Return a Future
+
+`handleAsync` takes a function that returns a Java `CompletionStage`. Convert a Scala `Future`
+with `asJava`, also one that comes from an actor of Pekko:
+
+snippet::io.micronaut.docs.functional.FutureForecastRoutes[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+== Return an effect of Cats Effect
+
+Add an extension method that runs the effect of a route. Your application then does so in one
+place, and its routes only describe effects:
+
+snippet::io.micronaut.docs.functional.CatsRoutes[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+This uses the `IORuntime` bean from <<effects, Pekko, Cats Effect and ZIO>>. Routes can now
+return `IO`, with or without a request body:
+
+snippet::io.micronaut.docs.functional.CatsForecastRoutes[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+== Return an effect of ZIO
+
+The extension method for ZIO accepts a `UIO`, which is an effect that has no typed errors left:
+
+snippet::io.micronaut.docs.functional.ZioRoutes[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+A route that does not handle a typed error of its effect therefore does not compile. An effect can
+still fail with an unexpected exception, a defect, which Micronaut handles as described below:
+
+snippet::io.micronaut.docs.functional.ZioForecastRoutes[project=test-suite-scala-http,source=main,language=scala,tags=clazz]
+
+== Compared with controllers
+
+* The handler receives the request as an argument, so an effect can use it on any thread. Other
+parts of the propagated context, such as the tracing span, are still not available there. See
+<<effects, Pekko, Cats Effect and ZIO>> for how to keep them.
+* An exception in an effect is handled as that of a controller is, for example by an `@Error`
+method with `global = true`.
+* Micronaut OpenAPI does not discover functional routes. Use controllers if you generate an API
+description from your code.
+* A body is not validated. Check it in the handler, or call a bean method whose parameters have
+constraints.
