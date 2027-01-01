@@ -360,9 +360,12 @@ tasks.withType(org.gradle.testing.jacoco.tasks.JacocoReport).matching { it.name 
     })
 }
 
-// The test suites hold the examples of the guide. Scala generates methods such as `equals` for each
-// of their case classes and enum cases, which no example calls, so their coverage says nothing about
-// the examples. They are still analysed for issues, and their tests still count for the modules.
+// The test suites are not published: their main sources are the examples of the guide and the fixtures
+// of the functional tests. The coverage gate is for the code that users run, so it leaves out all of
+// them, handwritten code too. What keeps the examples right is that the specs run them and check what
+// they do. A percentage adds little to that, and is low for reasons that are not about the examples:
+// Scala generates methods such as `equals` for each case class and enum case, which nothing calls.
+// The projects are still analysed for issues, and their tests still count for the published modules.
 if (System.getenv("SONAR_TOKEN") != null) {
     sonarqube {
         properties {
